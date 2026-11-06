@@ -3,9 +3,9 @@ defmodule Macaw.Surface.Env do
   # The values an `env` gives, judged one way by fetching and by `show/2` (spec/06 §3.5,
   # §3.7). Only a value that's there is judged: a key left out is its reader's to answer.
   #
-  # The ceiling is judged here because a term that isn't a number doesn't fail a comparison
-  # with one. It orders above every number, so `Finish.ceiling/2` would clamp nothing and
-  # a safety limit would silently be off.
+  # The ceiling is judged with the rest, though `Finish.ceiling/2` refuses a bad one too
+  # (macaw_data#195): this is how `show/2` names it in its fault, and how fetching refuses
+  # every bound cell at once, where `Finish.ceiling/2` only ever sees one slot's limit.
 
   alias Macaw.Component.Context
 

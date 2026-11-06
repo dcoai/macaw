@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- **Breaking:** on `macaw_data ~> 0.13.0` and `macaw_component ~> 0.7.0` (were `~> 0.12.1` and `~> 0.6.0`) (#277, #278). The core calls none of what 0.13 changed in a way that alters its answers. An application that uses them directly moves with them and follows their upgrade guides. In `macaw_data` the calls to look for are `Macaw.Data.Reduce.lttb/3` and `m4/3`, and `Macaw.Data.FFT.magnitudes/1` and `window/2`, which now answer `{:ok, value}` or `{:error, reason}`. In `macaw_component`, the kit's `:declarations` check now finds a component reading a bindable parameter with a nil default.
+
 ## v0.4.0 (2026-11-05)
 
 **Five more built-in components, and errors as values reach the env and the sources, on macaw_data 0.12 and macaw_component 0.6** (#252, #253, #254, #255, #256, #257, #258, #259, #260, #261, #265, #266, #267, #268, #269, #270, #271, #272, #273, #274). Beside the table, `Macaw.Builtin` now holds the status grid, the stat, the meter, the record and the feed, and a component's order can name a role. A delivery whose source served its last good answer draws `:stale`. A malformed `sources:` and a bad `env` value no longer raise, and **a bad `ceiling:` no longer turns the row limit off**. The tutorial's snippets were all run against this release.
