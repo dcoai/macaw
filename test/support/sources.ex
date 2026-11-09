@@ -51,6 +51,9 @@ defmodule Macaw.Test.Rows do
       :crash ->
         raise "the source crashed"
 
+      # A hang is the one outcome a fetch's timeout decides: test it on its own, with
+      # `timeout: 0`, and never beside a source whose answer must land within a time
+      # (#279). Under load any other source can take longer than a short timeout.
       :hang ->
         Process.sleep(:infinity)
 

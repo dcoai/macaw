@@ -80,13 +80,16 @@ defmodule Macaw.RenderTest do
     assert fetched["narrow"].deliveries["points"].served.reduced_by == :runtime
   end
 
+  # A source that answers, fails or crashes is judged by what it did, under the default
+  # timeout: nothing here is asserted about time, and no answer depends on how loaded the
+  # host is (#279). A hang is the one outcome the timeout decides, so it has a test of its
+  # own below.
   @tag verifies: "fetch-drawn"
   @tag :capture_log
   test "each failure draws its state; a cell's state is its slots' highest; no slots is live" do
     sources = %{
       "error" => {%Rows{mode: :error}, nil},
       "crash" => {%Rows{mode: :crash}, nil},
-      "hang" => {%Rows{mode: :hang}, nil},
       "capped" => {%Rows{mode: :capped, rows: rows(3)}, nil},
       "empty" => {%Rows{rows: []}, nil},
       "fine" => {%Rows{rows: rows(3)}, nil}
@@ -100,19 +103,28 @@ defmodule Macaw.RenderTest do
       )
       |> Map.put("note", %{component: "test.note", place: %{x: 0, y: 20, w: 12, h: 1}})
 
-    fetched = Surface.fetch(validated(cells, sources), env(sources, timeout: 100))
+    fetched = Surface.fetch(validated(cells, sources), env(sources))
 
     assert Map.new(fetched, fn {cell, %{drawn: d}} -> {cell, d} end) == %{
              "error" => :down,
              "crash" => :down,
-             "hang" => :loading,
              "capped" => :capped,
              "empty" => :no_data,
              "fine" => :live,
              "note" => :live
            }
+  end
 
-    assert fetched["hang"].deliveries == %{}
+  # A hung source never ends, so with no time allowed it is hung at the first look: the
+  # answer is certain, and the test waits for nothing.
+  @tag verifies: "fetch-drawn"
+  test "a source that never answers draws its cell loading, with no delivery" do
+    sources = %{"hang" => {%Rows{mode: :hang}, nil}}
+    cells = %{"hang" => series(0, 0, 12, "hang")}
+
+    fetched = Surface.fetch(validated(cells, sources), env(sources, timeout: 0))
+
+    assert fetched["hang"] == %{deliveries: %{}, drawn: :loading}
   end
 
   @tag verifies: "fetch-drawn"
