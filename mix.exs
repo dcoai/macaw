@@ -79,6 +79,8 @@ defmodule Macaw.MixProject do
       # The component kit reads renders with it; the built-in table is checked by the kit.
       {:lazy_html, "~> 0.1", only: :test},
       {:stream_data, "~> 1.1", only: :test},
+      # The tutorial's chapter 10 runs on Phoenix and LiveView (ci/tutorial.exs, #275).
+      {:phoenix_live_view, "~> 1.2", only: :test},
       # Docs for Hex (macaw_compose#155); dev only.
       {:ex_doc, "~> 0.34", only: :dev, runtime: false},
       # Spec, tests and code kept aligned (spec/00 §4.1); dev/test only.

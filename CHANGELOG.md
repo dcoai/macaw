@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **CI runs the tutorial** (#275, #282). `ci/tutorial.exs` runs every chapter's snippets in order and compares each result with the `#=>` after it, so a change that breaks the tutorial fails its merge request. `phoenix_live_view` is a test-only dependency, for chapter 10.
 - **Breaking:** on `macaw_data ~> 0.13.0` and `macaw_component ~> 0.7.0` (were `~> 0.12.1` and `~> 0.6.0`) (#277, #278). The core calls none of what 0.13 changed in a way that alters its answers. An application that uses them directly moves with them and follows their upgrade guides. In `macaw_data` the calls to look for are `Macaw.Data.Reduce.lttb/3` and `m4/3`, and `Macaw.Data.FFT.magnitudes/1` and `window/2`, which now answer `{:ok, value}` or `{:error, reason}`. In `macaw_component`, the kit's `:declarations` check now finds a component reading a bindable parameter with a nil default.
 
 ## v0.4.0 (2026-11-05)
