@@ -25,6 +25,7 @@
     "Macaw.Data.Event" => "macaw_data's interaction event",
     "Macaw.Data.Ops" => "macaw_data's operations reached by stored functions",
     "Macaw.Data.Bounded" => "macaw_data's bounded runner",
+    "Macaw.Data.Derived.Engine" => "macaw_data's derived-source engine, a pure value",
     "Macaw.Data.Parameter.validate/2" => "macaw_data's parameter validation",
     "Macaw.Data.Source.describer/1" => "macaw_data's describe function",
     "Macaw.Data.Source.Finish.ceiling/2" => "macaw_data's ceiling rule",
@@ -35,6 +36,9 @@
     "Macaw.Component.kinds/0" => "macaw_component's kinds",
     "Macaw.Component.Package.components/1" => "macaw_component's package side",
     "Macaw.Component.Package.hooks/1" => "macaw_component's hooks of packages",
+    "Macaw.Component.State.standard/0" => "macaw_component's standard state sources",
+    "Macaw.Component.Client.event/3" =>
+      "macaw_component's event wire, proposed in macaw_component#39 (#284); #287 adopts it",
     "Macaw.Component.Slot.check/3" => "macaw_component's binding check",
     "Macaw.Component.Slot.resolve/3" => "macaw_component's binding resolution",
     "Macaw.Live" => "macaw_live, the LiveView runtime, a library above this one",
@@ -51,8 +55,23 @@
     {"Macaw.Page", "spec/00-overview.md"} =>
       "named as how the core names concepts; pages are #165",
     {"Macaw.State", "spec/00-overview.md"} =>
-      "named as how the core names concepts; state is #164"
-  },
+      "named as how the core names concepts; state is #164",
+    {"Macaw.State", "spec/03-state.md"} =>
+      "specified ahead of its code (#284); built by #286 and #287",
+    {"Macaw.State", "spec/06-pages.md"} =>
+      "specified ahead of its code (#284); built by #286 and #287"
+  }
+  |> Map.merge(
+    # Spec/03 §1.5 and §1.6, written ahead of the code (#284). Each entry goes when the
+    # work item that builds it lands: #285 the document's, #286 and #287 Macaw.State's.
+    for name <-
+          ~w(Macaw.State.new/2 Macaw.State.get/2 Macaw.State.values/1 Macaw.State.apply/2
+             Macaw.State.affected/2 Macaw.State.event/3 Macaw.State.event_paths/0
+             Macaw.State.Source Macaw.State.Source.new/1),
+        file <- ["spec/03-state.md", "spec/06-pages.md"],
+        into: %{},
+        do: {{name, file}, "specified ahead of its code (#284); built by #285 to #287"}
+  ),
   spec_classes: [
     {"orientation",
      "describes the family, its words, its order of work and its open questions; asserts nothing a test checks",

@@ -403,11 +403,11 @@ cells:
         navigate: {to: {page: service}, params: {service: {event: [identity, service]}}}
 ```
 
-- **`set`** writes a state source from the event's fields: a view change, applied by the runtime as an event on that state source.
+- **`set`** writes a state source from a field of the event: a view change. A cell's `actions` key, the `set` action, its validation and how `Macaw.State.apply/2` runs it are state's, specified in [03 §1.3](03-state.md#state-actions) and built with it (#262).
 - **`navigate`** goes to a typed reference ([macaw_layers 03](https://github.com/dcoai/macaw_layers/blob/main/spec/03-stores.md#stores-references)) with params taken from the event's fields: a navigation step, performed by the host's navigation behavior. The library never navigates.
-- **Event fields** are named as paths into the event ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-event)): `{event: identity}`, `{event: [identity, service]}`, `{event: value}`, or `{event: [row, field]}`. Only the named field is read: the row itself is never recorded. A field written by `set` becomes that state source's value, recorded under its capture level like any other ([08](08-records.md#records-stores)); one used by `navigate` is recorded as the step's params.
-- **Several actions on one event run in their declared order,** so one pick may select and then navigate.
-- **Validated with the page:** the event must be one the component declares, the state must accept the value's type, and a `navigate` action's params are checked against the target page's declared params, by type and legal values.
+- **Event fields** are named as paths into the event ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-event)). The paths are [03 §1.3](03-state.md#state-actions)'s five, `Macaw.State.event_paths/0`: `{event: value}`, `{event: [value, key]}`, `{event: identity}`, `{event: [identity, service]}` and `{event: [row, field]}`. Only the named field is read: the row itself is never recorded. A field written by `set` becomes that state source's value, recorded under its capture level like any other ([08](08-records.md#records-stores)); one used by `navigate` is recorded as the step's params.
+- **Several actions on one event run in their declared order,** `set` and `navigate` alike, so one pick may select and then navigate.
+- **Validated with the page:** a `navigate` action's event must be one the component declares, and its params are checked against the target page's declared params, by type and legal values.
 
 visualize's `drill` is an action table: `{:datum, field}` becomes `{event: [row, field]}` or `{event: identity}`, a drill to the same board with variables becomes `set`, and a drill to another board becomes `navigate` (visualize#947).
 
