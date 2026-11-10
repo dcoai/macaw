@@ -57,11 +57,11 @@ Macaw.Surface.build!("status",
 - **The version stays 1.** The key is additive: a document without it reads as before, and a reader that predates it refuses it as `:unknown_key`.
 - **As a fragment type,** `state` is a `:union` by name, like `cells`, so a layer adds or replaces state sources by name.
 
-```planned-test:state-declare
+```test:state-entries
 a surface's state builds from its entries with values, initial and scope defaulted; every bad name, entry, key, type, values list, initial, host key and scope is a fault at once at [:state, name | path]; declaring selection or window is {:standard, name}; no atom is made from a name or a literal
 ```
 
-```planned-test:state-forms
+```test:state-forms
 a surface with state round-trips equal through its map and JSON forms, a host initial as $host; a surface with no state writes no state key, byte for byte as before; a layer adds and replaces state sources by name
 ```
 
@@ -128,7 +128,7 @@ cells: [
 - **The value's type is judged when the event arrives** (§1.5). An event's value is known only then, so an action that would write a wrong type is refused at `apply/2`, and the state is left unchanged.
 - **The forms.** An event path is written `{"$event": "value"}` or `{"$event": ["value", "sort"]}`. Its first word reads back as the atom it was, and a key or field as the name it is.
 
-```planned-test:state-actions
+```test:state-cell-actions
 a cell's actions build and round-trip through the map and JSON forms; an action on an undeclared event, setting an unknown state, with a path outside the five, or not of an action's shape, is a fault at its path, all at once; a cell whose component or settings fail has its actions unchecked; event_paths/0 is the five paths
 ```
 
@@ -160,7 +160,7 @@ a cell's actions build and round-trip through the map and JSON forms; an action 
 - **A setting's bound value** replaces the binding in the settings a component renders with. A `:pure` component renders again at the new value. A `:contained` one receives it through its `bound/3` transition and then renders ([macaw_component 02 §7](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-contained)).
 - **A request param's bound value** is resolved and judged before `Macaw.Surface.fetch/2` pools ([06 §3.5](06-pages.md#pages-surface-fetch)), so pooling compares the params actually sent and their orders. A value the source's declared param refuses (its type or legal values) is a fault from `Macaw.State.apply/2`, which leaves the state unchanged (§1.5).
 
-```planned-test:state-bindings
+```test:state-bound
 a setting, a request param and a slot bound to a state validate; an unknown state, a parameter that isn't bindable, a state of another type or with values outside the parameter's, an initial value the source's param refuses and a slot binding's fields the state's schema lacks are faults at their paths, all at once; declarations see each bound parameter at its default; bindings round-trip through the map and JSON forms as $state
 ```
 

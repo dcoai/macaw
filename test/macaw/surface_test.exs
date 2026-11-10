@@ -116,7 +116,8 @@ defmodule Macaw.SurfaceTest do
              :source,
              :fields,
              :params,
-             :place
+             :place,
+             :actions
            ]
 
     assert {:ok,

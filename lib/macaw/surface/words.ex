@@ -28,10 +28,21 @@ defmodule Macaw.Surface.Words do
     :columns,
     :order,
     :template,
-    :area
+    :area,
+    :state,
+    :type,
+    :values,
+    :initial,
+    :scope,
+    :actions,
+    :on,
+    :set,
+    :value
   ]
 
-  @atoms [:grid, :navigation, :content, :control, :container]
+  # A state source's type and scope are the document's own words (spec/03 §1.1).
+  @atoms [:grid, :navigation, :content, :control, :container] ++
+           [:time, :number, :category, :text, :color, :point, :surface]
 
   @key_table Vocabulary.table(@keys)
   @atom_table Vocabulary.table(@atoms)
@@ -48,6 +59,8 @@ end
 defmodule Macaw.Surface.Tags do
   @moduledoc false
   # The surface document's tag table (spec/01 §6 of macaw_layers): a point, a layout with
-  # options, and the colors'.
-  use Macaw.Layers.Tags, live: ["$point", "$layout" | Macaw.Layers.Color.Form.tags()]
+  # options, the state's (a binding, a host's initial value, an event path), and the
+  # colors'.
+  use Macaw.Layers.Tags,
+    live: ["$point", "$layout", "$state", "$host", "$event" | Macaw.Layers.Color.Form.tags()]
 end

@@ -53,24 +53,18 @@
     {"Macaw.Edit", "spec/13-writes.md"} => "macaw_edit, a later library (spec/13)",
     {"Macaw.Edit", "spec/00-overview.md"} => "macaw_edit, a later library (spec/13)",
     {"Macaw.Page", "spec/00-overview.md"} =>
-      "named as how the core names concepts; pages are #165",
-    {"Macaw.State", "spec/00-overview.md"} =>
-      "named as how the core names concepts; state is #164",
-    {"Macaw.State", "spec/03-state.md"} =>
-      "specified ahead of its code (#284); built by #286 and #287",
-    {"Macaw.State", "spec/06-pages.md"} =>
-      "specified ahead of its code (#284); built by #286 and #287"
+      "named as how the core names concepts; pages are #165"
   }
   |> Map.merge(
     # Spec/03 §1.5 and §1.6, written ahead of the code (#284). Each entry goes when the
-    # work item that builds it lands: #285 the document's, #286 and #287 Macaw.State's.
+    # work item that builds it lands: #286 and #287 Macaw.State's value (#285 built the
+    # module, Macaw.State.Source and event_paths/0).
     for name <-
           ~w(Macaw.State.new/2 Macaw.State.get/2 Macaw.State.values/1 Macaw.State.apply/2
-             Macaw.State.affected/2 Macaw.State.event/3 Macaw.State.event_paths/0
-             Macaw.State.Source Macaw.State.Source.new/1),
+             Macaw.State.affected/2 Macaw.State.event/3),
         file <- ["spec/03-state.md", "spec/06-pages.md"],
         into: %{},
-        do: {{name, file}, "specified ahead of its code (#284); built by #285 to #287"}
+        do: {{name, file}, "specified ahead of its code (#284); built by #286 and #287"}
   ),
   spec_classes: [
     {"orientation",

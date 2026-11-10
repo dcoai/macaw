@@ -23,8 +23,14 @@ defmodule Macaw.Surface do
       `to_json/1` writes it, refusing at its path a value JSON can't hold, and `from_json/2`
       reads it back through every gate (the version, the limits, the migration), then
       `new/1`;
-    * as a fragment type, `cells` is a `:union` by name and every other key an `:override`,
-      so a layer adds or replaces cells by name and overrides the title.
+    * as a fragment type, `cells` and `state` are each a `:union` by name and every other
+      key an `:override`, so a layer adds or replaces cells and state sources by name and
+      overrides the title.
+
+  A surface may declare state sources (`state:`, each a `Macaw.State.Source`), and its
+  cells bind settings, request params and slots to them (`{:state, name}`) and set them
+  from their components' events (`actions:`) (spec/03 §1.1, §1.3, §1.4). A surface with
+  no state is the value, and writes the document, it always did.
 
   Names are strings, an atom read as its spelling; no atom is made from a document.
   """
@@ -39,19 +45,21 @@ defmodule Macaw.Surface do
   alias Macaw.Layers.{Document, Fault, Form, Names, Version}
   alias Macaw.Layout
   alias Macaw.Layers.Color.Form, as: ColorForm
+  alias Macaw.State.Source, as: StateSource
   alias Macaw.Surface.{Cell, Words}
 
   @enforce_keys [:name, :cells]
-  defstruct name: nil, title: nil, layout: :grid, cells: %{}
+  defstruct name: nil, title: nil, layout: :grid, cells: %{}, state: %{}
 
   @type t :: %__MODULE__{
           name: String.t(),
           title: String.t() | nil,
           layout: Macaw.Layout.spec(),
-          cells: %{String.t() => Cell.t()}
+          cells: %{String.t() => Cell.t()},
+          state: %{String.t() => StateSource.t()}
         }
 
-  @keys [:name, :title, :layout, :cells]
+  @keys [:name, :title, :layout, :cells, :state]
   @name ~r/\A[a-z][a-z0-9_]*\z/
 
   @doc """
@@ -126,10 +134,14 @@ defmodule Macaw.Surface do
 
     {layout, module, l} = layout(layout_given)
     {cells, c} = if unnamed?, do: {%{}, []}, else: cells(given, if(d == [], do: module))
+    {state, st} = state(Map.get(attrs, :state, %{}))
 
-    case Fault.sort(unknown ++ n ++ t ++ o ++ d ++ l ++ c) do
-      [] -> {:ok, %__MODULE__{name: name, title: title, layout: layout, cells: cells}}
-      faults -> {:error, faults}
+    case Fault.sort(unknown ++ n ++ t ++ o ++ d ++ l ++ c ++ st) do
+      [] ->
+        {:ok, %__MODULE__{name: name, title: title, layout: layout, cells: cells, state: state}}
+
+      faults ->
+        {:error, faults}
     end
   end
 
@@ -148,6 +160,34 @@ defmodule Macaw.Surface do
   defp title(nil), do: {nil, []}
   defp title(title) when is_binary(title) and title != "", do: {title, []}
   defp title(_other), do: {nil, [{[:title], {:type, :string}}]}
+
+  # The surface's state sources by name (spec/03 §1.1), each built by
+  # `Macaw.State.Source.new/1`, every fault at `[:state, name | path]`. The standard names
+  # exist undeclared, so declaring one is `{:standard, name}`.
+  defp state(%{} = state) when not is_struct(state) do
+    Enum.reduce(state, {%{}, []}, fn {name, entry}, {acc, faults} ->
+      spelled = Names.name(name)
+
+      cond do
+        not (is_binary(spelled) and Regex.match?(@name, spelled)) ->
+          {acc, faults ++ [{[:state, name], {:type, :name}}]}
+
+        spelled in Macaw.State.standard() ->
+          {acc, faults ++ [{[:state, spelled], {:standard, spelled}}]}
+
+        true ->
+          case StateSource.new(entry) do
+            {:ok, source} ->
+              {Map.put(acc, spelled, source), faults}
+
+            {:error, more} ->
+              {acc, faults ++ for({path, reason} <- more, do: {[:state, spelled | path], reason})}
+          end
+      end
+    end)
+  end
+
+  defp state(_other), do: {%{}, [{[:state], {:type, :map}}]}
 
   # The layout as the surface holds it, the built-in layout that judges its places now
   # (nil for one only a registry knows, judged at validation), and its faults. The grid
@@ -498,6 +538,13 @@ defmodule Macaw.Surface do
   def node(%__MODULE__{} = surface) do
     %{name: surface.name, layout: surface.layout, cells: Map.new(surface.cells, &cell_node/1)}
     |> then(fn node -> if surface.title, do: Map.put(node, :title, surface.title), else: node end)
+    |> then(fn node ->
+      # Written only when not empty, so a surface with no state is the value it always was.
+      if surface.state == %{},
+        do: node,
+        else:
+          Map.put(node, :state, Map.new(surface.state, fn {n, s} -> {n, StateSource.node(s)} end))
+    end)
   end
 
   defp cell_node({name, %Cell{} = cell}) do
@@ -512,6 +559,7 @@ defmodule Macaw.Surface do
     }
 
     node = if cell.place, do: Map.put(node, :place, cell.place), else: node
+    node = if cell.actions == [], do: node, else: Map.put(node, :actions, cell.actions)
     {name, if(cell.source, do: Map.merge(node, shorthand(cell.source)), else: node)}
   end
 
@@ -621,6 +669,7 @@ defmodule Macaw.Surface do
   # so its maps are name maps at every depth.
   @impl Form
   def name_map?([:surface, :cells]), do: true
+  def name_map?([:surface, :state]), do: true
   def name_map?([:surface, :cells, _cell, :slots]), do: true
   def name_map?([:surface, :cells, _cell, :slots, _slot, :fields]), do: true
   def name_map?([:surface, :cells, _cell, :slots, _slot, :params | _]), do: true
@@ -631,7 +680,18 @@ defmodule Macaw.Surface do
 
   # A point is `$point`, a layout with options `$layout` (its name and its options, a node
   # of the surface's keys), a color by the colors' own tags (`Macaw.Layers.Color.Form`).
+  # A binding to state is `$state`, a host's initial value `$host`, an action's event path
+  # `$event` (spec/03 §1.1, §1.3, §1.4).
   @impl Form
+  def encode_value({:state, name}) when is_binary(name), do: {:ok, %{"$state" => name}}
+  def encode_value({:host, key}) when is_binary(key), do: {:ok, %{"$host" => key}}
+
+  def encode_value({:event, word}) when is_atom(word),
+    do: {:ok, %{"$event" => Atom.to_string(word)}}
+
+  def encode_value({:event, [word, key]}) when is_atom(word) and is_binary(key),
+    do: {:ok, %{"$event" => [Atom.to_string(word), key]}}
+
   def encode_value({lon, lat}) when is_number(lon) and is_number(lat),
     do: {:ok, %{"$point" => [lon, lat]}}
 
@@ -645,6 +705,27 @@ defmodule Macaw.Surface do
   def encode_value(term), do: ColorForm.encode_value(term)
 
   @impl Form
+  def decode_value("$state", name) when is_binary(name), do: {:ok, {:state, name}}
+  def decode_value("$state", _other), do: :default
+  def decode_value("$host", key) when is_binary(key), do: {:ok, {:host, key}}
+  def decode_value("$host", _other), do: :default
+
+  # An event path's first word reads back as the atom it was, and only one of the five
+  # paths' (spec/03 §1.3); a key or field is the name it is.
+  def decode_value("$event", "value"), do: {:ok, {:event, :value}}
+  def decode_value("$event", "identity"), do: {:ok, {:event, :identity}}
+
+  def decode_value("$event", [word, key]) when is_binary(key) do
+    case word do
+      "value" -> {:ok, {:event, [:value, key]}}
+      "identity" -> {:ok, {:event, [:identity, key]}}
+      "row" -> {:ok, {:event, [:row, key]}}
+      _other -> :default
+    end
+  end
+
+  def decode_value("$event", _other), do: :default
+
   def decode_value("$point", [lon, lat]) when is_number(lon) and is_number(lat),
     do: {:ok, {lon, lat}}
 
@@ -662,7 +743,7 @@ defmodule Macaw.Surface do
   @impl Macaw.Layers.Fragment
   def key(:surface_document, :surface), do: %{merge: :override, node: :surface}
   def key(:surface_document, :version), do: %{merge: :override}
-  def key(:surface, :cells), do: %{merge: :union}
+  def key(:surface, key) when key in [:cells, :state], do: %{merge: :union}
   def key(:surface, key) when key in [:name, :title, :layout], do: %{merge: :override}
   def key(_kind, _key), do: nil
 

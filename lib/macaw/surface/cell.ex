@@ -9,7 +9,12 @@ defmodule Macaw.Surface.Cell do
     * `slots`, each slot bound to a source: `%{source: name, fields: %{role => field},
       params: %{name => value}}`, a `many` role's fields a list, each param the term it is;
     * `place`, where it sits, as its surface's layout reads it: `%{x, y, w, h}` on the
-      grid (spec/06 §3.3).
+      grid (spec/06 §3.3);
+    * `actions`, what its component's events do: a list, each `%{on: event, set: state,
+      value: {:event, path}}` (spec/03 §1.3).
+
+  A setting, a request param or a slot's source may be `{:state, name}`, a binding to a
+  state source (spec/03 §1.4), its name read as its spelling.
 
   Names are strings, normalized once here; an atom is read as its spelling, and no atom is
   made from one. A cell checks only its own shape: the types of its settings and params are
@@ -19,12 +24,21 @@ defmodule Macaw.Surface.Cell do
   alias Macaw.Layers.Names
 
   @enforce_keys [:component]
-  defstruct component: nil, kind: :content, settings: %{}, slots: %{}, source: nil, place: nil
+  defstruct component: nil,
+            kind: :content,
+            settings: %{},
+            slots: %{},
+            source: nil,
+            place: nil,
+            actions: []
 
   @typedoc "Where a cell sits, as its layout reads it: `%{x, y, w, h}` on the grid."
   @type place :: term()
+  @typedoc "An action (spec/03 §1.3): the event it runs on, the state it sets, and from what."
+  @type action :: %{on: String.t(), set: String.t(), value: {:event, atom() | list()}}
+
   @type slot :: %{
-          source: String.t(),
+          source: String.t() | {:state, String.t()},
           fields: %{String.t() => String.t() | [String.t()]},
           params: map()
         }
@@ -35,10 +49,12 @@ defmodule Macaw.Surface.Cell do
           settings: %{String.t() => term()},
           slots: %{String.t() => slot()},
           source: slot() | nil,
-          place: place() | nil
+          place: place() | nil,
+          actions: [action()]
         }
 
-  @keys [:component, :kind, :settings, :slots, :source, :fields, :params, :place]
+  @keys [:component, :kind, :settings, :slots, :source, :fields, :params, :place, :actions]
+  @action_keys [:on, :set, :value]
   @slot_keys [:source, :fields, :params]
   @doc "A cell's keys, in order."
   @spec keys() :: [atom(), ...]
@@ -70,6 +86,7 @@ defmodule Macaw.Surface.Cell do
     {slots, sl} = slots(Map.get(attrs, :slots, %{}))
     {source, so} = source(attrs, slots)
     {place, p} = place(Map.get(attrs, :place), layout)
+    {actions, a} = actions(Map.get(attrs, :actions, []))
 
     cell = %__MODULE__{
       component: component,
@@ -77,10 +94,11 @@ defmodule Macaw.Surface.Cell do
       settings: settings,
       slots: slots,
       source: source,
-      place: place
+      place: place,
+      actions: actions
     }
 
-    answer(unknown ++ c ++ k ++ s ++ sl ++ so ++ p, cell)
+    answer(unknown ++ c ++ k ++ s ++ sl ++ so ++ p ++ a, cell)
   end
 
   def new(_other, _layout), do: {:error, [{[], {:type, :map}}]}
@@ -144,6 +162,7 @@ defmodule Macaw.Surface.Cell do
     {source, s} =
       case Names.name(Map.get(binding, :source)) do
         nil -> {nil, [{path ++ [:source], :required}]}
+        {:state, _name} = bound -> state_binding(bound, path ++ [:source])
         name when is_binary(name) and name != "" -> {name, []}
         _ -> {nil, [{path ++ [:source], {:type, :name}}]}
       end
@@ -190,17 +209,87 @@ defmodule Macaw.Surface.Cell do
     end
   end
 
-  # Values by name: each key a name, read as its spelling, each value the term it is.
+  # Values by name: each key a name, read as its spelling, each value the term it is, a
+  # binding to state with its name read as its spelling.
   defp named(%{} = map, path) when not is_struct(map) do
     Enum.reduce(map, {%{}, []}, fn {k, v}, {acc, faults} ->
       case Names.name(k) do
-        key when is_binary(key) and key != "" -> {Map.put(acc, key, v), faults}
-        _ -> {acc, faults ++ [{path ++ [k], {:type, :name}}]}
+        key when is_binary(key) and key != "" ->
+          case v do
+            {:state, _name} ->
+              {bound, more} = state_binding(v, path ++ [key])
+              {Map.put(acc, key, bound), faults ++ more}
+
+            _value ->
+              {Map.put(acc, key, v), faults}
+          end
+
+        _ ->
+          {acc, faults ++ [{path ++ [k], {:type, :name}}]}
       end
     end)
   end
 
   defp named(_other, path), do: {%{}, [{path, {:type, :map}}]}
+
+  defp state_binding({:state, name}, path) do
+    case Names.name(name) do
+      spelled when is_binary(spelled) and spelled != "" -> {{:state, spelled}, []}
+      _other -> {nil, [{path, {:type, :name}}]}
+    end
+  end
+
+  # A cell's actions (spec/03 §1.3): their shape, here; whether the component declares the
+  # event and the surface the state is validation's (spec/06 §3.4).
+  defp actions(actions) when is_list(actions) do
+    {built, faults} =
+      actions
+      |> Enum.with_index()
+      |> Enum.map_reduce([], fn {action, i}, faults ->
+        {built, more} = action(action, [:actions, i])
+        {built, faults ++ more}
+      end)
+
+    {Enum.reject(built, &is_nil/1), faults}
+  end
+
+  defp actions(_other), do: {[], [{[:actions], {:type, :list}}]}
+
+  defp action(%{} = action, path) when not is_struct(action) do
+    unknown =
+      for key <- Map.keys(action), key not in @action_keys, do: {path ++ [key], :unknown_key}
+
+    {on, o} = action_name(Map.fetch(action, :on), path ++ [:on])
+    {set, s} = action_name(Map.fetch(action, :set), path ++ [:set])
+
+    {value, v} =
+      case Map.fetch(action, :value) do
+        :error ->
+          {nil, [{path ++ [:value], :required}]}
+
+        {:ok, given} ->
+          case Macaw.State.event_path(given) do
+            {:ok, event_path} -> {event_path, []}
+            :error -> {nil, [{path ++ [:value], {:type, :event_path}}]}
+          end
+      end
+
+    case unknown ++ o ++ s ++ v do
+      [] -> {%{on: on, set: set, value: value}, []}
+      faults -> {nil, faults}
+    end
+  end
+
+  defp action(_other, path), do: {nil, [{path, {:type, :action}}]}
+
+  defp action_name(:error, path), do: {nil, [{path, :required}]}
+
+  defp action_name({:ok, name}, path) do
+    case Names.name(name) do
+      spelled when is_binary(spelled) and spelled != "" -> {spelled, []}
+      _other -> {nil, [{path, {:type, :name}}]}
+    end
+  end
 
   defp answer([], value), do: {:ok, value}
   defp answer(faults, _value), do: {:error, Macaw.Layers.Fault.sort(faults)}

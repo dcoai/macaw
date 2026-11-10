@@ -62,7 +62,7 @@ places: which layouts exist is your registry's to say, at validation.
 
 ### Cells
 
-A cell is a `%Macaw.Surface.Cell{}` with eight keys (`Macaw.Surface.Cell.keys/0`):
+A cell is a `%Macaw.Surface.Cell{}` with nine keys (`Macaw.Surface.Cell.keys/0`):
 
 | Key | Value | Default |
 |---|---|---|
@@ -72,6 +72,7 @@ A cell is a `%Macaw.Surface.Cell{}` with eight keys (`Macaw.Surface.Cell.keys/0`
 | `slots` | each slot bound to a source: `%{source:, fields:, params:}` | `%{}` |
 | `source`, `fields`, `params` | the shorthand for a one-slot component's slot (below) | `nil`, `%{}`, `%{}` |
 | `place` | where it sits, as its layout reads it: `%{x, y, w, h}` on a grid, `%{area: name}` under areas, none under a stack or a flow | required on a grid or areas |
+| `actions` | what its component's events set, each `%{on: event, set: state, value: {:event, path}}`, for a surface with state | `[]` |
 
 `Macaw.Surface.Cell.new/1` builds one alone, which is handy for checking a cell a person
 is editing. **Settings and params are the terms they are:** a string, a number, a
@@ -84,7 +85,7 @@ which knows the component's parameters and the sources' descriptions:
 alias Macaw.Surface.Cell
 
 Cell.keys()
-#=> [:component, :kind, :settings, :slots, :source, :fields, :params, :place]
+#=> [:component, :kind, :settings, :slots, :source, :fields, :params, :place, :actions]
 
 {:ok, cell} = Cell.new(component: "macaw.table", settings: %{"since" => ~D[2026-01-01]})
 cell.settings

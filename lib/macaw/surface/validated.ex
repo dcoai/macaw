@@ -6,6 +6,11 @@ defmodule Macaw.Surface.Validated do
   layout module and its checked options, from the host's registry; `order` is the cells
   in reading order.
 
+  Where state is bound is held here (spec/03 §1.4), so nothing walks the document again:
+  a cell's `bound` is its settings bound to state, `%{param => state}`, and its `actions`
+  its actions; a slot's `bound` is its request params bound to state, and a slot bound to
+  a state source has `{:state, name}` as its source.
+
   Rendering takes only a validated surface, so nothing renders that hasn't passed.
   """
 
@@ -18,21 +23,26 @@ defmodule Macaw.Surface.Validated do
   alias Macaw.Surface.Sources
   alias Macaw.Component.Slot
 
+  @standard Macaw.State.standard()
+
   @enforce_keys [:surface, :cells, :layout, :order]
   defstruct [:surface, :cells, :layout, :order]
 
   @type slot :: %{
-          source: String.t(),
+          source: String.t() | {:state, String.t()},
           description: Description.t(),
           fields: map(),
-          params: map()
+          params: map(),
+          bound: %{String.t() => String.t()}
         }
 
   @type cell :: %{
           module: module(),
           settings: map(),
           declarations: Component.Declarations.t(),
-          slots: %{String.t() => slot()}
+          slots: %{String.t() => slot()},
+          bound: %{String.t() => String.t()},
+          actions: [Macaw.Surface.Cell.action()]
         }
 
   @type t :: %__MODULE__{
@@ -54,7 +64,7 @@ defmodule Macaw.Surface.Validated do
 
     {cells, faults} =
       Enum.reduce(surface.cells, {%{}, []}, fn {name, cell}, {acc, faults} ->
-        case cell(name, cell, registry, described) do
+        case cell(name, cell, registry, described, surface.state) do
           {:ok, built} -> {Map.put(acc, name, built), faults}
           {:error, more} -> {acc, faults ++ more}
         end
@@ -114,6 +124,7 @@ defmodule Macaw.Surface.Validated do
     names =
       for {_name, cell} <- surface.cells,
           %{source: source} <- Map.values(cell.slots) ++ List.wrap(cell.source),
+          is_binary(source),
           uniq: true,
           do: source
 
@@ -127,13 +138,19 @@ defmodule Macaw.Surface.Validated do
   # a binding's source and params need only the cell; the kind and settings the component;
   # which slots exist and each binding's fields the configured declarations. Checks a failed
   # prerequisite rules out are reported as {:unchecked, prerequisite}, never skipped silently.
-  defp cell(name, cell, registry, described) do
+  defp cell(name, cell, registry, described, state) do
     path = [:cells, name]
-    {bindings, binding_faults} = bindings(path, cell, described)
+    {bindings, binding_faults} = bindings(path, cell, described, state)
+    {bound, literal} = bound_settings(cell.settings)
+
+    unknown =
+      for {param, name} <- bound,
+          {:unknown, f} <- [known(state, name, path ++ [:settings, param])],
+          do: f
 
     {configured, faults} =
       case Registry.component(registry, cell.component) do
-        {:ok, module} -> configured(path, module, cell)
+        {:ok, module} -> configured(path, module, %{cell | settings: literal}, bound, state)
         :error -> {:unchecked, [{path ++ [:component], {:unknown_component, cell.component}}]}
       end
 
@@ -143,14 +160,37 @@ defmodule Macaw.Surface.Validated do
         _binding -> shorthand(path, cell, configured, bindings)
       end
 
-    case binding_faults ++ faults ++ slot_faults do
-      [] -> {:ok, built}
+    action_faults = actions(path, cell.actions, configured, state)
+
+    case binding_faults ++ unknown ++ faults ++ slot_faults ++ action_faults do
+      [] -> {:ok, Map.merge(built, %{bound: bound, actions: cell.actions})}
       all -> {:error, all}
     end
   end
 
-  # The kind, settings and declarations of a known component.
-  defp configured(path, module, cell) do
+  # The settings bound to state, `%{param => state}`, and the rest (spec/03 §1.4).
+  defp bound_settings(settings) do
+    {bound, literal} = Enum.split_with(settings, &match?({_param, {:state, _name}}, &1))
+    {Map.new(bound, fn {param, {:state, name}} -> {param, name} end), Map.new(literal)}
+  end
+
+  # Whether a surface has a state source by the name: declared, standard, or unknown.
+  defp known(state, name, path) do
+    case Map.fetch(state, name) do
+      {:ok, source} -> {:declared, source}
+      :error when name in @standard -> :standard
+      :error -> {:unknown, {path, {:unknown_state, name}}}
+    end
+  end
+
+  # A state source's type and legal values: a declared one's, or a standard one's type.
+  defp state_shape({:declared, source}, _name), do: {source.type, source.values}
+  defp state_shape(:standard, name), do: {Macaw.State.standard_type(name), nil}
+
+  # The kind, settings and declarations of a known component. Its settings are judged with
+  # each bound parameter left out, so at its default: a binding never changes the page's
+  # shape (spec/03 §1.4). Each binding is judged against the parameter it binds.
+  defp configured(path, module, cell, bound, state) do
     {:ok, info} = Component.info(module)
 
     kind =
@@ -158,14 +198,79 @@ defmodule Macaw.Surface.Validated do
         do: [],
         else: [{path ++ [:kind], {:kind_not_offered, cell.kind, info.kinds}}]
 
+    binding = bound_faults(path, module, bound, state)
+
     case {Component.declarations(module, cell.settings),
           Component.settings(module, cell.settings)} do
       {{:ok, declarations}, {:ok, settings}} ->
-        {{module, settings, declarations}, kind}
+        {{module, settings, declarations}, kind ++ binding}
 
       {{:error, faults}, _settings} ->
-        {:unchecked_settings, kind ++ for({p, r} <- faults, do: {path ++ [:settings | p], r})}
+        {:unchecked_settings,
+         kind ++ binding ++ for({p, r} <- faults, do: {path ++ [:settings | p], r})}
     end
+  end
+
+  # A setting bound to a known state: the parameter must be bindable, of the state's type,
+  # and, when it has legal values, the state's values all among them.
+  defp bound_faults(path, module, bound, state) do
+    {:ok, parameters} = Component.parameters(module)
+
+    for {param, name} <- bound,
+        shape = known(state, name, nil),
+        not match?({:unknown, _}, shape),
+        fault = setting_fault(Map.get(parameters, param), param, name, shape),
+        fault != nil,
+        do: {path ++ [:settings, param], fault}
+  end
+
+  defp setting_fault(parameter, param, name, shape) do
+    {type, values} = state_shape(shape, name)
+
+    cond do
+      not (is_map(parameter) and Map.get(parameter, :bindable) == true) ->
+        {:not_bindable, param}
+
+      type != parameter.type ->
+        {:state_type, name, type, parameter.type}
+
+      Map.get(parameter, :values) != nil and
+          (values == nil or not Enum.all?(values, &(&1 in parameter.values))) ->
+        {:state_values, name}
+
+      true ->
+        nil
+    end
+  end
+
+  # A cell's actions (spec/03 §1.3): each `set` names a state source, which needs only the
+  # surface; each `on` an event the component declares, which needs its declarations. A
+  # cell whose declarations can't be had has its actions unchecked, as its slots do.
+  defp actions(_path, [], _configured, _state), do: []
+
+  defp actions(path, actions, configured, state) do
+    at = path ++ [:actions]
+
+    sets =
+      for {action, i} <- Enum.with_index(actions),
+          {:unknown, f} <- [known(state, action.set, at ++ [i, :set])],
+          do: f
+
+    ons =
+      case configured do
+        {_module, _settings, declarations} ->
+          for {action, i} <- Enum.with_index(actions),
+              not Component.Declarations.emits?(declarations, action.on),
+              do: {at ++ [i, :on], {:undeclared, action.on}}
+
+        :unchecked ->
+          [{at, {:unchecked, :component}}]
+
+        :unchecked_settings ->
+          [{at, {:unchecked, :settings}}]
+      end
+
+    sets ++ ons
   end
 
   # A cell's source shorthand (spec/06 §3.2) binds its component's one slot: checked as
@@ -199,16 +304,16 @@ defmodule Macaw.Surface.Validated do
 
   # Each binding's source and params, which need no component; the shorthand's at the
   # cell's own keys, under no slot name until validation gives it one.
-  defp bindings(path, %{source: %{} = binding}, described) do
-    case binding(path, binding, described) do
+  defp bindings(path, %{source: %{} = binding}, described, state) do
+    case binding(path, binding, described, state) do
       {:ok, built, faults} -> {%{nil => built}, faults}
       {:error, faults} -> {%{}, faults}
     end
   end
 
-  defp bindings(path, cell, described) do
+  defp bindings(path, cell, described, state) do
     Enum.reduce(cell.slots, {%{}, []}, fn {slot, binding}, {acc, faults} ->
-      case binding(path ++ [:slots, slot], binding, described) do
+      case binding(path ++ [:slots, slot], binding, described, state) do
         {:ok, built, []} -> {Map.put(acc, slot, built), faults}
         {:ok, built, more} -> {Map.put(acc, slot, built), faults ++ more}
         {:error, more} -> {acc, faults ++ more}
@@ -270,28 +375,85 @@ defmodule Macaw.Surface.Validated do
     end
   end
 
+  # A slot bound to a state source (spec/03 §1.4) is read as one: its schema one field
+  # named as the state, of its type. Only a declared state can be; a standard one has no
+  # table shape.
+  defp binding(path, %{source: {:state, name}} = binding, _described, state) do
+    case known(state, name, path ++ [:source]) do
+      {:unknown, fault} ->
+        {:error, [fault]}
+
+      :standard ->
+        {:error, [{path ++ [:source], {:standard, name}}]}
+
+      {:declared, source} ->
+        {:ok, schema} = Macaw.Data.Schema.new(%{name => %{type: source.type}})
+        {:ok, description} = Description.new(schema: schema)
+        params(path, binding, description, state)
+    end
+  end
+
   # A binding's source, described, and its params against the description. A described
   # binding is kept even when its params fail, so its fields are still checked.
-  defp binding(path, binding, described) do
+  defp binding(path, binding, described, state) do
     with {:describe, {:ok, %Description{} = description}} <-
            {:describe, Map.fetch!(described, binding.source)} do
-      {params, faults} =
-        case Parameter.validate(description.params, binding.params) do
-          {:ok, params} -> {params, []}
-          {:error, faults} -> {%{}, for({p, r} <- faults, do: {path ++ [:params | p], r})}
-        end
-
-      {:ok,
-       %{
-         source: binding.source,
-         description: description,
-         fields: binding.fields,
-         params: params
-       }, faults}
+      params(path, binding, description, state)
     else
       {:describe, :unknown} -> {:error, [{path ++ [:source], {:unknown_source, binding.source}}]}
       {:describe, :malformed} -> {:error, [{path ++ [:source], {:bad_source, binding.source}}]}
       {:describe, {:error, reason}} -> {:error, [{path ++ [:source], {:describe, reason}}]}
     end
+  end
+
+  # A binding's params against its description. A param bound to a known state is judged
+  # at the state's literal initial value, so an initial value the source refuses is a fault
+  # here, not at fetch; one with no literal initial (nil, a host's, a standard state's) is
+  # left out, so at its default, unless the source declares no such param.
+  defp params(path, binding, description, state) do
+    {bound, judged, unknown} =
+      Enum.reduce(binding.params, {%{}, %{}, []}, fn
+        {param, {:state, name}}, {bound, judged, unknown} ->
+          at = path ++ [:params, param]
+
+          case known(state, name, at) do
+            {:unknown, fault} ->
+              {bound, judged, unknown ++ [fault]}
+
+            shape ->
+              {Map.put(bound, param, name), judged_at(judged, param, shape, description), unknown}
+          end
+
+        {param, value}, {bound, judged, unknown} ->
+          {bound, Map.put(judged, param, value), unknown}
+      end)
+
+    {params, faults} =
+      case Parameter.validate(description.params, judged) do
+        {:ok, params} -> {params, []}
+        {:error, faults} -> {%{}, for({p, r} <- faults, do: {path ++ [:params | p], r})}
+      end
+
+    {:ok,
+     %{
+       source: binding.source,
+       description: description,
+       fields: binding.fields,
+       params: params,
+       bound: bound
+     }, unknown ++ faults}
+  end
+
+  defp judged_at(judged, param, {:declared, %{initial: {:host, _key}}}, description),
+    do: judged_at(judged, param, :no_literal, description)
+
+  defp judged_at(judged, param, {:declared, %{initial: initial}}, _description)
+       when initial != nil,
+       do: Map.put(judged, param, initial)
+
+  defp judged_at(judged, param, _no_literal, description) do
+    if Map.has_key?(description.params, param),
+      do: judged,
+      else: Map.put(judged, param, nil)
   end
 end

@@ -1,0 +1,137 @@
+defmodule Macaw.State.Source do
+  @moduledoc """
+  A state source a surface declares (spec/03 §1.1): `%Macaw.State.Source{type, values,
+  initial, scope}`.
+
+    * `type`, a data-model type, as a parameter's: `:time`, `:number`, `:category`,
+      `:text`, `:color` or `:point`; required;
+    * `values`, the closed list of legal values, each of the type, or `nil` for any
+      value of the type;
+    * `initial`, the value before any event: a literal of the type and among `values`,
+      `nil` for none, or `{:host, key}`, a value the host gives under `key`, a name;
+    * `scope`, where it lives: `:surface`, the only scope this slice accepts.
+
+  A literal given as an atom, for a `:category` or `:text` source, is read as its
+  spelling, and no atom is made.
+  """
+
+  alias Macaw.Data.Parameter
+  alias Macaw.Layers.Names
+
+  @enforce_keys [:type]
+  defstruct type: nil, values: nil, initial: nil, scope: :surface
+
+  @type t :: %__MODULE__{
+          type: :time | :number | :category | :text | :color | :point,
+          values: [term(), ...] | nil,
+          initial: term() | {:host, String.t()} | nil,
+          scope: :surface
+        }
+
+  @types [:time, :number, :category, :text, :color, :point]
+  @scopes [:surface]
+  @keys [:type, :values, :initial, :scope]
+
+  @doc "The types a state source may have."
+  @spec types() :: [atom(), ...]
+  def types, do: @types
+
+  @doc """
+  A state source from a map or keyword list with atom keys: `{:ok, source}` or every
+  fault at once, by path from the entry.
+
+      iex> Macaw.State.Source.new(%{type: :category, values: ["asc", "desc"], initial: :asc})
+      {:ok, %Macaw.State.Source{type: :category, values: ["asc", "desc"], initial: "asc", scope: :surface}}
+      iex> Macaw.State.Source.new(%{type: :number, initial: "high", scope: :session})
+      {:error, [{[:initial], {:type, :number}}, {[:scope], {:enum, [:surface]}}]}
+  """
+  @spec new(map() | keyword()) :: {:ok, t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def new(attrs) when is_list(attrs) do
+    if Keyword.keyword?(attrs), do: new(Map.new(attrs)), else: {:error, [{[], {:type, :map}}]}
+  end
+
+  def new(%{} = attrs) when not is_struct(attrs) do
+    unknown = for key <- Map.keys(attrs), key not in @keys, do: {[key], :unknown_key}
+    {type, t} = type(Map.fetch(attrs, :type))
+    {values, v} = values(Map.get(attrs, :values), type)
+    {initial, i} = initial(Map.get(attrs, :initial), type, values, v)
+    {scope, s} = scope(Map.get(attrs, :scope, :surface))
+
+    case Macaw.Layers.Fault.sort(unknown ++ t ++ v ++ i ++ s) do
+      [] -> {:ok, %__MODULE__{type: type, values: values, initial: initial, scope: scope}}
+      faults -> {:error, faults}
+    end
+  end
+
+  def new(_other), do: {:error, [{[], {:type, :map}}]}
+
+  defp type(:error), do: {nil, [{[:type], :required}]}
+  defp type({:ok, type}) when type in @types, do: {type, []}
+  defp type({:ok, _other}), do: {nil, [{[:type], {:enum, @types}}]}
+
+  defp values(nil, _type), do: {nil, []}
+  defp values(_values, nil), do: {nil, []}
+
+  defp values([_ | _] = values, type) do
+    read = Enum.map(values, &literal(&1, type))
+
+    cond do
+      not Enum.all?(read, &Parameter.conforms?(type, &1)) ->
+        {nil, [{[:values], {:type, {:list, type}}}]}
+
+      (twice = read -- Enum.uniq(read)) != [] ->
+        {nil, [{[:values], {:duplicate, hd(twice)}}]}
+
+      true ->
+        {read, []}
+    end
+  end
+
+  defp values(_other, type), do: {nil, [{[:values], {:type, {:list, type}}}]}
+
+  # The initial value: judged against the type, and against the values when they hold.
+  defp initial(nil, _type, _values, _v), do: {nil, []}
+
+  defp initial({:host, key}, _type, _values, _v) do
+    case Names.name(key) do
+      name when is_binary(name) and name != "" -> {{:host, name}, []}
+      _other -> {nil, [{[:initial], {:type, :name}}]}
+    end
+  end
+
+  defp initial(_given, nil, _values, _v), do: {nil, []}
+
+  defp initial(given, type, values, v) do
+    value = literal(given, type)
+
+    cond do
+      not Parameter.conforms?(type, value) -> {nil, [{[:initial], {:type, type}}]}
+      v != [] or values == nil or value in values -> {value, []}
+      true -> {nil, [{[:initial], {:not_allowed, value}}]}
+    end
+  end
+
+  defp scope(scope) when scope in @scopes, do: {scope, []}
+  defp scope(_other), do: {:surface, [{[:scope], {:enum, @scopes}}]}
+
+  # An atom literal of a :category or :text source is read as its spelling.
+  defp literal(value, type)
+       when type in [:category, :text] and is_atom(value) and value not in [nil, true, false],
+       do: Atom.to_string(value)
+
+  defp literal(value, _type), do: value
+
+  @doc """
+  The entry as a document writes it (spec/03 §1.1): its map, the defaults left out.
+  """
+  @spec node(t()) :: map()
+  def node(%__MODULE__{} = source) do
+    %{type: source.type}
+    |> put_unless(:values, source.values, nil)
+    |> put_unless(:initial, source.initial, nil)
+    |> put_unless(:scope, source.scope, :surface)
+  end
+
+  defp put_unless(map, _key, default, default), do: map
+  defp put_unless(map, key, value, _default), do: Map.put(map, key, value)
+end
