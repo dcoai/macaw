@@ -151,9 +151,9 @@ reading):
       <table class="mw-table">
         <caption>Table</caption>
         <thead><tr>
-          <th scope="col"><button type="button" data-mw-event="sort" value="errors">Errors in the last hour</button></th>
-          <th scope="col"><button type="button" data-mw-event="sort" value="p50">Median latency (ms)</button></th>
-          <th scope="col"><button type="button" data-mw-event="sort" value="region">region</button></th>
+          <th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="{&quot;instance&quot;:&quot;status-table_services&quot;,&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;errors&quot;}" value="errors">Errors in the last hour</button></th>
+          <th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="{&quot;instance&quot;:&quot;status-table_services&quot;,&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;p50&quot;}" value="p50">Median latency (ms)</button></th>
+          <th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="{&quot;instance&quot;:&quot;status-table_services&quot;,&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;region&quot;}" value="region">region</button></th>
           …
         </tr></thead>
         <tbody>
@@ -328,9 +328,10 @@ header and striped rows. Its colors are the default theme's; chapter 9 themes th
 a Phoenix app you serve each stylesheet from your endpoint at its `path`, a content
 address that changes only when the stylesheet does (chapter 10).
 
-The sort buttons in the header don't do anything yet. They emit events
-(`data-mw-event="sort"`) for the live runtime, `macaw_live`, which isn't released; for
-now a surface is rendered complete on the server, and that's what this tutorial covers.
+The sort buttons in the header carry a click for a LiveView: `phx-click="mw-event"`, and
+the event as JSON in `phx-value-mw`. On a static page they do nothing, and the page is
+complete without them. Chapter 4 shows a surface whose sort is state, and how a
+LiveView applies the click.
 
 ## Pitfalls
 

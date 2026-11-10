@@ -126,28 +126,28 @@ IO.puts(render.(%{"caption" => "Incidents", "sort" => "minutes", "order" => "des
 
 ## Markup, sorting and selection
 
-That renders (indented for reading):
+That renders (indented for reading, each button's event payload shortened to `…`):
 
 ```html
 <table class="mw-table">
   <caption>Incidents</caption>
   <thead><tr>
-    <th scope="col"><button type="button" data-mw-event="sort" value="id">id</button></th>
-    <th scope="col" aria-sort="descending"><button type="button" data-mw-event="sort" value="minutes">minutes (min)</button></th>
-    <th scope="col"><button type="button" data-mw-event="sort" value="opened">opened</button></th>
-    <th scope="col"><button type="button" data-mw-event="sort" value="site">site</button></th>
+    <th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="…" value="id">id</button></th>
+    <th scope="col" aria-sort="descending"><button type="button" phx-click="mw-event" phx-value-mw="…" value="minutes">minutes (min)</button></th>
+    <th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="…" value="opened">opened</button></th>
+    <th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="…" value="site">site</button></th>
   </tr></thead>
   <tbody>
     <tr id="ops-incidents-r-SU5DLTc">
-      <td><button type="button" data-mw-event="select" value="INC-7">Select INC-7</button> INC-7</td>
+      <td><button type="button" phx-click="mw-event" phx-value-mw="…" value="INC-7">Select INC-7</button> INC-7</td>
       <td>42</td><td>2026-10-29T09:15:00Z</td><td>2.35, 48.86</td>
     </tr>
     <tr id="ops-incidents-r-SU5DLTkgJiBjbw">
-      <td><button type="button" data-mw-event="select" value="INC-9 &amp; co">Select INC-9 &amp; co</button> INC-9 &amp; co</td>
+      <td><button type="button" phx-click="mw-event" phx-value-mw="…" value="INC-9 &amp; co">Select INC-9 &amp; co</button> INC-9 &amp; co</td>
       <td>7</td><td>2026-10-29T11:40:00Z</td><td></td>
     </tr>
     <tr id="ops-incidents-r-SU5DLTg">
-      <td><button type="button" data-mw-event="select" value="INC-8">Select INC-8</button> INC-8</td>
+      <td><button type="button" phx-click="mw-event" phx-value-mw="…" value="INC-8">Select INC-8</button> INC-8</td>
       <td></td><td>2026-10-29T10:02:00Z</td><td>-0.13, 51.51</td>
     </tr>
   </tbody>
@@ -164,6 +164,12 @@ What to notice:
 - **With `identity`,** each row's first cell starts with a "Select" button whose value is
   the row's identity, and the row's id is derived from the identity (base64url-encoded,
   so any value makes a valid id). Ids are stable across renders and unique per instance.
+- **Every button carries its event** for a LiveView: `phx-click="mw-event"`, and in
+  `phx-value-mw` the event as JSON, the cell's instance, the event's name and its value
+  (`{"instance":"ops-incidents","name":"sort","value":"id"}`), a select button's
+  with the row's identity (`"identity":{"id":"INC-7"}`). It is macaw_component's
+  `Client.event/3`, rendered in `:live` and `:socketless` and left out in `:neutral` and
+  `:print`. Chapter 4 shows how a host applies it.
 - **Values are written as text:** a `DateTime` in ISO 8601, a point as
   `longitude, latitude`, `nil` as an empty cell, and everything escaped (`&amp;`).
 
@@ -199,11 +205,12 @@ IO.puts(chosen |> Macaw.Surface.render(sources: sources, now: now, ceiling: 1_00
 ```
 
 ```html
+<!-- each phx-value-mw shortened to … -->
 <table class="mw-table">
   <caption>Table</caption>
   <thead><tr>
-    <th scope="col"><button type="button" data-mw-event="sort" value="minutes">minutes (min)</button></th>
-    <th scope="col"><button type="button" data-mw-event="sort" value="id">id</button></th>
+    <th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="…" value="minutes">minutes (min)</button></th>
+    <th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="…" value="id">id</button></th>
   </tr></thead>
   <tbody>
     <tr><td>42</td><td>INC-7</td></tr>

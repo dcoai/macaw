@@ -247,7 +247,19 @@ defmodule Macaw.Test.Dial do
        "<p>level #{value.level}, received #{inspect(value.received, charlists: :as_lists)}</p>"}
 end
 
+defmodule Macaw.Test.Brush do
+  @moduledoc false
+  # A pure component that writes the standard window from its brush event (spec/03 §1.2).
+  use Macaw.Component, name: "test.brush", kinds: [:content]
+
+  @impl true
+  def declarations(_settings), do: {:ok, events: ["brush"], writes: %{"window" => :window}}
+
+  @impl true
+  def render(:content, _assigns), do: {:safe, "<p>brush</p>"}
+end
+
 defmodule Macaw.Test.StatePackage do
   @moduledoc false
-  def __members__, do: [Macaw.Test.Dial]
+  def __members__, do: [Macaw.Test.Dial, Macaw.Test.Brush]
 end

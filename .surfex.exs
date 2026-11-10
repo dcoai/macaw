@@ -37,8 +37,9 @@
     "Macaw.Component.Package.components/1" => "macaw_component's package side",
     "Macaw.Component.Package.hooks/1" => "macaw_component's hooks of packages",
     "Macaw.Component.State.standard/0" => "macaw_component's standard state sources",
+    "Macaw.Component.Declarations.event_paths/0" => "macaw_component's event paths (0.9.0)",
     "Macaw.Component.Client.event/3" =>
-      "macaw_component's event wire, proposed in macaw_component#39 (#284); #287 adopts it",
+      "macaw_component's event wire (macaw_component#39, 0.9.0)",
     "Macaw.Component.Slot.check/3" => "macaw_component's binding check",
     "Macaw.Component.Slot.resolve/3" => "macaw_component's binding resolution",
     "Macaw.Live" => "macaw_live, the LiveView runtime, a library above this one",
@@ -54,17 +55,7 @@
     {"Macaw.Edit", "spec/00-overview.md"} => "macaw_edit, a later library (spec/13)",
     {"Macaw.Page", "spec/00-overview.md"} =>
       "named as how the core names concepts; pages are #165"
-  }
-  |> Map.merge(
-    # Spec/03 §1.5 and §1.6, written ahead of the code (#284). Each entry goes when the
-    # work item that builds it lands: #287 Macaw.State's events (#285 built the module,
-    # Macaw.State.Source and event_paths/0; #286 new/2, get/2 and values/1).
-    for name <-
-          ~w(Macaw.State.apply/2 Macaw.State.affected/2 Macaw.State.event/3),
-        file <- ["spec/03-state.md", "spec/06-pages.md"],
-        into: %{},
-        do: {{name, file}, "specified ahead of its code (#284); built by #287"}
-  ),
+  },
   spec_classes: [
     {"orientation",
      "describes the family, its words, its order of work and its open questions; asserts nothing a test checks",

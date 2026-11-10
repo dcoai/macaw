@@ -98,7 +98,7 @@ defmodule Macaw.TableTest do
     assert plain =~ ~s(<caption>Hosts &lt;all&gt;</caption>)
 
     assert plain =~
-             ~s(<th scope="col"><button type="button" data-mw-event="sort" value="host">host</button></th>)
+             ~s(<th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="{&quot;instance&quot;:&quot;t1&quot;,&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;host&quot;}" value="host">host</button></th>)
 
     assert order(plain) == ["b", "a", "c"]
 
@@ -116,7 +116,13 @@ defmodule Macaw.TableTest do
 
   @tag verifies: "table-columns"
   test "unbound, the columns are the delivered table's, in its order: name order for map rows" do
-    headers = for [_, h] <- Regex.scan(~r/data-mw-event="sort" value="([^"]+)"/, html(%{})), do: h
+    headers =
+      for [_, h] <-
+            Regex.scan(
+              ~r/&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;([^&]+)&quot;/,
+              html(%{})
+            ),
+          do: h
 
     {:ok, table} = Macaw.Data.Delivery.table(@delivery)
     assert headers == Macaw.Data.Table.names(table)
@@ -126,7 +132,12 @@ defmodule Macaw.TableTest do
   @tag verifies: "table-columns"
   test "the columns role chooses the columns and their order; unbound shows every column" do
     headers = fn html ->
-      for [_, h] <- Regex.scan(~r/data-mw-event="sort" value="([^"]+)"/, html), do: h
+      for [_, h] <-
+            Regex.scan(
+              ~r/&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;([^&]+)&quot;/,
+              html
+            ),
+          do: h
     end
 
     assert headers.(html(%{})) == ["host", "ms", "seen"]
@@ -137,7 +148,7 @@ defmodule Macaw.TableTest do
 
     # The first shown cell holds the select button, whichever column it is.
     assert chosen =~
-             ~s(<td><button type="button" data-mw-event="select" value="b">Select b</button> 2026-10-28T10:00:00Z</td><td>b</td>)
+             ~s(<td><button type="button" phx-click="mw-event" phx-value-mw="{&quot;identity&quot;:{&quot;host&quot;:&quot;b&quot;},&quot;instance&quot;:&quot;t1&quot;,&quot;name&quot;:&quot;select&quot;,&quot;value&quot;:&quot;b&quot;}" value="b">Select b</button> 2026-10-28T10:00:00Z</td><td>b</td>)
 
     # Sorting by a field not shown still sorts.
     sorted = html(%{"sort" => "ms"}, :live, %{"rows" => %{"columns" => ["host"]}})
@@ -176,7 +187,7 @@ defmodule Macaw.TableTest do
       |> Phoenix.HTML.safe_to_string()
 
     assert html =~
-             ~s|value="host">host</button></th><th scope="col"><button type="button" data-mw-event="sort" value="v">v (ms)</button></th></tr>|
+             ~s|value="host">host</button></th><th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="{&quot;instance&quot;:&quot;hosts-t&quot;,&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;v&quot;}" value="v">v (ms)</button></th></tr>|
 
     refute html =~ ~s(value="t">)
 
@@ -202,7 +213,7 @@ defmodule Macaw.TableTest do
     assert html =~ ~s(value="host">Host &lt;name&gt;</button></th>)
 
     assert html =~
-             ~s|<th scope="col" aria-sort="ascending"><button type="button" data-mw-event="sort" value="ms">Request time (s)</button></th>|
+             ~s|<th scope="col" aria-sort="ascending"><button type="button" phx-click="mw-event" phx-value-mw="{&quot;instance&quot;:&quot;t1&quot;,&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;ms&quot;}" value="ms">Request time (s)</button></th>|
 
     assert html =~ ~s(value="seen">seen</button></th>)
 
@@ -271,10 +282,10 @@ defmodule Macaw.TableTest do
     assert with_identity =~ ~s(<tr id="t1-r-#{Base.url_encode64("b", padding: false)}">)
 
     assert with_identity =~
-             ~s(<button type="button" data-mw-event="select" value="b">Select b</button>)
+             ~s(<button type="button" phx-click="mw-event" phx-value-mw="{&quot;identity&quot;:{&quot;host&quot;:&quot;b&quot;},&quot;instance&quot;:&quot;t1&quot;,&quot;name&quot;:&quot;select&quot;,&quot;value&quot;:&quot;b&quot;}" value="b">Select b</button>)
 
     assert with_identity == html(%{"identity" => "host"})
-    refute html(%{}) =~ "data-mw-event=\"select\""
+    refute html(%{}) =~ "&quot;select&quot;"
 
     assert html(%{}, :loading) =~ ~s(data-mw-drawn="loading")
     refute html(%{}, :loading) =~ "<table"

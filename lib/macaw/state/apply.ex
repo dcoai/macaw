@@ -1,0 +1,169 @@
+defmodule Macaw.State.Apply do
+  @moduledoc false
+  # Applying an event to a surface's state and what a change makes stale (spec/03 §1.2,
+  # §1.3, §1.5): the standard writes, then the cell's `set` actions in order, every write
+  # judged, all or nothing; no clock is read.
+
+  alias Macaw.Data.Event
+  alias Macaw.Layers.Fault
+  alias Macaw.State
+  alias Macaw.State.{Bound, Source}
+
+  @doc false
+  @spec apply(State.t(), Event.t()) :: {:ok, State.t(), [String.t()]} | {:error, [Fault.t(), ...]}
+  def apply(%State{} = state, %Event{} = event) do
+    with {:ok, cell} <- cell(state, event) do
+      writes = standard(cell, event) ++ actions(cell, event)
+
+      {values, faults} =
+        Enum.reduce(writes, {state.values, []}, fn {name, value}, {values, faults} ->
+          case judge(state, name, value) do
+            {:ok, judged} -> {Map.put(values, name, judged), faults}
+            {:error, reason} -> {values, faults ++ [{[:state, name], reason}]}
+          end
+        end)
+
+      changed = for {name, value} <- values, Map.fetch!(state.values, name) != value, do: name
+      changed = Enum.sort(changed)
+
+      case Fault.sort(faults ++ Bound.param_faults(state.params, values, changed)) do
+        [] -> {:ok, %{state | values: values}, changed}
+        all -> {:error, all}
+      end
+    end
+  end
+
+  defp cell(state, event) do
+    case Map.fetch(state.cells, event.instance) do
+      :error ->
+        {:error, [{[:instance], {:unknown_instance, event.instance}}]}
+
+      {:ok, cell} ->
+        if event.name in cell.events,
+          do: {:ok, cell},
+          else: {:error, [{[:name], {:undeclared, event.name}}]}
+    end
+  end
+
+  # The standard writes (spec/03 §1.2): an identity writes `selection`; no identity and a
+  # value that is `nil` or a map writes `window`; each only from a component writing it.
+  defp standard(cell, %Event{identity: identity, value: value}) do
+    cond do
+      identity != nil and "selection" in cell.writes ->
+        [{"selection", identity}]
+
+      identity == nil and (value == nil or is_map(value)) and "window" in cell.writes ->
+        [{"window", value}]
+
+      true ->
+        []
+    end
+  end
+
+  # The cell's actions on the event, in their declared order, each reading only its path.
+  defp actions(cell, event) do
+    for %{on: on, set: set, value: {:event, path}} <- cell.actions,
+        on == event.name,
+        do: {set, read(event, path)}
+  end
+
+  defp read(event, :value), do: event.value
+  defp read(event, :identity), do: event.identity
+  defp read(event, [:value, key]), do: entry(event.value, key)
+  defp read(event, [:identity, field]), do: entry(event.identity, field)
+  defp read(event, [:row, field]), do: entry(event.row, field)
+
+  # A map's entry by name: a string key, or an atom key spelled as it, never making an atom.
+  defp entry(%{} = map, name) when not is_struct(map) do
+    case Map.fetch(map, name) do
+      {:ok, value} ->
+        value
+
+      :error ->
+        Enum.find_value(map, fn {key, value} ->
+          if is_atom(key) and Atom.to_string(key) == name, do: {:found, value}
+        end)
+        |> found()
+    end
+  end
+
+  defp entry(_other, _name), do: nil
+
+  defp found({:found, value}), do: value
+  defp found(nil), do: nil
+
+  # A value judged as the state's: a declared source's type and values, or a standard one's.
+  defp judge(state, name, value) do
+    case Map.fetch(state.declared, name) do
+      {:ok, source} -> Source.judge(source, value)
+      :error -> standard_value(name, value)
+    end
+  end
+
+  defp standard_value(_name, nil), do: {:ok, nil}
+
+  defp standard_value("selection", value) do
+    if scalar?(value) or identity?(value), do: {:ok, value}, else: {:error, {:type, :identity}}
+  end
+
+  defp standard_value("window", value) do
+    if window?(value), do: {:ok, value}, else: {:error, {:type, :window}}
+  end
+
+  defp scalar?(value),
+    do:
+      is_binary(value) or is_number(value) or (is_atom(value) and value not in [nil]) or
+        match?(%DateTime{}, value)
+
+  defp identity?(%{} = value) when not is_struct(value) and map_size(value) > 0,
+    do: Enum.all?(value, fn {field, v} -> Macaw.Layers.Names.name?(field) and scalar?(v) end)
+
+  defp identity?(_other), do: false
+
+  # `%{last: seconds}` or `%{from: t, to: t}` in UTC, each with an optional `as_of`.
+  defp window?(%{} = window) when not is_struct(window) do
+    {as_of, rest} = Map.pop(window, :as_of)
+
+    (as_of == nil or utc?(as_of)) and
+      case rest do
+        %{last: seconds} when map_size(rest) == 1 ->
+          is_number(seconds) and seconds > 0
+
+        %{from: from, to: to} when map_size(rest) == 2 ->
+          utc?(from) and utc?(to) and DateTime.compare(from, to) != :gt
+
+        _other ->
+          false
+      end
+  end
+
+  defp window?(_other), do: false
+
+  defp utc?(%DateTime{time_zone: "Etc/UTC"}), do: true
+  defp utc?(_other), do: false
+
+  @doc false
+  @spec affected(State.t(), [String.t()]) :: %{
+          fetch: [{String.t(), String.t()}],
+          render: [String.t()]
+        }
+  def affected(%State{} = state, names) do
+    names = Enum.filter(names, &Map.has_key?(state.values, &1))
+    window? = "window" in names
+
+    # A cell's slots read its settings too: its order and budget do (spec/03 §1.4).
+    fetch =
+      for %{cell: cell, settings: settings, slots: slots} <- state.reads,
+          slot <- slots,
+          Enum.any?(slot.params ++ settings, &(&1 in names)) or slot.state in names or
+            (window? and slot.windowed),
+          do: {cell, slot.slot}
+
+    render =
+      for %{cell: cell, settings: settings} <- state.reads,
+          Enum.any?(settings, &(&1 in names)) or List.keymember?(fetch, cell, 0),
+          do: cell
+
+    %{fetch: fetch, render: render}
+  end
+end

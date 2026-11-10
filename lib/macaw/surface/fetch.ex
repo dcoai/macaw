@@ -86,16 +86,18 @@ defmodule Macaw.Surface.Fetch do
       place = Map.fetch!(validated.surface.cells, name).place
       {layout, options} = validated.layout
       size = layout.size(place, options, env[:width], env[:row_height])
+      # The settings bound values resolved: the budget and the order read them (spec/03 §1.4).
+      settings = Bound.settings(cell, values)
 
       {budget, clamped} =
-        with {:ok, rows} <- Component.budget(cell.module, slot, cell.settings, size),
+        with {:ok, rows} <- Component.budget(cell.module, slot, settings, size),
              {:ok, clamped} <- Finish.ceiling(rows, host: ceiling) do
           clamped
         else
           {:error, _bad} -> {:invalid, false}
         end
 
-      order = order(cell, slot, binding)
+      order = order(cell.module, settings, slot, binding)
       params = Bound.params(binding, values)
 
       {window, as_of} =
@@ -121,8 +123,8 @@ defmodule Macaw.Surface.Fetch do
   end
 
   # The order a slot's component asks for, in fields, when the slot's schema can answer it.
-  defp order(cell, slot, binding) do
-    with {:ok, order} <- Component.resolve_order(cell.module, slot, cell.settings, binding.fields),
+  defp order(module, settings, slot, binding) do
+    with {:ok, order} <- Component.resolve_order(module, slot, settings, binding.fields),
          [] <- Macaw.Data.Source.Order.faults(order, binding.description.schema) do
       order
     else

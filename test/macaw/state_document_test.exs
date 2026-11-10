@@ -154,12 +154,15 @@ defmodule Macaw.StateDocumentTest do
 
   @tag verifies: "state-cell-actions"
   test "a cell's actions build, round-trip and validate; every bad action is a fault at once" do
+    # The five paths are macaw_component's list, the one its default actions take.
+    assert State.event_paths() == Macaw.Component.Declarations.event_paths()
+
     assert State.event_paths() == [
              {:event, :value},
-             {:event, [:value, :name]},
+             {:event, [:value, "key"]},
              {:event, :identity},
-             {:event, [:identity, :name]},
-             {:event, [:row, :name]}
+             {:event, [:identity, "field"]},
+             {:event, [:row, "field"]}
            ]
 
     actions = [

@@ -145,7 +145,9 @@ defmodule Macaw.Builtin.Table do
       end
 
     [
-      ~s(<th scope="col"#{aria}><button type="button" data-mw-event="sort" value="),
+      ~s(<th scope="col"#{aria}><button type="button"),
+      event(context, "sort", value: column),
+      ~s( value="),
       escape(column),
       ~s(">),
       escape(Text.heading(context, "rows", column)),
@@ -158,10 +160,13 @@ defmodule Macaw.Builtin.Table do
       case identity && Map.get(row, identity) do
         value when value != nil and value != false ->
           spelled = Text.value(value)
+          picked = if is_number(value) or is_boolean(value), do: value, else: spelled
 
           {~s( id="#{Context.id(context, "r-" <> Base.url_encode64(spelled, padding: false))}"),
            [
-             ~s(<button type="button" data-mw-event="select" value="),
+             ~s(<button type="button"),
+             event(context, "select", value: spelled, identity: %{identity => picked}),
+             ~s( value="),
              escape(spelled),
              ~s(">Select ),
              escape(spelled),
@@ -186,6 +191,15 @@ defmodule Macaw.Builtin.Table do
       end),
       "</tr>"
     ]
+  end
+
+  # The attributes that make a button emit an event, macaw_component's client protocol
+  # (spec/03 §1.6): rendered in :live and :socketless, none in :neutral and :print.
+  defp event(context, name, opts) do
+    context
+    |> Macaw.Component.Client.event(name, opts)
+    |> Phoenix.HTML.attributes_escape()
+    |> Phoenix.HTML.safe_to_string()
   end
 
   # The order the rows slot asks its source for (spec/05 §6.1): the sort column in the

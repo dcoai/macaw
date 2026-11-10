@@ -182,6 +182,7 @@ at its default, so a binding can never change what a component declares.
 | `writes` | standard state it writes, by name, with the value type | `%{}` |
 | `local` | client-side state keys it shares, with domain types | `%{}` |
 | `events` | the names of the events it emits | `[]` |
+| `actions` | default actions: each `%{on: event, set: parameter, value: {:event, path}}` sets one of its own bindable parameters from an event | `[]` |
 | `announces` | the names of announcements it may request | `[]` |
 | `observes` | what it can observe, from `Macaw.Component.observations/0` | `[]` |
 | `shortcuts` | page shortcuts, each `%{key, action, description}` | `[]` |
@@ -201,8 +202,8 @@ fault is reported at once:
 alias Macaw.Component.Declarations
 
 Declarations.keys()
-#=> [:slots, :writes, :local, :events, :announces, :observes, :shortcuts, :reading,
-#    :words, :stylesheets, :proxy_routes, :isolation, :access]
+#=> [:slots, :writes, :local, :events, :actions, :announces, :observes, :shortcuts,
+#    :reading, :words, :stylesheets, :proxy_routes, :isolation, :access]
 
 Declarations.new(
   [
@@ -252,8 +253,8 @@ State.standard()
 ```
 
 `State.types/0` lists every value type and `State.local_types/0` those a `local` key may
-carry. A component writes state only by emitting events; applying them is the page
-runtime's.
+carry. A component writes state only by emitting events; applying them is the page's,
+`Macaw.State.apply/2` (chapter 4).
 
 ### Events
 
@@ -546,12 +547,12 @@ validation checks the component offers it.
 
 **Modes** are in the context. Most components render the same markup in every mode;
 `Macaw.Component.Mode.allows?/2` says when not (no `<canvas>` outside `:live`, no hooks,
-scripts or live regions in `:neutral` and `:print`), over the features
+scripts, live regions or event wire in `:neutral` and `:print`), over the features
 `Mode.features/0` lists:
 
 ```elixir
 Macaw.Component.Mode.features()
-#=> [:canvas, :hooks, :scripts, :tokens, :live_regions, :per_viewer]
+#=> [:canvas, :hooks, :scripts, :tokens, :live_regions, :per_viewer, :events]
 ```
 
 ### Rendered on a surface

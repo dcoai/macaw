@@ -74,14 +74,14 @@ a surface with state round-trips equal through its map and JSON forms, a host in
   - **Cleared by a `set` action** whose value is `nil` (§1.3).
   - **One selection per scope instance.** Two tables on one surface that both write `selection` share one selection (§2).
 - **`window`** is a window (`:window`): `nil` (everything), `%{last: seconds}` or `%{from: t, to: t}` in UTC, with an optional `as_of` instant that reads the data as it was then ([08](08-records.md#records-requery)).
-  - **Written by an event that carries a window and no identity:** an event a component emits with a `nil` `identity` whose `value` is a window writes it, when that component declares `writes` of `window`. A `nil` value clears the window to everything.
+  - **Written by an event that carries a window and no identity:** an event a component emits with a `nil` `identity` whose `value` is `nil` or a map writes it, when that component declares `writes` of `window`. A `nil` value clears the window to everything, and a map that isn't a window is `{:type, :window}` at `[:state, "window"]`, the state unchanged.
   - **Applies only where there is a time field.** A slot reads the window only when its source's schema has a `:time` window field ([macaw_data 01 §1.5](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-window)). A slot with no such field ignores it: it is neither re-fetched nor changed.
   - **How a slot reads it:** its request's `window` is `[from, to]` ([macaw_data 01 §2.3](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-request)). `%{from, to}` gives it directly. `%{last: seconds}` is `[now - seconds, now]`, against the surface's now as `fetch/2` takes it. `nil` gives no window. `as_of` goes in the request's `as_of`, for a source that supports `:as_of`.
 - **A scene's playhead** is the window plus `as_of`.
 
 The other standard sources wait for their slices (§1.7).
 
-```planned-test:state-standard
+```test:state-standard-writes
 selection and window exist undeclared at :surface scope starting nil; an event with an identity writes selection only from a component declaring writes of it; an event with no identity and a window value writes window, nil clearing it, only from a component declaring writes of it; two components writing selection share one value; a value of the wrong type is refused and the state unchanged
 ```
 
@@ -106,7 +106,7 @@ cells: [
   - `on`: an event the cell's component declares;
   - `set`: a state source's name, declared on the surface or standard;
   - `value`: the field of the event that becomes the state's value.
-- **The event paths** are the five fields of an event an action may read, `Macaw.State.event_paths/0`. This list is the one macaw_component's default actions take (macaw_component#22):
+- **The event paths** are the five fields of an event an action may read, `Macaw.State.event_paths/0`. It is macaw_component's own list, `Macaw.Component.Declarations.event_paths/0`, the one its default actions take (macaw_component#22), `"key"` and `"field"` standing for any name:
 
   | Path | Reads |
   |---|---|
@@ -157,7 +157,7 @@ a cell's actions build and round-trip through the map and JSON forms; an action 
 - **`Validated` holds each binding,** so fetching, rendering and `Macaw.State.affected/2` read where each state is bound without walking the document again.
 
 **Bound values are resolved before anything else runs:**
-- **A setting's bound value** replaces the binding in the settings a component renders with. A `:pure` component renders again at the new value. A `:contained` one receives it through its `bound/3` transition and then renders ([macaw_component 02 §7](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-contained)).
+- **A setting's bound value** replaces the binding in the settings a component renders with, and in the settings its budget and order are asked for, so a sort bound to a state fetches its rows in that order. A `:pure` component renders again at the new value. A `:contained` one receives it through its `bound/3` transition and then renders ([macaw_component 02 §7](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-contained)).
 - **A request param's bound value** is resolved and judged before `Macaw.Surface.fetch/2` pools ([06 §3.5](06-pages.md#pages-surface-fetch)), so pooling compares the params actually sent and their orders. A value the source's declared param refuses (its type or legal values) is a fault from `Macaw.State.apply/2`, which leaves the state unchanged (§1.5).
 
 ```test:state-bound
@@ -200,7 +200,7 @@ It holds no process, no clock and no reference to a host, so two states built fr
   - **No clock is read:** the event's `time` is its own, and the now a `window` of `last` resolves against is the surface's, given to `fetch/2` ([06 §3.5](06-pages.md#pages-surface-fetch)).
   - **Only the paths an action names are read** from the event, so the row is never held in the state.
 - **`Macaw.State.affected/2`**, of a state and the changed names, answers `%{fetch: [{cell, slot}], render: [cell]}`. Both lists are in the surface's reading order. It lists what a change of the named states makes stale, so a host fetches and renders only those:
-  - **`fetch`:** the slots whose request params are bound to a changed state; the slots bound to a changed state, delivered again from it rather than fetched; and, when `window` changed, the slots whose source has a `:time` window field;
+  - **`fetch`:** the slots whose request params are bound to a changed state; the slots of a cell with a setting bound to a changed state, since the order and budget its component asks for read its settings; the slots bound to a changed state, delivered again from it rather than fetched; and, when `window` changed, the slots whose source has a `:time` window field;
   - **`render`:** the cells with a setting bound to a changed state, and every cell with a slot in `fetch`.
   - A name the state has no source by is ignored, and so `affected(state, [])` is `%{fetch: [], render: []}`.
 - **Rendering at the state:** `Macaw.Surface.show/2`, `fetch/2` and `render/3` take `state:`, a `%Macaw.State{}` built from the same validated surface ([06 §3.7](06-pages.md#pages-surface-show)). One built from another surface is `{:surface_mismatch, name}` at `[:state]`.
@@ -209,11 +209,11 @@ It holds no process, no clock and no reference to a host, so two states built fr
 new/2 builds every source at its initial value, host values given by key; a missing host key, a host value of the wrong type or outside the values, and an initial a bound request param refuses are faults at once by path; opts that aren't a keyword list are a fault; equal inputs give equal states; it starts no process and reads no clock
 ```
 
-```planned-test:state-apply
+```test:state-apply
 apply/2 applies the standard writes and then the cell's set actions in order, several on one event and the later of two on one state winning, answering the changed names; an unknown instance, an undeclared event, a value of the wrong type or outside the values, and a bound request param the source refuses are faults with the state unchanged; equal states and events give equal results, and no clock is read; the row is never held
 ```
 
-```planned-test:state-affected
+```test:state-affected
 affected/2 lists the slots to fetch and the cells to render for the changed names in reading order: params and slots bound to them, window to slots with a time window field only, and a fetched slot's cell rendered; an unknown name and no change give empty lists
 ```
 
@@ -232,7 +232,7 @@ def handle_event("mw-event", params, socket) do
 end
 ```
 
-- **The wire is macaw_component's** client protocol, so a component renders it the same on a Macaw page and off one. Its proposal is macaw_component#39.
+- **The wire is macaw_component's** client protocol, so a component renders it the same on a Macaw page and off one. It is macaw_component 0.9.0's (macaw_component#39).
   - **The element:** an element that emits an event carries `phx-click="mw-event"` and one attribute `phx-value-mw`, rendered by `Macaw.Component.Client.event/3` from the context and the event.
   - **The payload:** the attribute's value is JSON, `{"instance": id, "name": event, "value": v, "identity": {...}}`. JSON is its encoding at the edge, as for `data-mw-announces`.
   - **The modes:** the helper renders these attributes in `:live` and in `:socketless`, the first render of a live page, where they do nothing until the socket connects, as hooks do. In `:neutral` and `:print` it renders none, and the kit checks that no `phx-click` or `phx-value-` attribute appears there.
@@ -241,7 +241,8 @@ end
   - **The payload itself:**
     - a payload longer than 8 KiB: `{[:mw], {:limit, :bytes, 8192, size}}`, the payload left unread;
     - text that isn't JSON: `{[:mw], :json}`;
-    - a JSON value that isn't an object of those keys: `{:type, :map}` at `[:mw]` or `:unknown_key` at its key.
+    - a JSON value that isn't an object of those keys: `{:type, :map}` at `[:mw]` or `:unknown_key` at its key;
+    - a missing `instance` or `name`: `:required` at `[:instance]` or `[:name]`.
   - **Its keys:**
     - an instance that is no cell of the surface: `{:unknown_instance, id}` at `[:instance]`;
     - a name the cell's component doesn't declare: `{:undeclared, name}` at `[:name]`;
@@ -253,11 +254,11 @@ end
   - Every other value reaches `apply/2` as it arrived, and the state's type judges it there.
 - **A socketless visit** has no wire: a click with no socket does nothing, and the page shows the initial values (§1). Controls that work with no socket, through a URL, are persistence's (#264).
 
-```planned-test:state-event
+```test:state-event
 event/3 reads a payload into a visitor event at the given now; params without mw, a payload over 8 KiB, text that isn't JSON, a payload of another shape or with an unknown key, an unknown instance, an undeclared name and a malformed identity are faults at once by path, never a raise, over generated payloads; a time an action sets is read from ISO 8601 and refused otherwise
 ```
 
-```planned-test:state-live
+```test:state-live
 a test LiveView renders a table whose sort is bound to a state, a click on a header's sort button reaches handle_event as mw-event, event/3 and apply/2 change the state, and the rows render re-ordered; the same surface socketless renders its initial order
 ```
 
@@ -297,7 +298,7 @@ state "skills",
 
 `:surface` is the only scope this slice builds: `%Macaw.State{}` is one surface instance's state (§1.5). It is the default (macaw_compose#3). The default stays open until the example app's experiment ([14](14-open.md)) settles it.
 
-```planned-test:state-scopes
+```test:state-scope-identity
 two cells on one surface writing selection share one value identified by the surface's name and the state's name, never by cell; a state source's scope defaults to :surface and another scope is refused
 ```
 

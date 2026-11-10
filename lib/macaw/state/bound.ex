@@ -50,17 +50,59 @@ defmodule Macaw.State.Bound do
   end
 
   @doc false
-  # Every bound request param on the surface judged at the values, every fault at once by
-  # path from the surface; only the slots binding one of `names` are judged.
-  @spec param_faults(Validated.t(), map(), [String.t()]) :: [term()]
-  def param_faults(validated, values, names) do
+  # Each slot whose request params bind a state, in reading order: its params' path from
+  # the surface, and what judging them needs (the params, the bound ones, the description).
+  @spec bound_params(Validated.t()) :: [{[term(), ...], map()}]
+  def bound_params(validated) do
     for cell <- validated.order,
         {slot, binding} <- Enum.sort(Map.fetch!(validated.cells, cell).slots),
+        binding.bound != %{},
+        do:
+          {params_path(validated, cell, slot), Map.take(binding, [:params, :bound, :description])}
+  end
+
+  @doc false
+  # Every bound request param judged at the values, every fault at once by path from the
+  # surface; only the slots binding one of `names` are judged.
+  @spec param_faults([{[term(), ...], map()}], map(), [String.t()]) :: [term()]
+  def param_faults(bound, values, names) do
+    for {at, binding} <- bound,
         Enum.any?(binding.bound, fn {_param, name} -> name in names end),
         {:error, faults} <- [params(binding, values)],
-        at = params_path(validated, cell, slot),
         {path, reason} <- faults,
         do: {at ++ path, reason}
+  end
+
+  @doc false
+  # Where each state is read, cell by cell in reading order (spec/03 §1.5): the states its
+  # settings are bound to, and each slot's, in name order: the states its request params
+  # are bound to, the state it is bound to, and whether its source has a `:time` window
+  # field, which reads `window`.
+  @spec reads(Validated.t()) :: [map()]
+  def reads(validated) do
+    for cell <- validated.order do
+      built = Map.fetch!(validated.cells, cell)
+
+      slots =
+        for {slot, binding} <- Enum.sort(built.slots) do
+          {state, windowed} =
+            case binding.source do
+              {:state, name} -> {name, false}
+              _source -> {nil, time_window?(binding.description)}
+            end
+
+          %{slot: slot, params: Map.values(binding.bound), state: state, windowed: windowed}
+        end
+
+      %{cell: cell, settings: Map.values(built.bound), slots: slots}
+    end
+  end
+
+  defp time_window?(description) do
+    case Schema.window_field(description.schema) do
+      nil -> false
+      field -> description.schema.fields[field].type == :time
+    end
   end
 
   @doc false

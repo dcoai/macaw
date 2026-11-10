@@ -5,28 +5,46 @@ defmodule Macaw.State do
 
   A pure value: it holds no process, no clock and no reference to a host, so two states
   built from equal inputs are equal. A host builds one with `new/2` and renders at it by
-  giving it to `Macaw.Surface.show/2`, `fetch/2` or `render/3` as `state:`.
+  giving it to `Macaw.Surface.show/2`, `fetch/2` or `render/3` as `state:`. A click
+  reaches the host as one LiveView event, which `event/3` reads, `apply/2` applies and
+  `affected/2` says what to fetch and render again:
+
+      def handle_event("mw-event", params, socket) do
+        with {:ok, event} <- Macaw.State.event(socket.assigns.validated, params, now()),
+             {:ok, state, changed} <- Macaw.State.apply(socket.assigns.state, event) do
+          {:noreply, show(socket, state, Macaw.State.affected(state, changed))}
+        else
+          {:error, _faults} -> {:noreply, socket}
+        end
+      end
 
   A surface's declared state sources are `Macaw.State.Source`s.
   """
 
   alias Macaw.Layers.{Fault, Names}
-  alias Macaw.State.{Bound, Source}
+  alias Macaw.Data.Event
+  alias Macaw.State.{Apply, Bound, Source, Wire}
   alias Macaw.Surface.Validated
 
   @standard ~w(selection window)
 
-  @enforce_keys [:surface, :declared, :values]
-  defstruct [:surface, :declared, :values]
+  @enforce_keys [:surface, :declared, :values, :cells, :params, :reads]
+  defstruct [:surface, :declared, :values, :cells, :params, :reads]
 
   @typedoc """
   A surface's state: `surface` its surface's name, `declared` its declared state sources by
-  name, and `values` every state source's value by name.
+  name, `values` every state source's value by name, and what applying an event needs,
+  copied from the validated surface: `cells`, each cell's declared events, standard writes
+  and actions by its instance id; `params`, each slot with request params bound to state,
+  by its params' path; `reads`, where each state is read, in reading order.
   """
   @type t :: %__MODULE__{
           surface: String.t(),
           declared: %{String.t() => Source.t()},
-          values: %{String.t() => term()}
+          values: %{String.t() => term()},
+          cells: %{String.t() => map()},
+          params: [{[term(), ...], map()}],
+          reads: [map()]
         }
 
   @doc """
@@ -76,11 +94,20 @@ defmodule Macaw.State do
       end)
 
     values = Map.merge(Map.new(@standard, &{&1, nil}), values)
-    params = Bound.param_faults(validated, values, Map.keys(values))
+    bound = Bound.bound_params(validated)
+    params = Bound.param_faults(bound, values, Map.keys(values))
 
     case Fault.sort(unknown ++ h ++ initial ++ params) do
       [] ->
-        {:ok, %__MODULE__{surface: validated.surface.name, declared: declared, values: values}}
+        {:ok,
+         %__MODULE__{
+           surface: validated.surface.name,
+           declared: declared,
+           values: values,
+           cells: Wire.cells(validated),
+           params: bound,
+           reads: Bound.reads(validated)
+         }}
 
       faults ->
         {:error, faults}
@@ -107,6 +134,62 @@ defmodule Macaw.State do
   @spec values(t()) :: %{String.t() => term()}
   def values(%__MODULE__{values: values}), do: values
 
+  @doc """
+  Applies one event (spec/03 §1.5): `{:ok, state, changed}`, `changed` the names whose
+  values changed, in name order, or `{:error, faults}` with nothing applied.
+
+  What runs, in order: the event's standard writes (§1.2), from the cell whose instance id
+  is the event's `instance`: an event with an identity writes `selection`, and one with no
+  identity whose value is `nil` or a map writes `window`, each only from a component that
+  declares `writes` of it; then that cell's actions on the event's `name`, in their
+  declared order (§1.3), the later of two on one state winning. Only the paths an action
+  names are read from the event. Every write is judged, and if any fails none is applied.
+
+  Its faults, every one at once: an instance that is no cell, `{:unknown_instance,
+  instance}` at `[:instance]`; a name the component doesn't declare, `{:undeclared, name}`
+  at `[:name]`; a value not of the state's type, `{:type, type}` at `[:state, name]`; one
+  outside its `values`, `{:not_allowed, value}` there; a value bound into a request param
+  that the source's declared param refuses, the param's faults at its path. No clock is
+  read: the event's `time` is its own.
+  """
+  @spec apply(t(), Event.t()) :: {:ok, t(), [String.t()]} | {:error, [Fault.t(), ...]}
+  def apply(%__MODULE__{} = state, %Event{} = event), do: Apply.apply(state, event)
+
+  @doc """
+  What a change of the named states makes stale (spec/03 §1.5): `%{fetch: [{cell, slot}],
+  render: [cell]}`, both in the surface's reading order. `fetch` is the slots whose request
+  params are bound to a changed state, the slots of a cell with a setting bound to one
+  (its order and budget read its settings), the slots bound to one (delivered again from
+  it), and, when `window` changed, the slots whose source has a `:time` window field; `render`
+  is the cells with a setting bound to a changed state and every cell with a slot in
+  `fetch`. A name the state has no source by is ignored.
+  """
+  @spec affected(t(), [String.t()]) :: %{fetch: [{String.t(), String.t()}], render: [String.t()]}
+  def affected(%__MODULE__{} = state, names) when is_list(names), do: Apply.affected(state, names)
+
+  @doc """
+  Reads the LiveView event a click sends (spec/03 §1.6) into an event: `{:ok,
+  %Macaw.Data.Event{}}` with `initiator: :visitor` and `time: now`, or every fault at once.
+  The payload is the viewer's, so each fault is a value, never a raise:
+
+    * params that aren't a map holding `"mw"`: `{[], {:type, :event_params}}`;
+    * a payload over 8 KiB: `{[:mw], {:limit, :bytes, 8192, size}}`, left unread; text that
+      isn't JSON: `{[:mw], :json}`; a JSON value that isn't an object: `{[:mw], {:type,
+      :map}}`; another key: `:unknown_key` at it; a missing `instance` or `name`:
+      `:required` there;
+    * an instance that is no cell: `{:unknown_instance, id}` at `[:instance]`; a name its
+      component doesn't declare: `{:undeclared, name}` at `[:name]`; an identity that isn't
+      `null` or an object of names to scalars: `{:type, :identity}` at `[:identity]`.
+
+  A value an action of the event sets into a `:time` state is read from its ISO 8601
+  spelling with an offset, and one that isn't is `{:type, :time}` at `[:value | key]`.
+  Every other value arrives as JSON gave it, for `apply/2` to judge.
+  """
+  @spec event(Validated.t(), term(), DateTime.t()) ::
+          {:ok, Event.t()} | {:error, [Fault.t(), ...]}
+  def event(%Validated{} = validated, params, %DateTime{} = now),
+    do: Wire.event(validated, params, now)
+
   @doc false
   # The state a call renders at (spec/06 §3.5–§3.7): the one given, which must be of this
   # surface, or every source at its initial value. `{:ok, state}` or its faults at `[:state]`.
@@ -122,24 +205,17 @@ defmodule Macaw.State do
   def resolve(%Validated{}, _other), do: {:error, [{[:state], {:type, :state}}]}
 
   @doc """
-  The five fields of an event an action may read (spec/03 §1.3), each with `:name` where
-  the path takes a name: the event's value, an entry of a map value, its identity, a
-  field of a map identity, and a field of its row.
+  The five fields of an event an action may read (spec/03 §1.3): macaw_component's list,
+  `Macaw.Component.Declarations.event_paths/0`, the one its default actions take, `"key"`
+  and `"field"` standing for any name. They are the event's value, an entry of a map
+  value, its identity, a field of a map identity, and a field of its row.
 
       iex> Macaw.State.event_paths()
-      [{:event, :value}, {:event, [:value, :name]}, {:event, :identity},
-       {:event, [:identity, :name]}, {:event, [:row, :name]}]
+      [{:event, :value}, {:event, [:value, "key"]}, {:event, :identity},
+       {:event, [:identity, "field"]}, {:event, [:row, "field"]}]
   """
-  @spec event_paths() :: [{:event, atom() | [atom()]}, ...]
-  def event_paths do
-    [
-      {:event, :value},
-      {:event, [:value, :name]},
-      {:event, :identity},
-      {:event, [:identity, :name]},
-      {:event, [:row, :name]}
-    ]
-  end
+  @spec event_paths() :: [{:event, atom() | [atom() | String.t()]}, ...]
+  defdelegate event_paths, to: Macaw.Component.Declarations
 
   @doc """
   An event path as an action holds it: `{:ok, path}`, its key or field a name read as its

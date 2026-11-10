@@ -14,7 +14,8 @@ faults, fetching with budgets and pooling, drawn states, and rendering options.
 - `Macaw.Surface.validate/3` and `%Macaw.Surface.Validated{}`;
 - `Macaw.Surface.fetch/2`: budgets, the ceiling, pooling, viewers and timeouts;
 - drawn states: what a cell shows when its data isn't there;
-- `Macaw.Surface.render/3`: modes, heading levels, themes and sizes.
+- `Macaw.Surface.render/3`: modes, heading levels, themes and sizes;
+- state: `Macaw.State`, a value your cells read and a visitor's clicks change.
 
 The examples use `MyApp.Services` from chapter 1 and `MyApp.Latency` from chapter 2.
 
@@ -944,7 +945,8 @@ String.starts_with?(html, ~s(<div class="mw-surface" id="status"><h3 class="mw-s
 bot or a browser without JavaScript; `:live` is for a connected LiveView; `:neutral` is
 a base render with nothing per viewer, for records; `:print` is for print and PDF.
 `Macaw.Component.Mode.allows?/2` says what each allows; the built-in table renders the
-same markup in every mode:
+same markup in every mode, except that its buttons carry their events (`phx-click`) only
+in `:live` and `:socketless`:
 
 ```elixir
 alias Macaw.Component.Mode
@@ -955,6 +957,133 @@ alias Macaw.Component.Mode
 
 **Element ids** are `"<surface>-<cell>"` for each cell, and components derive theirs from
 it, so ids are stable across renders and unique on the page as long as surface names are.
+
+## State
+
+A surface can hold **state**: typed values a visitor's clicks change, which its cells read.
+Declare it under `state:`, bind a setting to it with `{:state, name}`, and say which
+event sets it with a cell's `actions:`. Here the table's sort is state, and its sort
+buttons set it:
+
+```elixir
+alias Macaw.State
+
+sorted =
+  Surface.build!("sorted",
+    state: %{"sort" => %{type: :text, initial: "p50"}},
+    cells: [
+      {"macaw.table",
+       source: "services",
+       settings: %{"sort" => {:state, "sort"}},
+       actions: [%{on: "sort", set: "sort", value: {:event, :value}}]}
+    ]
+  )
+
+sources = %{"services" => {%MyApp.Services{}, nil}}
+{:ok, validated} = Surface.validate(sorted, Macaw.Registry.new!([Macaw.Builtin]), sources)
+{:ok, state} = State.new(validated)
+State.values(state)
+#=> %{"selection" => nil, "sort" => "p50", "window" => nil}
+```
+
+`selection` and `window` are the standard state sources, there undeclared: a table's
+select button writes `selection`. A state is declared with a `type` (`:text`,
+`:category`, `:number`, `:time`, `:color` or `:point`), optional legal `values`, and an
+`initial` value: a literal, or `{:host, key}` for one your code gives `State.new/2` as
+`host: %{key => value}`. Validation checks every binding and action: an unknown state,
+a parameter that isn't `bindable`, a state of another type, an action on an event the
+component doesn't emit.
+
+`%Macaw.State{}` is a plain value: no process, no clock. Render at it by passing
+`state:` to `show/2`, `fetch/2` or `render/3`; without it, every state is at its initial
+value, which is what a visitor without JavaScript sees. A click arrives as an event,
+which `State.apply/2` applies, answering the names that changed, and `State.affected/2`
+says which slots to fetch and which cells to render again:
+
+```elixir
+{:ok, event} =
+  Macaw.Data.Event.new(
+    name: "sort",
+    instance: "sorted-table_services",
+    value: "errors",
+    initiator: :visitor,
+    time: ~U[2026-10-29 12:00:00Z]
+  )
+
+{:ok, state, changed} = State.apply(state, event)
+{State.get(state, "sort"), changed, State.affected(state, changed)}
+#=> {{:ok, "errors"}, ["sort"], %{fetch: [{"table_services", "rows"}], render: ["table_services"]}}
+```
+
+A value the state can't hold is refused, and the state is left as it was:
+
+```elixir
+{:ok, bad} = Macaw.Data.Event.new(name: "sort", instance: "sorted-table_services", value: 7, initiator: :visitor, time: ~U[2026-10-29 12:00:00Z])
+State.apply(state, bad)
+#=> {:error, [{[:state, "sort"], {:type, :text}}]}
+```
+
+In a LiveView, every click on every cell reaches one `handle_event/3`, `"mw-event"`,
+whose params `State.event/3` reads into the event (chapter 10 renders a surface in a
+LiveView):
+
+```elixir
+defmodule MyAppWeb.SortedLive do
+  use Phoenix.LiveView
+
+  def mount(_params, _session, socket) do
+    sources = %{"services" => {%MyApp.Services{}, nil}}
+    {:ok, validated} = Macaw.Surface.validate(sorted(), Macaw.Registry.new!([Macaw.Builtin]), sources)
+    {:ok, state} = Macaw.State.new(validated)
+    {:ok, assign(socket, validated: validated, state: state)}
+  end
+
+  def handle_event("mw-event", params, socket) do
+    with {:ok, event} <- Macaw.State.event(socket.assigns.validated, params, DateTime.utc_now()),
+         {:ok, state, _changed} <- Macaw.State.apply(socket.assigns.state, event) do
+      {:noreply, assign(socket, state: state)}
+    else
+      {:error, _faults} -> {:noreply, socket}
+    end
+  end
+
+  def render(assigns) do
+    ~H"""
+    {Macaw.Surface.render(@validated, sources: %{"services" => {%MyApp.Services{}, nil}}, now: DateTime.utc_now(), ceiling: 1_000, state: @state, mode: :live)}
+    """
+  end
+
+  defp sorted do
+    Macaw.Surface.build!("sorted",
+      state: %{"sort" => %{type: :text, initial: "p50"}},
+      cells: [
+        {"macaw.table",
+         source: "services",
+         settings: %{"sort" => {:state, "sort"}},
+         actions: [%{on: "sort", set: "sort", value: {:event, :value}}]}
+      ]
+    )
+  end
+end
+```
+
+A click on the `region` header sends the params its button carries, and the state follows:
+
+```elixir
+{:ok, socket} = MyAppWeb.SortedLive.mount(%{}, %{}, %Phoenix.LiveView.Socket{})
+mw = ~s({"instance":"sorted-table_services","name":"sort","value":"region"})
+{:noreply, socket} = MyAppWeb.SortedLive.handle_event("mw-event", %{"mw" => mw}, socket)
+Macaw.State.get(socket.assigns.state, "sort")
+#=> {:ok, "region"}
+```
+
+The payload is the visitor's, so anything malformed is a fault, never a crash, and the
+state is left as it was:
+
+```elixir
+Macaw.State.event(socket.assigns.validated, %{"mw" => ~s({"name":"sort"})}, ~U[2026-10-29 12:00:00Z])
+#=> {:error, [{[:instance], :required}]}
+```
 
 ## Pitfalls
 
@@ -989,6 +1118,8 @@ it, so ids are stable across renders and unique on the page as long as surface n
 - Validation answers every fault by path; fetching budgets each slot by its cell's size,
   clamps to the ceiling, pools equal requests and never blocks; every cell has a drawn
   state; rendering takes a mode, heading level and theme.
+- State is declared on the surface, bound into cells and set by their events;
+  `Macaw.State.apply/2` applies a click, and rendering takes `state:`.
 
 **Further reading:** [the surface document](https://github.com/dcoai/macaw/blob/main/spec/06-pages.md#pages-surface-document), [cells](https://github.com/dcoai/macaw/blob/main/spec/06-pages.md#pages-cells), [layouts](https://github.com/dcoai/macaw/blob/main/spec/06-pages.md#pages-layouts), [the grid](https://github.com/dcoai/macaw/blob/main/spec/06-pages.md#pages-grid), [validation](https://github.com/dcoai/macaw/blob/main/spec/06-pages.md#pages-surface-validate), [fetching](https://github.com/dcoai/macaw/blob/main/spec/06-pages.md#pages-surface-fetch) and [rendering](https://github.com/dcoai/macaw/blob/main/spec/06-pages.md#pages-surface-render) in spec/06; [the registry](https://github.com/dcoai/macaw/blob/main/spec/12-registry.md#registry-host) in spec/12; [drawn states](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-states) in `macaw_component`'s spec/02.
 
