@@ -232,7 +232,7 @@ def handle_event("mw-event", params, socket) do
 end
 ```
 
-- **The wire is macaw_component's** client protocol, so a component renders it the same on a Macaw page and off one. It is macaw_component 0.10.0's (macaw_component#39, #44), whose `Client.event/3` writes the terms a component hands it by the rule `event/3` reads them back by.
+- **The wire is macaw_component's** client protocol, so a component renders it the same on a Macaw page and off one. It is macaw_component's (macaw_component#39, #44), whose `Client.event/3` writes the terms a component hands it by the rule `event/3` reads them back by.
   - **The element:** an element that emits an event carries `phx-click="mw-event"` and one attribute `phx-value-mw`, rendered by `Macaw.Component.Client.event/3` from the context and the event.
   - **The payload:** the attribute's value is JSON, `{"instance": id, "name": event, "value": v, "identity": {...}}`. JSON is its encoding at the edge, as for `data-mw-announces`.
   - **The modes:** the helper renders these attributes in `:live` and in `:socketless`, the first render of a live page, where they do nothing until the socket connects, as hooks do. In `:neutral` and `:print` it renders none, and the kit checks that no `phx-click` or `phx-value-` attribute appears there.
