@@ -85,7 +85,7 @@ The other standard sources wait for their slices (§1.7).
 selection and window exist undeclared at :surface scope starting nil; an event with an identity writes selection only from a component declaring writes of it; an event with no identity and a window value writes window, nil clearing it, only from a component declaring writes of it; two components writing selection share one value; a value of the wrong type is refused and the state unchanged
 ```
 
-```planned-test:state-window-time
+```test:state-window-time
 a window change reaches the requests of slots whose source has a :time window field, a last window resolved against the surface's now, and leaves slots without one unfetched and unchanged
 ```
 
@@ -164,7 +164,7 @@ a cell's actions build and round-trip through the map and JSON forms; an action 
 a setting, a request param and a slot bound to a state validate; an unknown state, a parameter that isn't bindable, a state of another type or with values outside the parameter's, an initial value the source's param refuses and a slot binding's fields the state's schema lacks are faults at their paths, all at once; declarations see each bound parameter at its default; bindings round-trip through the map and JSON forms as $state
 ```
 
-```planned-test:state-render
+```test:state-render
 with no state a surface renders its bound settings and params at their initial values, the same as show/2 given Macaw.State.new/2's state; given a state, a pure cell renders at its values and a contained cell receives them through bound/3; a bound request param is resolved before pooling, so slots pool only on equal resolved params; a surface with no state renders byte for byte as before
 ```
 
@@ -182,8 +182,8 @@ It holds no process, no clock and no reference to a host, so two states built fr
     - a key the host doesn't give: `{:missing_host, key}`;
     - a value not of the type: `{:type, type}`;
     - a value not among `values`: `{:not_allowed, value}`;
-    - an initial value bound into a request param that the source's declared param refuses: the param's faults at `[:cells, cell, :slots, slot, :params | path]`.
-  - Opts that aren't a keyword list: `{[], {:type, :keyword}}`. A first argument that isn't a `%Macaw.Surface.Validated{}` is a wrong call ([00 §4.3](00-overview.md#core-errors)).
+    - an initial value bound into a request param that the source's declared param refuses: the param's faults at `[:cells, cell, :slots, slot, :params | path]`, a source shorthand's at `[:cells, cell, :params | path]`, as validation gives them.
+  - Opts that aren't a keyword list: `{[], {:type, :keyword}}`; an unknown opt `{[key], :unknown_key}`; a `host:` that isn't a map `{[:host], {:type, :map}}`. A first argument that isn't a `%Macaw.Surface.Validated{}` is a wrong call ([00 §4.3](00-overview.md#core-errors)).
 - **`Macaw.State.get/2`**, of a state and a name, answers `{:ok, value}`, or `:error` for a name the surface has no state source by. **`values/1`** answers every state source's value, by name.
 - **`Macaw.State.apply/2`**, of a state and an event, applies one `%Macaw.Data.Event{}` and answers `{:ok, state, changed}`, or `{:error, faults}` with nothing applied.
   - **`changed`** is the names whose values changed, in name order. An event that changes nothing answers `[]`.
@@ -205,7 +205,7 @@ It holds no process, no clock and no reference to a host, so two states built fr
   - A name the state has no source by is ignored, and so `affected(state, [])` is `%{fetch: [], render: []}`.
 - **Rendering at the state:** `Macaw.Surface.show/2`, `fetch/2` and `render/3` take `state:`, a `%Macaw.State{}` built from the same validated surface ([06 §3.7](06-pages.md#pages-surface-show)). One built from another surface is `{:surface_mismatch, name}` at `[:state]`.
 
-```planned-test:state-new
+```test:state-new
 new/2 builds every source at its initial value, host values given by key; a missing host key, a host value of the wrong type or outside the values, and an initial a bound request param refuses are faults at once by path; opts that aren't a keyword list are a fault; equal inputs give equal states; it starts no process and reads no clock
 ```
 

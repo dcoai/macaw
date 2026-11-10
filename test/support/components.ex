@@ -218,3 +218,36 @@ defmodule Macaw.Test.StyledPackage do
   @moduledoc false
   def __members__, do: [Macaw.Test.Styled]
 end
+
+defmodule Macaw.Test.Dial do
+  @moduledoc false
+  # A contained component with a bindable level: its value records each level it receives
+  # through bound/3, so a test sees a bound setting arrive as a transition (spec/03 §1.4).
+  use Macaw.Component, name: "test.dial", kinds: [:content]
+
+  @impl true
+  def parameters, do: %{"level" => %{type: :number, default: 0, bindable: true}}
+
+  @impl true
+  def declarations(_settings), do: {:ok, isolation: :contained}
+
+  @impl true
+  def init(settings, _context), do: %{level: settings["level"], received: []}
+  @impl true
+  def delivery(value, _slot, _delivery), do: value
+  @impl true
+  def size(value, _size), do: value
+  @impl true
+  def bound(value, "level", new), do: %{value | level: new, received: value.received ++ [new]}
+
+  @impl true
+  def render(:content, %{value: value}),
+    do:
+      {:safe,
+       "<p>level #{value.level}, received #{inspect(value.received, charlists: :as_lists)}</p>"}
+end
+
+defmodule Macaw.Test.StatePackage do
+  @moduledoc false
+  def __members__, do: [Macaw.Test.Dial]
+end

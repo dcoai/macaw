@@ -3,11 +3,15 @@ defmodule Macaw.Surface.Fetch do
   # Fetching a validated surface's slots (spec/06 §3.5): budgets at each cell's declared
   # size clamped to the host ceiling, pooled within the surface by source and params, each
   # fetch bounded in a process of its own, finished, reduced to each reader, and drawn.
+  # Bound values are resolved first, at the env's `state:` or the initial values (spec/03
+  # §1.4): params bound to a state take its value, a slot bound to a state is delivered
+  # from it, and a slot whose source has a `:time` window field carries the `window`.
 
   alias Macaw.Component
   alias Macaw.Component.Drawn
   alias Macaw.Data.{Bounded, Delivery, Source}
   alias Macaw.Data.Source.{Finish, Request}
+  alias Macaw.State.Bound
   alias Macaw.Surface.{Env, Sources, Validated}
 
   @defaults [viewer: nil, width: 1200, row_height: 64, timeout: 5_000]
@@ -19,8 +23,10 @@ defmodule Macaw.Surface.Fetch do
     now = Keyword.fetch!(env, :now)
     ceiling = Keyword.fetch!(env, :ceiling)
 
-    case Env.fetch_faults(env) do
-      [] -> slots(validated, env, now, ceiling)
+    with [] <- Env.fetch_faults(env),
+         {:ok, state} <- Macaw.State.resolve(validated, Keyword.get(env, :state)) do
+      slots(validated, env, now, ceiling, state.values)
+    else
       _faults -> refused(validated)
     end
   end
@@ -33,14 +39,14 @@ defmodule Macaw.Surface.Fetch do
     end)
   end
 
-  defp slots(validated, env, now, ceiling) do
+  defp slots(validated, env, now, ceiling, values) do
     sources = Keyword.get(env, :sources)
-    readers = readers(validated, env, ceiling)
+    readers = readers(validated, env, ceiling, values)
 
     outcomes =
       readers
-      |> Enum.reject(&match?(%{budget: :invalid}, &1))
-      |> Enum.group_by(&{&1.source, &1.params, &1.order})
+      |> Enum.reject(&(match?(%{budget: :invalid}, &1) or match?({:state, _name}, &1.source)))
+      |> Enum.group_by(&key/1)
       |> Task.async_stream(
         fn {key, group} -> {key, fetch_group(sources, key, group, env, now)} end,
         timeout: :infinity,
@@ -71,7 +77,7 @@ defmodule Macaw.Surface.Fetch do
   # slot's binding, then checked against the slot's schema) and budget
   # at its cell's declared size, clamped to the ceiling. A bad budget, or an order of no
   # shape or naming a field the schema lacks, is the cell's `invalid`.
-  defp readers(validated, env, ceiling) do
+  defp readers(validated, env, ceiling, values) do
     # The place is read in the body: a comprehension's `place = …` is a filter, which drops
     # a cell whose place is `nil`, a stack's or a flow's (#232).
     for name <- validated.order,
@@ -90,16 +96,26 @@ defmodule Macaw.Surface.Fetch do
         end
 
       order = order(cell, slot, binding)
+      params = Bound.params(binding, values)
+
+      {window, as_of} =
+        case binding.source do
+          {:state, _name} -> {nil, nil}
+          _source -> Bound.window(binding.description, values, env[:now])
+        end
 
       %{
         cell: name,
         slot: slot,
         source: binding.source,
-        params: binding.params,
+        params: with({:ok, params} <- params, do: params),
+        window: window,
+        as_of: as_of,
         description: binding.description,
         order: order,
-        budget: if(order == :invalid, do: :invalid, else: budget),
-        clamped: clamped
+        budget: if(order == :invalid or match?({:error, _}, params), do: :invalid, else: budget),
+        clamped: clamped,
+        values: values
       }
     end
   end
@@ -114,9 +130,12 @@ defmodule Macaw.Surface.Fetch do
     end
   end
 
-  # Slots of one source pool when they ask for the same params and the same order: a
-  # delivery's first rows are first in one order only.
-  defp fetch_group(sources, {source, params, order}, group, env, now) do
+  # Slots of one source pool when they ask for the same params, the same order and the same
+  # window: a delivery's first rows are first in one order only. The params are the ones
+  # sent, bound values resolved.
+  defp key(reader), do: {reader.source, reader.params, reader.order, reader.window, reader.as_of}
+
+  defp fetch_group(sources, {source, params, order, window, as_of}, group, env, now) do
     budget = Finish.pooled(Enum.map(group, & &1.budget))
 
     with {:ok, struct, _context} <- Sources.entry(sources, source),
@@ -124,6 +143,8 @@ defmodule Macaw.Surface.Fetch do
            Request.new(
              params: params,
              order: order,
+             window: window,
+             as_of: as_of,
              budget: budget,
              viewer: env[:viewer],
              now: now
@@ -159,8 +180,12 @@ defmodule Macaw.Surface.Fetch do
 
   defp slot_outcome(%{budget: :invalid}, _outcomes), do: {:drawn, :invalid}
 
+  # A slot bound to a state source is delivered from it, never fetched.
+  defp slot_outcome(%{source: {:state, name}} = reader, _outcomes),
+    do: {:ok, Bound.delivery(name, reader.values)}
+
   defp slot_outcome(reader, outcomes) do
-    case Map.fetch!(outcomes, {reader.source, reader.params, reader.order}) do
+    case Map.fetch!(outcomes, key(reader)) do
       {:ok, delivery} ->
         case Finish.reduce(delivery, reader.description.schema, reader.budget) do
           {:ok, reduced} -> {:ok, if(reader.clamped, do: runtime(reduced), else: reduced)}

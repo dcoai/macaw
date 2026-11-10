@@ -1,11 +1,125 @@
 defmodule Macaw.State do
   @moduledoc """
-  State on a surface (spec/03 §1). This slice holds what the document needs: the event
-  paths an action reads (spec/03 §1.3) and the names of the standard state sources
-  (§1.2). A surface's state sources are `Macaw.State.Source`s.
+  The state of one validated surface (spec/03 §1.5): the value of each of its state
+  sources, its declared ones and the two standard ones, `selection` and `window`.
+
+  A pure value: it holds no process, no clock and no reference to a host, so two states
+  built from equal inputs are equal. A host builds one with `new/2` and renders at it by
+  giving it to `Macaw.Surface.show/2`, `fetch/2` or `render/3` as `state:`.
+
+  A surface's declared state sources are `Macaw.State.Source`s.
   """
 
+  alias Macaw.Layers.{Fault, Names}
+  alias Macaw.State.{Bound, Source}
+  alias Macaw.Surface.Validated
+
   @standard ~w(selection window)
+
+  @enforce_keys [:surface, :declared, :values]
+  defstruct [:surface, :declared, :values]
+
+  @typedoc """
+  A surface's state: `surface` its surface's name, `declared` its declared state sources by
+  name, and `values` every state source's value by name.
+  """
+  @type t :: %__MODULE__{
+          surface: String.t(),
+          declared: %{String.t() => Source.t()},
+          values: %{String.t() => term()}
+        }
+
+  @doc """
+  The state of a validated surface at every state source's initial value (spec/03 §1.5):
+  `{:ok, state}`, or every fault at once, by path.
+
+  `opts`: `host:`, the host's values for the `{:host, key}` initials, a map of name to
+  value, `%{}` by default. Its faults, each at `[:state, name, :initial]`: a key the host
+  doesn't give, `{:missing_host, key}`; a value not of the type, `{:type, type}`; a value
+  outside `values`, `{:not_allowed, value}`. An initial value bound into a request param
+  that the source's declared param refuses is the param's faults at `[:cells, cell, :slots,
+  slot, :params | path]` (a source shorthand's at `[:cells, cell, :params | path]`). Opts
+  that aren't a keyword list are `{[], {:type, :keyword}}`, an unknown opt `{[key],
+  :unknown_key}`, and a `host:` that isn't a map `{[:host], {:type, :map}}`.
+  """
+  @spec new(Validated.t(), keyword()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
+  def new(validated, opts \\ [])
+
+  def new(%Validated{} = validated, opts) when is_list(opts) do
+    if Keyword.keyword?(opts),
+      do: built(validated, opts),
+      else: {:error, [{[], {:type, :keyword}}]}
+  end
+
+  def new(%Validated{}, _opts), do: {:error, [{[], {:type, :keyword}}]}
+
+  defp built(validated, opts) do
+    unknown = for {key, _value} <- opts, key != :host, do: {[key], :unknown_key}
+
+    {host, h} =
+      case Keyword.get(opts, :host, %{}) do
+        %{} = host when not is_struct(host) ->
+          {Map.new(host, fn {key, value} -> {Names.name(key), value} end), []}
+
+        _other ->
+          {%{}, [{[:host], {:type, :map}}]}
+      end
+
+    declared = validated.surface.state
+
+    {values, initial} =
+      Enum.reduce(declared, {%{}, []}, fn {name, source}, {values, faults} ->
+        case initial(source, host) do
+          {:ok, value} -> {Map.put(values, name, value), faults}
+          {:error, reason} -> {values, [{[:state, name, :initial], reason} | faults]}
+        end
+      end)
+
+    values = Map.merge(Map.new(@standard, &{&1, nil}), values)
+    params = Bound.param_faults(validated, values, Map.keys(values))
+
+    case Fault.sort(unknown ++ h ++ initial ++ params) do
+      [] ->
+        {:ok, %__MODULE__{surface: validated.surface.name, declared: declared, values: values}}
+
+      faults ->
+        {:error, faults}
+    end
+  end
+
+  defp initial(%Source{initial: {:host, key}} = source, host) do
+    case Map.fetch(host, key) do
+      {:ok, value} -> Source.judge(source, value)
+      :error -> {:error, {:missing_host, key}}
+    end
+  end
+
+  defp initial(%Source{initial: initial}, _host), do: {:ok, initial}
+
+  @doc """
+  A state source's value: `{:ok, value}`, or `:error` for a name the surface has no state
+  source by.
+  """
+  @spec get(t(), String.t()) :: {:ok, term()} | :error
+  def get(%__MODULE__{values: values}, name), do: Map.fetch(values, name)
+
+  @doc "Every state source's value, by name."
+  @spec values(t()) :: %{String.t() => term()}
+  def values(%__MODULE__{values: values}), do: values
+
+  @doc false
+  # The state a call renders at (spec/06 §3.5–§3.7): the one given, which must be of this
+  # surface, or every source at its initial value. `{:ok, state}` or its faults at `[:state]`.
+  @spec resolve(Validated.t(), term()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
+  def resolve(%Validated{} = validated, nil), do: new(validated)
+
+  def resolve(%Validated{surface: surface}, %__MODULE__{} = state) do
+    if state.surface == surface.name and state.declared == surface.state,
+      do: {:ok, state},
+      else: {:error, [{[:state], {:surface_mismatch, state.surface}}]}
+  end
+
+  def resolve(%Validated{}, _other), do: {:error, [{[:state], {:type, :state}}]}
 
   @doc """
   The five fields of an event an action may read (spec/03 §1.3), each with `:name` where

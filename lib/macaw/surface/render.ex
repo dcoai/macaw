@@ -2,10 +2,13 @@ defmodule Macaw.Surface.Render do
   @moduledoc false
   # Rendering a validated surface (spec/06 §3.6): its title at its level, then one `div`
   # per cell in reading order, with the grid's classes and the instance's id, each cell
-  # rendered with its context, its drawn state, and its deliveries or its value.
+  # rendered with its context, its drawn state, and its deliveries or its value. Each
+  # setting bound to a state renders at the state's value (spec/03 §1.4): a pure component
+  # renders with it, and a contained one receives it through its `bound/3`.
 
   alias Macaw.Component
   alias Macaw.Component.{Assigns, Context}
+  alias Macaw.State.Bound
   alias Macaw.Surface.Validated
 
   @defaults [mode: :socketless, heading_level: 2, width: 1200, row_height: 64]
@@ -20,10 +23,11 @@ defmodule Macaw.Surface.Render do
     cell_level = if surface.title, do: min(level + 1, 6), else: level
 
     {layout, options} = validated.layout
+    values = values(validated, Keyword.get(env, :state))
 
     cells =
       for name <- validated.order do
-        cell(validated, name, Map.fetch!(fetched, name), cell_level, env)
+        cell(validated, name, Map.fetch!(fetched, name), cell_level, env, values)
       end
 
     {:safe,
@@ -39,8 +43,17 @@ defmodule Macaw.Surface.Render do
   defp title(text, level),
     do: [~s(<h#{level} class="mw-surface-title">), escape(text), "</h#{level}>"]
 
-  defp cell(validated, name, %{deliveries: deliveries, drawn: drawn}, level, env) do
+  # The values rendered at: the state given, or the initial values. Rendering has no fault
+  # to answer, so a state it can't render at is a wrong call (spec/00 §4.3), refused by the
+  # match as a context it can't build is.
+  defp values(validated, state) do
+    {:ok, state} = Macaw.State.resolve(validated, state)
+    state.values
+  end
+
+  defp cell(validated, name, %{deliveries: deliveries, drawn: drawn}, level, env, values) do
     cell = Map.fetch!(validated.cells, name)
+    settings = Bound.settings(cell, values)
     {layout, options} = validated.layout
     place = Map.fetch!(validated.surface.cells, name).place
     kind = Map.fetch!(validated.surface.cells, name).kind
@@ -61,13 +74,13 @@ defmodule Macaw.Surface.Render do
     {deliveries, value} =
       case cell.declarations.isolation do
         :pure -> {deliveries, nil}
-        :contained -> {%{}, value(cell, context, deliveries)}
+        :contained -> {%{}, value(cell, context, deliveries, settings)}
       end
 
     {:ok, assigns} =
       Assigns.new(
         context: context,
-        settings: cell.settings,
+        settings: settings,
         declarations: cell.declarations,
         drawn: drawn,
         deliveries: deliveries,
@@ -81,8 +94,10 @@ defmodule Macaw.Surface.Render do
     ]
   end
 
-  # A contained component's value: init, each delivered slot in name order, then its size.
-  defp value(cell, context, deliveries) do
+  # A contained component's value: init at its settings with each bound parameter at its
+  # default, each delivered slot in name order, each bound setting through `bound/3` in
+  # name order, then its size.
+  defp value(cell, context, deliveries, settings) do
     value = Component.init(cell.module, cell.settings, context)
 
     value =
@@ -90,6 +105,13 @@ defmodule Macaw.Surface.Render do
       |> Enum.sort_by(&elem(&1, 0))
       |> Enum.reduce(value, fn {slot, delivery}, v ->
         Component.delivery(cell.module, v, slot, delivery)
+      end)
+
+    value =
+      cell.bound
+      |> Enum.sort()
+      |> Enum.reduce(value, fn {param, _state}, v ->
+        Component.bound(cell.module, v, param, Map.fetch!(settings, param))
       end)
 
     Component.size(cell.module, value, context.size)

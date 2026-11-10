@@ -397,12 +397,18 @@ defmodule Macaw.Surface do
   @doc """
   Each cell's deliveries and drawn state (spec/06 §3.5): `%{cell => %{deliveries:, drawn:}}`.
   `env`: `sources:` (as given to `validate/3`), `now:` and `ceiling:` (required),
-  `viewer:` (`nil`), `width:` (`1200`), `row_height:` (`64`), `timeout:` (`5_000` ms).
+  `viewer:` (`nil`), `width:` (`1200`), `row_height:` (`64`), `timeout:` (`5_000` ms), and
+  `state:`, a `%Macaw.State{}` of this surface (without it, every state source at its
+  initial value). Bound values are resolved first (spec/03 §1.4): each request param bound
+  to a state takes its value, a slot bound to a state is delivered from it, and a slot
+  whose source has a `:time` window field carries the `window`, all before pooling.
   Each fetch runs bounded in a process of its own, so it never blocks or crashes the caller.
   A source gone or malformed since validation draws its cell `invalid`, and so does a value
   of `env` that can't fetch: a `ceiling:` that isn't a positive integer, a `now:` that isn't
   a `DateTime`, a `width:` or `row_height:` that isn't a positive number, a `timeout:` that
-  isn't a non-negative integer. Leaving out `now:` or `ceiling:` is a wrong call, and raises.
+  isn't a non-negative integer, a `state:` that isn't one of this surface, or no `state:`
+  for a surface whose initial values need the host's. A bound param the source refuses
+  draws its cell `invalid`. Leaving out `now:` or `ceiling:` is a wrong call, and raises.
   """
   @spec fetch(Macaw.Surface.Validated.t(), keyword()) :: %{String.t() => map()}
   defdelegate fetch(validated, env), to: Macaw.Surface.Fetch
@@ -410,8 +416,10 @@ defmodule Macaw.Surface do
   @doc """
   The surface's markup (spec/06 §3.6), a safe value: its title at `heading_level:` (`2`),
   then its cells in reading order, in `mode:` (`:socketless`), with `theme:`, `now:`,
-  `width:` and `row_height:` as for fetching. It has no fault to answer, so a value it can't
-  build a cell's context from is a wrong call, and raises (spec/00 §4.3).
+  `width:`, `row_height:` and `state:` as for fetching. Each setting bound to a state
+  renders at its value, through a `:contained` component's `bound/3`. It has no fault to
+  answer, so a value it can't build a cell's context from, or a state it can't render at,
+  is a wrong call, and raises (spec/00 §4.3).
   """
   @spec render(Macaw.Surface.Validated.t(), map(), keyword()) :: Phoenix.HTML.safe()
   defdelegate render(validated, fetched, env), to: Macaw.Surface.Render
@@ -435,7 +443,9 @@ defmodule Macaw.Surface do
     or a component);
   - `ceiling:`, `config :macaw, :ceiling` unless given;
   - `mode:`, `:socketless` unless given, or, given a LiveView `socket:`, `:live` once it is
-    connected and `:socketless` before, as `Phoenix.LiveView.connected?/1` reads it.
+    connected and `:socketless` before, as `Phoenix.LiveView.connected?/1` reads it;
+  - `state:`, the surface's `%Macaw.State{}`, or every state source at its initial value
+    when not given.
 
   A surface that isn't one answers its own faults. An env that can't show it answers every
   fault of the env, by its key: `{[:sources], :required}` (or `{:type, :map}`),
@@ -444,9 +454,11 @@ defmodule Macaw.Surface do
   among them: `{[:ceiling], {:type, :pos_integer}}`, `{[:now], {:type, :time}}`, `{[:width],
   {:type, :pos_number}}`, the same at `[:row_height]`, `{[:timeout], {:type,
   :non_neg_integer}}`, and a context's faults at `[:mode]`, `[:theme]` and
-  `[:heading_level]`. An env that isn't a keyword list is `{[], {:type, :keyword}}`. A
-  configured registry that can't be built answers `Macaw.Registry.default/0`'s faults under
-  `[:registry]`. Then validation's faults.
+  `[:heading_level]`, and `{[:state], {:type, :state}}`. An env that isn't a keyword list
+  is `{[], {:type, :keyword}}`. A configured registry that can't be built answers
+  `Macaw.Registry.default/0`'s faults under `[:registry]`. Then validation's faults; then a
+  state of another surface, `{[:state], {:surface_mismatch, name}}`, or, with no state,
+  `Macaw.State.new/2`'s faults.
   """
   @spec show(t() | {:ok, t()} | keyword() | map(), keyword()) ::
           {:ok, Phoenix.HTML.safe()} | {:error, [Fault.t(), ...]}
@@ -456,7 +468,8 @@ defmodule Macaw.Surface do
   def show(%__MODULE__{} = surface, env) when is_list(env) do
     with {:ok, env} <- shown(env),
          {:ok, validated} <- validate(surface, env[:registry], env[:sources]),
-         do: {:ok, render(validated, env)}
+         {:ok, state} <- Macaw.State.resolve(validated, env[:state]),
+         do: {:ok, render(validated, Keyword.put(env, :state, state))}
   end
 
   def show(attrs, env) do
@@ -487,7 +500,14 @@ defmodule Macaw.Surface do
 
     values = Macaw.Surface.Env.fetch_faults(judged) ++ Macaw.Surface.Env.render_faults(judged)
 
-    case Fault.sort(s ++ r ++ c ++ values) do
+    t =
+      case Keyword.get(env, :state) do
+        nil -> []
+        %Macaw.State{} -> []
+        _other -> [{[:state], {:type, :state}}]
+      end
+
+    case Fault.sort(s ++ r ++ c ++ values ++ t) do
       [] ->
         {:ok,
          env

@@ -122,6 +122,32 @@ defmodule Macaw.State.Source do
   defp literal(value, _type), do: value
 
   @doc """
+  A value judged as this source's (spec/03 §1.5): `{:ok, value}`, `nil` for no value, a
+  `:category` or `:text` atom read as its spelling; `{:error, {:type, type}}` for one not
+  of the type, `{:error, {:not_allowed, value}}` for one outside `values`.
+
+      iex> source = %Macaw.State.Source{type: :category, values: ["asc", "desc"]}
+      iex> Macaw.State.Source.judge(source, :desc)
+      {:ok, "desc"}
+      iex> Macaw.State.Source.judge(source, "up")
+      {:error, {:not_allowed, "up"}}
+      iex> Macaw.State.Source.judge(%Macaw.State.Source{type: :number}, "3")
+      {:error, {:type, :number}}
+  """
+  @spec judge(t(), term()) :: {:ok, term()} | {:error, {:type, atom()} | {:not_allowed, term()}}
+  def judge(%__MODULE__{}, nil), do: {:ok, nil}
+
+  def judge(%__MODULE__{type: type, values: values}, given) do
+    value = literal(given, type)
+
+    cond do
+      not Parameter.conforms?(type, value) -> {:error, {:type, type}}
+      values != nil and value not in values -> {:error, {:not_allowed, value}}
+      true -> {:ok, value}
+    end
+  end
+
+  @doc """
   The entry as a document writes it (spec/03 §1.1): its map, the defaults left out.
   """
   @spec node(t()) :: map()

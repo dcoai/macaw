@@ -2,7 +2,7 @@ defmodule Macaw.Test.Rows do
   @moduledoc false
   # A source over fixed rows, for surfaces' tests: it honors its params and the budget,
   # reports each fetch to `notify`, and fails as `mode` asks (:ok, :error, :crash, :hang,
-  # :capped, :undescribable). It supports `supports` (`[:budget]` by default); one that
+  # :capped, :undescribable), and each whole request to `requests` when given (#286). It supports `supports` (`[:budget]` by default); one that
   # supports `:order` serves its rows in the request's order before it takes the budget.
   @behaviour Macaw.Data.Source
 
@@ -14,6 +14,7 @@ defmodule Macaw.Test.Rows do
             params: %{},
             mode: :ok,
             notify: nil,
+            requests: nil,
             name: "rows",
             supports: [:budget]
 
@@ -38,6 +39,8 @@ defmodule Macaw.Test.Rows do
 
   @impl true
   def fetch(%__MODULE__{} = source, request) do
+    if source.requests, do: send(source.requests, {:request, source.name, request})
+
     if source.notify,
       do: send(source.notify, {:fetched, source.name, request.budget, request.params})
 

@@ -57,14 +57,13 @@
   }
   |> Map.merge(
     # Spec/03 §1.5 and §1.6, written ahead of the code (#284). Each entry goes when the
-    # work item that builds it lands: #286 and #287 Macaw.State's value (#285 built the
-    # module, Macaw.State.Source and event_paths/0).
+    # work item that builds it lands: #287 Macaw.State's events (#285 built the module,
+    # Macaw.State.Source and event_paths/0; #286 new/2, get/2 and values/1).
     for name <-
-          ~w(Macaw.State.new/2 Macaw.State.get/2 Macaw.State.values/1 Macaw.State.apply/2
-             Macaw.State.affected/2 Macaw.State.event/3),
+          ~w(Macaw.State.apply/2 Macaw.State.affected/2 Macaw.State.event/3),
         file <- ["spec/03-state.md", "spec/06-pages.md"],
         into: %{},
-        do: {{name, file}, "specified ahead of its code (#284); built by #286 and #287"}
+        do: {{name, file}, "specified ahead of its code (#284); built by #287"}
   ),
   spec_classes: [
     {"orientation",
