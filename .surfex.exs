@@ -21,6 +21,7 @@
   known_external: %{
     "Macaw.Layers" => "macaw_layers, a library this one depends on",
     "Macaw.Layers.Theme.default/0" => "macaw_layers' default theme",
+    "Macaw.Layers.Color.parse/1" => "macaw_layers' CSS color reader, the wire's color form",
     "Macaw.Data" => "macaw_data, a library this one depends on",
     "Macaw.Data.Event" => "macaw_data's interaction event",
     "Macaw.Data.Ops" => "macaw_data's operations reached by stored functions",

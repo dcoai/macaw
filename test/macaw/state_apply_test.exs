@@ -319,6 +319,124 @@ defmodule Macaw.StateApplyTest do
              {:error, [{[:identity], {:type, :identity}}, {[:name], {:undeclared, "drag"}}]}
   end
 
+  @tag verifies: "state-wire-terms"
+  test "event/3 reads every value into its term at the edge, by where it goes" do
+    actions = [
+      %{on: "sort", set: "spot", value: {:event, [:value, "spot"]}},
+      %{on: "sort", set: "tint", value: {:event, [:value, "tint"]}},
+      %{on: "sort", set: "label", value: {:event, [:value, "label"]}},
+      %{on: "select", set: "seen", value: {:event, [:identity, "seen"]}}
+    ]
+
+    {v, s} =
+      state(
+        state: %{
+          "spot" => %{type: :point},
+          "tint" => %{type: :color},
+          "label" => %{type: :text},
+          "seen" => %{type: :time}
+        },
+        cells: %{
+          "w" => %{component: "test.brush"},
+          "t" => Map.merge(@table, %{settings: %{"identity" => "t"}, actions: actions})
+        }
+      )
+
+    mw = fn payload -> %{"mw" => JSON.encode!(payload)} end
+    brush = &mw.(%{"instance" => "status-w", "name" => "brush", "value" => &1})
+
+    # A window: its keys read through a fixed table, its times as UTC DateTimes; the event
+    # holds what Elixir would have built, which apply/2 writes.
+    from = "2026-11-10T11:00:00+01:00"
+    to = "2026-11-10T11:30:00Z"
+    assert {:ok, e} = State.event(v, brush.(%{"from" => from, "to" => to, "as_of" => to}), @now)
+    window = %{from: ~U[2026-11-10 10:00:00Z], to: ~U[2026-11-10 11:30:00Z], as_of: e.value.to}
+    assert e.value == window
+    assert {:ok, s1, ["window"]} = State.apply(s, e)
+    assert State.get(s1, "window") == {:ok, window}
+
+    assert {:ok, %{value: %{last: 3600}} = last} = State.event(v, brush.(%{"last" => 3600}), @now)
+    assert {:ok, _s, ["window"]} = State.apply(s, last)
+
+    assert {:ok, %{value: nil} = clear} = State.event(v, brush.(nil), @now)
+    assert {:ok, ^s1, []} = State.apply(s1, %{clear | value: window})
+    assert {:ok, _s, ["window"]} = State.apply(s1, clear)
+
+    # A key that is none of the four, and a time that isn't one, at their paths at once.
+    assert State.event(v, brush.(%{"from" => "noon", "upto" => to, "to" => to}), @now) ==
+             {:error, [{[:value, "from"], {:type, :time}}, {[:value, "upto"], :unknown_key}]}
+
+    # Whether the keys make a window is apply/2's to judge.
+    {:ok, odd} = State.event(v, brush.(%{"last" => -5}), @now)
+    assert State.apply(s, odd) == {:error, [{[:state, "window"], {:type, :window}}]}
+
+    # An identity's field is read by its schema's type: a :time field is a DateTime, so the
+    # selection equals the row's identity. A field no schema has is read by the type of the
+    # state an action sets from it.
+    select = fn identity ->
+      mw.(%{"instance" => "status-t", "name" => "select", "identity" => identity})
+    end
+
+    assert {:ok, e} =
+             State.event(v, select.(%{"t" => "2026-11-10T12:00:00Z", "seen" => to}), @now)
+
+    assert e.identity == %{"t" => @now, "seen" => ~U[2026-11-10 11:30:00Z]}
+    assert {:ok, s2, ["seen", "selection"]} = State.apply(s, e)
+    assert State.get(s2, "selection") == {:ok, %{"t" => @now, "seen" => ~U[2026-11-10 11:30:00Z]}}
+
+    assert State.event(v, select.(%{"t" => 12, "seen" => "later"}), @now) ==
+             {:error, [{[:identity, "seen"], {:type, :time}}, {[:identity, "t"], {:type, :time}}]}
+
+    # A value an action sets is read by its state's type: a point from [lon, lat], a color
+    # from CSS text; a type JSON holds as it is (text) arrives as it was.
+    sort = &mw.(%{"instance" => "status-t", "name" => "sort", "value" => &1})
+
+    assert {:ok, e} =
+             State.event(
+               v,
+               sort.(%{"spot" => [-73.5, 45.5], "tint" => "#ff0000", "label" => "x"}),
+               @now
+             )
+
+    assert e.value == %{
+             "spot" => {-73.5, 45.5},
+             "tint" => Macaw.Layers.Color.parse("#ff0000"),
+             "label" => "x"
+           }
+
+    assert {:ok, s3, ["label", "spot", "tint"]} = State.apply(s, e)
+    assert State.get(s3, "spot") == {:ok, {-73.5, 45.5}}
+
+    assert State.event(v, sort.(%{"spot" => [1], "tint" => "not a color"}), @now) ==
+             {:error, [{[:value, "spot"], {:type, :point}}, {[:value, "tint"], {:type, :color}}]}
+
+    # One place set into states of two such types is read by the first in type order, and
+    # apply/2 refuses the other.
+    both = [
+      %{on: "sort", set: "at", value: {:event, :value}},
+      %{on: "sort", set: "spot", value: {:event, :value}}
+    ]
+
+    {vb, sb} =
+      state(
+        state: %{"at" => %{type: :time}, "spot" => %{type: :point}},
+        cells: %{"t" => Map.put(@table, :actions, both)}
+      )
+
+    assert {:ok, %{value: ~U[2026-11-10 11:30:00Z]} = e} =
+             State.event(
+               vb,
+               mw.(%{"instance" => "status-t", "name" => "sort", "value" => to}),
+               @now
+             )
+
+    assert State.apply(sb, e) == {:error, [{[:state, "spot"], {:type, :point}}]}
+
+    # Null is nil for every type.
+    assert {:ok, e} = State.event(v, sort.(%{"spot" => nil, "tint" => nil}), @now)
+    assert e.value == %{"spot" => nil, "tint" => nil}
+  end
+
   @tag verifies: "state-event"
   property "event/3 answers a value over generated payloads, never a raise" do
     {v, _s} = state(cells: %{"t" => @table})

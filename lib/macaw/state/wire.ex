@@ -3,16 +3,30 @@ defmodule Macaw.State.Wire do
   # How a click reaches the host (spec/03 §1.6): the one LiveView event, `"mw-event"`, its
   # params holding the payload macaw_component's `Client.event/3` rendered, read into a
   # `%Macaw.Data.Event{}`. The payload is the viewer's: every fault is a value.
+  #
+  # This is the wire's inbound edge, and the one place in macaw that reads JSON (#292):
+  # every value is read into its term here, by where it goes, so the event holds no JSON
+  # spelling. macaw_component's `Client.event/3` writes the same forms on the way out.
 
   alias Macaw.Data.Event
+  alias Macaw.Layers.Color
+  alias Macaw.State.Apply
   alias Macaw.Surface.Validated
 
   @limit 8192
   @keys ~w(instance name value identity)
 
+  # The window's keys on the wire (spec/03 §1.2): a fixed table, so no atom is made.
+  @window %{"last" => :last, "from" => :from, "to" => :to, "as_of" => :as_of}
+  @window_times [:from, :to, :as_of]
+
+  # The types whose term JSON can't hold, each read from its one wire form, in type order.
+  @read [:time, :point, :color]
+
   @doc false
   # Each cell by its instance id, with what an event needs of it: its declared events, the
-  # standard states it writes and its actions.
+  # standard states it writes, its actions, and the type of each field its slots' schemas
+  # agree on, which an identity's field is read by.
   @spec cells(Validated.t()) :: %{String.t() => map()}
   def cells(%Validated{} = validated) do
     for {name, cell} <- validated.cells, into: %{} do
@@ -24,9 +38,26 @@ defmodule Macaw.State.Wire do
          cell: name,
          events: cell.declarations.events,
          writes: Enum.sort(writes),
-         actions: cell.actions
+         actions: cell.actions,
+         fields: field_types(cell)
        }}
     end
+  end
+
+  # A field's type where every schema of the cell's slots that has it gives the same one.
+  defp field_types(cell) do
+    for {_slot, %{description: %{schema: %Macaw.Data.Schema{fields: fields}}}} <- cell.slots,
+        {field, %{type: type}} <- fields do
+      {field, type}
+    end
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.flat_map(fn {field, types} ->
+      case Enum.uniq(types) do
+        [type] -> [{field, type}]
+        _disagree -> []
+      end
+    end)
+    |> Map.new()
   end
 
   @doc false
@@ -74,14 +105,15 @@ defmodule Macaw.State.Wire do
 
     identity = Map.get(payload, "identity")
     i = if identity?(identity), do: [], else: [{[:identity], {:type, :identity}}]
+    value = Map.get(payload, "value")
 
-    {value, times} =
-      case {cell, name} do
-        {%{}, []} -> times(validated, cell, payload["name"], Map.get(payload, "value"))
-        _unknown -> {Map.get(payload, "value"), []}
+    {identity, value, read} =
+      case {cell, name, i} do
+        {%{}, [], []} -> terms(validated, cell, payload["name"], identity, value)
+        _unread -> {identity, value, []}
       end
 
-    case Macaw.Layers.Fault.sort(unknown ++ instance ++ name ++ i ++ times) do
+    case Macaw.Layers.Fault.sort(unknown ++ instance ++ name ++ i ++ read) do
       [] ->
         Event.new(
           name: payload["name"],
@@ -107,39 +139,112 @@ defmodule Macaw.State.Wire do
 
   defp scalar?(value), do: is_binary(value) or is_number(value) or is_boolean(value)
 
-  # A value an action of the event sets into a `:time` state, read from ISO 8601.
-  defp times(validated, cell, name, value) do
+  # The event's identity and value read into terms (spec/03 §1.6): a window write's value
+  # as the window; an identity's field by its schema type, else by the type of a state an
+  # action sets from it; the value, or a key of it, by the type of a state an action sets
+  # from it. Every fault at once, by path.
+  defp terms(validated, cell, name, identity, value) do
+    targets = targets(validated, cell, name)
+    kind = Apply.write_kind(cell.writes, identity, value)
+
+    {identity, i} =
+      case identity do
+        nil ->
+          {nil, []}
+
+        %{} ->
+          read_fields(identity, [:identity], fn field ->
+            Map.get(cell.fields, field) || type_at(targets, [:identity, field])
+          end)
+      end
+
+    {value, v} =
+      cond do
+        kind == "window" -> window(value)
+        Map.has_key?(targets, :value) -> read_at(value, type_at(targets, :value), [:value])
+        is_map(value) -> read_fields(value, [:value], &type_at(targets, [:value, &1]))
+        true -> {value, []}
+      end
+
+    {identity, value, i ++ v}
+  end
+
+  # The type each place an action of the event reads is read by: the first, in type order,
+  # of the types whose term JSON can't hold among the states it sets from there.
+  defp targets(validated, cell, name) do
     state = validated.surface.state
 
-    paths =
-      for %{on: ^name, set: set, value: {:event, path}} <- cell.actions,
-          match?(%{type: :time}, Map.get(state, set)),
-          path == :value or match?([:value, _key], path),
-          uniq: true,
-          do: if(path == :value, do: [], else: tl(path))
+    for %{on: ^name, set: set, value: {:event, path}} <- cell.actions,
+        %{type: type} <- [Map.get(state, set)],
+        type in @read,
+        reduce: %{} do
+      acc -> Map.update(acc, path, [type], &[type | &1])
+    end
+    |> Map.new(fn {path, types} -> {path, Enum.find(@read, &(&1 in types))} end)
+  end
 
-    Enum.reduce(paths, {value, []}, fn keys, {value, faults} ->
-      case time(value, keys) do
-        {:ok, read} -> {put(value, keys, read), faults}
-        :error -> {value, faults ++ [{[:value | keys], {:type, :time}}]}
+  defp type_at(targets, path), do: Map.get(targets, path)
+
+  defp read_fields(map, path, type_of) do
+    Enum.reduce(map, {map, []}, fn {key, json}, {map, faults} ->
+      case read_at(json, type_of.(key), path ++ [key]) do
+        {term, []} -> {Map.put(map, key, term), faults}
+        {_json, more} -> {map, faults ++ more}
       end
     end)
   end
 
-  defp time(nil, []), do: {:ok, nil}
-  defp time(%{} = value, [key]) when not is_map_key(value, key), do: {:ok, nil}
-  defp time(%{} = value, [key]), do: time(Map.fetch!(value, key), [])
+  # A type JSON holds as it is (text, a number, a category) needs no reading.
+  defp read_at(json, type, _path) when type not in @read, do: {json, []}
 
-  defp time(text, []) when is_binary(text) do
+  defp read_at(json, type, path) do
+    case read(type, json) do
+      {:ok, term} -> {term, []}
+      :error -> {json, [{path, {:type, type}}]}
+    end
+  end
+
+  # One wire form per type: ISO 8601 text with an offset for a time, `[lon, lat]` for a
+  # point, CSS color text for a color; `null` is `nil` for each.
+  defp read(_type, nil), do: {:ok, nil}
+
+  defp read(:time, text) when is_binary(text) do
     case DateTime.from_iso8601(text) do
       {:ok, time, _offset} -> {:ok, time}
       {:error, _reason} -> :error
     end
   end
 
-  defp time(_other, _keys), do: :error
+  defp read(:point, [lon, lat]) when is_number(lon) and is_number(lat), do: {:ok, {lon, lat}}
 
-  defp put(_value, [], read), do: read
-  defp put(%{} = value, [key], read) when is_map_key(value, key), do: Map.put(value, key, read)
-  defp put(value, _keys, _read), do: value
+  defp read(:color, text) when is_binary(text) do
+    case Color.parse(text) do
+      %Color{} = color -> {:ok, color}
+      nil -> :error
+    end
+  end
+
+  defp read(_type, _json), do: :error
+
+  # A window's wire form (spec/03 §1.2): `null`, or an object of the four keys, its times
+  # read as times. Whether the keys make a window is `apply/2`'s to judge.
+  defp window(nil), do: {nil, []}
+
+  defp window(%{} = json) do
+    Enum.reduce(json, {%{}, []}, fn {key, value}, {window, faults} ->
+      case Map.fetch(@window, key) do
+        :error ->
+          {window, faults ++ [{[:value, key], :unknown_key}]}
+
+        {:ok, atom} when atom in @window_times ->
+          case read_at(value, :time, [:value, key]) do
+            {time, []} -> {Map.put(window, atom, time), faults}
+            {_json, more} -> {window, faults ++ more}
+          end
+
+        {:ok, atom} ->
+          {Map.put(window, atom, value), faults}
+      end
+    end)
+  end
 end

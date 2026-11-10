@@ -71,6 +71,15 @@ raises:
   script:
     - elixir ci/raises.exs
 
+# JSON is read and written only at macaw's edges (ci/json_edge.exs, #292): a call into a
+# JSON module from any module its allowlist doesn't name fails. The self-test first.
+json-edge:
+  image: $ELIXIR_IMAGE
+  stage: check
+  script:
+    - elixir ci/json_edge.exs --self-test
+    - elixir ci/json_edge.exs
+
 spec-links:
   image: $ELIXIR_IMAGE
   stage: check

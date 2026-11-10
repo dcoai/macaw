@@ -247,15 +247,30 @@ end
     - an instance that is no cell of the surface: `{:unknown_instance, id}` at `[:instance]`;
     - a name the cell's component doesn't declare: `{:undeclared, name}` at `[:name]`;
     - an identity that isn't `null` or an object of names to scalars: `{:type, :identity}` at `[:identity]`.
-- **Values arrive as JSON values:**
-  - a string, a number, a boolean, `null`, or a list or object of them;
-  - an object's keys are names, so no atom is made.
-  - **A time arrives as text.** A value that an action of the event sets into a `:time` state is read from its ISO 8601 spelling with an offset; one that isn't is `{:type, :time}` at `[:value | key]`.
-  - Every other value reaches `apply/2` as it arrived, and the state's type judges it there.
+- **The wire is the edge, both ways** (macaw#292). JSON is the wire's representation, written only by macaw_component's `Client.event/3` and its client module's `emit` ([macaw_component 02 §8.3](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-client-events)) and read only by `event/3`. An event `event/3` builds holds terms, never JSON spelling, so `apply/2` and everything after it see what they would see from Elixir.
+  - **What arrives as it is:** a string, a number, a boolean and `null` (`nil`), and lists and objects of them; an object's keys are names, so no atom is made from them.
+  - **What is read by where it goes,** one spelling for each type whose term JSON can't hold, the counterpart of macaw_component's encoding rule:
+
+    | Type | Wire form | Term |
+    |---|---|---|
+    | `:time` | ISO 8601 text with an offset | a `DateTime` in UTC |
+    | `:point` | `[lon, lat]`, two numbers | `{lon, lat}` |
+    | `:color` | CSS color text (`Macaw.Layers.Color.parse/1`) | a `%Macaw.Layers.Color{}` |
+    | `window` | `null`, or an object of `"last"`, `"from"`, `"to"` and `"as_of"` | `nil`, or the map of §1.2 with atom keys, its times read as `:time` and `last` as it arrived |
+
+  - **Where a value goes is the surface's to say:**
+    - **a standard write** (§1.2): whether the event writes `window` or `selection` is decided as `apply/2` decides it, by one rule both share: an identity writes `selection`, and no identity with an object or `null` value writes `window`, each only from a component declaring it in `writes`. A `window` value is read as the table's `window` row: an object key that is none of the four is `:unknown_key` at `[:value, key]`, and whether the keys make a window (one shape, `from` not after `to`, `last` positive) is `apply/2`'s to judge;
+    - **an identity's field** is read by the field's type in the schemas of the sources the cell's slots read, when they agree; a field none of them has, or that two give different types, is left as it arrived;
+    - **the value an action sets,** at `:value`, `[:value, key]` or `[:identity, field]` (an identity field no schema typed), is read by the type of the state it sets. Where actions of one event set states of different such types from one place, it is read by the first in type order, and `apply/2` refuses the other.
+  - **A value that isn't its wire form** is a fault at its path, at once with every other: `{:type, type}` at `[:value | keys]` or `[:identity, field]`. No event is built then.
 - **A socketless visit** has no wire: a click with no socket does nothing, and the page shows the initial values (§1). Controls that work with no socket, through a URL, are persistence's (#264).
 
 ```test:state-event
 event/3 reads a payload into a visitor event at the given now; params without mw, a payload over 8 KiB, text that isn't JSON, a payload of another shape or with an unknown key, an unknown instance, an undeclared name and a malformed identity are faults at once by path, never a raise, over generated payloads; a time an action sets is read from ISO 8601 and refused otherwise
+```
+
+```test:state-wire-terms
+event/3 reads every value into its term at the edge: a window write's keys through a fixed table and its times as UTC, an identity field by its schema type, an action's value by its state's type (a time from ISO 8601, a point from [lon, lat], a color from CSS text), null as nil; an unknown window key and a value not in its wire form are faults at their paths at once; whether the keys make a window is apply/2's; one place read for two such types is read by the first in type order
 ```
 
 ```test:state-live

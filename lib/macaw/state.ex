@@ -181,9 +181,22 @@ defmodule Macaw.State do
       component doesn't declare: `{:undeclared, name}` at `[:name]`; an identity that isn't
       `null` or an object of names to scalars: `{:type, :identity}` at `[:identity]`.
 
-  A value an action of the event sets into a `:time` state is read from its ISO 8601
-  spelling with an offset, and one that isn't is `{:type, :time}` at `[:value | key]`.
-  Every other value arrives as JSON gave it, for `apply/2` to judge.
+  This is the wire's inbound edge: the event holds terms, never JSON spelling, each value
+  read by where it goes (spec/03 §1.6), the counterpart of what macaw_component's
+  `Client.event/3` writes:
+
+    * **a window write** (no identity, an object or `null` value, from a component
+      writing `window`): the keys `"last"`, `"from"`, `"to"` and `"as_of"` read as atoms,
+      the times as UTC `DateTime`s; another key is `:unknown_key` at `[:value, key]`.
+      Whether they make a window is `apply/2`'s to judge;
+    * **an identity's field:** by its type in the cell's slot schemas, where they agree,
+      else by the type of a state an action sets from it;
+    * **a value an action sets,** at `:value` or `[:value, key]`: by that state's type.
+
+  A time is read from ISO 8601 text with an offset, a point from `[lon, lat]`, a color
+  from CSS color text, and `null` is `nil` for each; a value not in its type's form is
+  `{:type, type}` at its path. Strings, numbers, booleans, and lists and objects of them
+  are terms as they are.
   """
   @spec event(Validated.t(), term(), DateTime.t()) ::
           {:ok, Event.t()} | {:error, [Fault.t(), ...]}

@@ -45,18 +45,25 @@ defmodule Macaw.State.Apply do
     end
   end
 
-  # The standard writes (spec/03 §1.2): an identity writes `selection`; no identity and a
-  # value that is `nil` or a map writes `window`; each only from a component writing it.
+  # The standard writes (spec/03 §1.2), by the rule the wire reads values by.
   defp standard(cell, %Event{identity: identity, value: value}) do
+    case write_kind(cell.writes, identity, value) do
+      "selection" -> [{"selection", identity}]
+      "window" -> [{"window", value}]
+      nil -> []
+    end
+  end
+
+  @doc false
+  # Which standard state an event writes (spec/03 §1.2), one rule for the wire and for
+  # apply/2: an identity writes `selection`; no identity and a value that is `nil` or a map
+  # writes `window`; each only from a component writing it.
+  @spec write_kind([String.t()], term(), term()) :: String.t() | nil
+  def write_kind(writes, identity, value) do
     cond do
-      identity != nil and "selection" in cell.writes ->
-        [{"selection", identity}]
-
-      identity == nil and (value == nil or is_map(value)) and "window" in cell.writes ->
-        [{"window", value}]
-
-      true ->
-        []
+      identity != nil and "selection" in writes -> "selection"
+      identity == nil and (value == nil or is_map(value)) and "window" in writes -> "window"
+      true -> nil
     end
   end
 

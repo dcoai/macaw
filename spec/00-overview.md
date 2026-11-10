@@ -131,7 +131,10 @@ The rest of each repository follows the family's conventions: private on GitLab,
 - **Identity is the term's.** A recorded definition, a page, a template stack or a surface, is identified by the kernel's digest of its value ([08 §2](08-records.md#records-content)).
 - **Validity is the term's.** A surface is built and judged as the value it is ([06 §3.1](06-pages.md#pages-surface-document)); a cell's settings are checked against its component's declared parameter types, never against what JSON can hold ([06 §3.2](06-pages.md#pages-cells), [06 §3.4](06-pages.md#pages-surface-validate)).
 - **Each value has one form.** Names are strings, normalized once, at construction; a name is never rewritten to fit an encoding.
-- **JSON is an adapter at the edge.** A surface's JSON form is written and read through macaw_layers' JSON adapter, which alone refuses a value it can't hold, naming its path ([06 §3.1](06-pages.md#pages-surface-document)).
+- **JSON is an adapter at the edge,** converted to and from terms only where a document or the browser meets macaw, never inside it (#292):
+  - **a surface's JSON form** is written and read through macaw_layers' JSON adapter, which alone refuses a value it can't hold, naming its path ([06 §3.1](06-pages.md#pages-surface-document));
+  - **the event wire** is read by `Macaw.State.event/3`, which reads every value into its term by where it goes, and written by macaw_component's `Client.event/3` from the terms a component holds ([03 §1.6](03-state.md#state-wire)).
+  - **Enforced in CI:** `ci/json_edge.exs` fails on a call into a JSON module (`JSON`, `Jason`, `:json`) from any module in `lib/` its allowlist doesn't name with a reason, today only the module behind `Macaw.State.event/3`, and on a stale entry.
 
 ### 4.3 Errors are values {#core-errors}
 
