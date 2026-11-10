@@ -43,4 +43,25 @@ defmodule Macaw.StateLiveTest do
     assert hosts(refused) == ["b", "c", "a"]
     assert refused =~ "<li>[:instance] :required</li>"
   end
+
+  @tag verifies: "state-wire-terms"
+  test "a click on a row named by a time selects the row's identity as the DateTime it is" do
+    {:ok, view, html} = live_isolated(build_conn(), Macaw.Test.PickLive)
+    assert html =~ ~s(<p id="selection">{:ok, nil}</p>)
+
+    # The button's text and value attribute are the identity spelled for a reader (whole
+    # seconds without a fraction); the event carries the term, precision and all, written
+    # for the wire and read back at the edge, so the selection equals the row's identity.
+    picked = view |> element("button", "Select 2026-11-10T10:00:00Z") |> render_click()
+
+    assert picked =~
+             ~s(<p id="selection">{:ok, %{&quot;t&quot; =&gt; ~U[2026-11-10 10:00:00.000000Z]}}</p>)
+
+    picked = view |> element("button", "Select 2026-11-10T11:00:00.250Z") |> render_click()
+
+    assert picked =~
+             ~s(<p id="selection">{:ok, %{&quot;t&quot; =&gt; ~U[2026-11-10 11:00:00.250Z]}}</p>)
+
+    assert picked =~ ~s(<p id="faults">[]</p>)
+  end
 end

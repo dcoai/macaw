@@ -160,12 +160,12 @@ defmodule Macaw.Builtin.Table do
       case identity && Map.get(row, identity) do
         value when value != nil and value != false ->
           spelled = Text.value(value)
-          picked = if is_number(value) or is_boolean(value), do: value, else: spelled
+          picked = picked(value, spelled)
 
           {~s( id="#{Context.id(context, "r-" <> Base.url_encode64(spelled, padding: false))}"),
            [
              ~s(<button type="button"),
-             event(context, "select", value: spelled, identity: %{identity => picked}),
+             event(context, "select", value: picked, identity: %{identity => picked}),
              ~s( value="),
              escape(spelled),
              ~s(">Select ),
@@ -201,6 +201,16 @@ defmodule Macaw.Builtin.Table do
     |> Phoenix.HTML.attributes_escape()
     |> Phoenix.HTML.safe_to_string()
   end
+
+  # A row's identity as the term it is: Client.event/3 writes it for the wire and
+  # State.event/3 reads it back, so the selection equals the row's identity (#292). An atom
+  # is its spelling, as a :category reads it; a value no state type holds, its spelling.
+  defp picked(value, _spelled)
+       when is_binary(value) or is_number(value) or is_boolean(value) or
+              is_struct(value, DateTime),
+       do: value
+
+  defp picked(_value, spelled), do: spelled
 
   # The order the rows slot asks its source for (spec/05 §6.1): the sort column in the
   # sort direction, so a delivery capped at the budget holds the first rows in it.

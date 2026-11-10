@@ -473,4 +473,61 @@ defmodule Macaw.StateApplyTest do
       end
     end
   end
+
+  @tag verifies: "state-wire-terms"
+  property "a term Client.event/3 writes, event/3 reads back as the same term" do
+    actions =
+      for name <- ~w(at spot tint n label),
+          do: %{on: "sort", set: name, value: {:event, [:value, name]}}
+
+    {v, _s} =
+      state(
+        state: %{
+          "at" => %{type: :time},
+          "spot" => %{type: :point},
+          "tint" => %{type: :color},
+          "n" => %{type: :number},
+          "label" => %{type: :text}
+        },
+        cells: %{"t" => Map.put(@table, :actions, actions)}
+      )
+
+    {:ok, context} =
+      Macaw.Component.Context.new(mode: :live, instance: "status-t", size: {640, 400}, now: @now)
+
+    time =
+      gen all(
+            s <- integer(0..4_000_000_000),
+            us <- integer(0..999_999),
+            precision <- integer(0..6)
+          ) do
+        %{
+          DateTime.from_unix!(s)
+          | microsecond: {us - rem(us, Integer.pow(10, 6 - precision)), precision}
+        }
+      end
+
+    point = tuple({float(min: -180.0, max: 180.0), float(min: -90.0, max: 90.0)})
+
+    color =
+      map(list_of(integer(0..255), length: 4), fn bytes ->
+        Macaw.Layers.Color.parse("#" <> Base.encode16(:binary.list_to_bin(bytes), case: :lower))
+      end)
+
+    check all(
+            at <- time,
+            spot <- point,
+            tint <- color,
+            n <- one_of([integer(), float()]),
+            label <- string(:printable, max_length: 20)
+          ) do
+      value = %{"at" => at, "spot" => spot, "tint" => tint, "n" => n, "label" => label}
+
+      [{"phx-click", "mw-event"}, {"phx-value-mw", mw}] =
+        Macaw.Component.Client.event(context, "sort", value: value)
+
+      assert {:ok, event} = State.event(v, %{"mw" => mw}, @now)
+      assert event.value == value
+    end
+  end
 end

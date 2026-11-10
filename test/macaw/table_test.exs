@@ -285,6 +285,15 @@ defmodule Macaw.TableTest do
              ~s(<button type="button" phx-click="mw-event" phx-value-mw="{&quot;identity&quot;:{&quot;host&quot;:&quot;b&quot;},&quot;instance&quot;:&quot;t1&quot;,&quot;name&quot;:&quot;select&quot;,&quot;value&quot;:&quot;b&quot;}" value="b">Select b</button>)
 
     assert with_identity == html(%{"identity" => "host"})
+
+    # The identity, and the event's value, are the row's term, which Client.event/3 writes
+    # for the wire: a number as a number, a time as its UTC ISO 8601 spelling.
+    assert html(%{"identity" => "ms"}) =~
+             ~s(phx-value-mw="{&quot;identity&quot;:{&quot;ms&quot;:30},&quot;instance&quot;:&quot;t1&quot;,&quot;name&quot;:&quot;select&quot;,&quot;value&quot;:30}" value="30">Select 30</button>)
+
+    assert html(%{"identity" => "seen"}) =~
+             ~s({&quot;identity&quot;:{&quot;seen&quot;:&quot;2026-10-28T10:00:00Z&quot;},&quot;instance&quot;:&quot;t1&quot;,&quot;name&quot;:&quot;select&quot;,&quot;value&quot;:&quot;2026-10-28T10:00:00Z&quot;})
+
     refute html(%{}) =~ "&quot;select&quot;"
 
     assert html(%{}, :loading) =~ ~s(data-mw-drawn="loading")
