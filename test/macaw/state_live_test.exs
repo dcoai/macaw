@@ -1,61 +1,46 @@
 defmodule Macaw.StateLiveTest do
-  # A click on a table's sort button, end to end through a LiveView (spec/03 §1.6). The
-  # LiveView is driven as LiveView's client drives it, without an endpoint: a click sends
-  # the button's phx-click as the event and its phx-value-* attributes and value as params.
+  # A click on a table's sort button, end to end through a LiveView (spec/03 §1.6), driven
+  # by Phoenix.LiveViewTest: the first render with no socket, the connected mount, and a
+  # click sent as LiveView's client sends it, through the test endpoint (#293).
   use ExUnit.Case, async: true
 
-  alias Macaw.Test.StatusLive
-  alias Phoenix.LiveView.Socket
+  import Phoenix.ConnTest, only: [build_conn: 0]
+  import Phoenix.LiveViewTest
 
-  defp html(socket),
-    do: socket.assigns |> StatusLive.render() |> Phoenix.LiveViewTest.rendered_to_string()
+  alias Macaw.Test.StatusLive
+
+  @endpoint Macaw.Test.Endpoint
 
   defp hosts(html),
     do: Regex.scan(~r/<td>([abc])<\/td>/, html, capture: :all_but_first) |> List.flatten()
 
-  # The event and params LiveView's client sends for a click on the element.
-  defp click(html, selector) do
-    button = html |> LazyHTML.from_fragment() |> LazyHTML.query(selector)
-    [attributes] = LazyHTML.attributes(button)
-    attributes = Map.new(attributes)
-
-    params =
-      for {"phx-value-" <> key, value} <- attributes,
-          into: Map.take(attributes, ["value"]),
-          do: {key, value}
-
-    {Map.fetch!(attributes, "phx-click"), params}
-  end
-
   @tag verifies: "state-live"
   test "a click on a sort button reaches handle_event as mw-event, and the rows re-order" do
-    # Socketless, the first render: the initial sort, v ascending.
-    {:ok, first} = StatusLive.mount(%{}, %{}, %Socket{})
-    assert hosts(html(first)) == ["b", "a", "c"]
+    # Socketless, the first render a visit gets: the initial sort, v ascending, the wire
+    # already in the markup, doing nothing until the socket connects.
+    {:ok, socketless} = StatusLive.mount(%{}, %{}, %Phoenix.LiveView.Socket{})
+    first = socketless.assigns |> StatusLive.render() |> rendered_to_string()
+    assert hosts(first) == ["b", "a", "c"]
+    assert first =~ ~s(phx-click="mw-event")
 
-    # Connected, a click on the host header's sort button.
-    {:ok, socket} = StatusLive.mount(%{}, %{}, %Socket{transport_pid: self()})
-    assert hosts(html(socket)) == ["b", "a", "c"]
+    # Connected, through the endpoint: the same order.
+    {:ok, view, html} = live_isolated(build_conn(), StatusLive)
+    assert hosts(html) == ["b", "a", "c"]
 
-    {event, params} = click(html(socket), ~s(th button[value="host"]))
-    assert event == "mw-event"
-    assert {:noreply, clicked} = StatusLive.handle_event(event, params, socket)
+    # A click on the host header's sort button: LiveView sends its phx-click with its
+    # phx-value-mw, read by event/3 and applied by apply/2.
+    clicked = view |> element(~s(th button[value="host"])) |> render_click()
+    assert hosts(clicked) == ["a", "b", "c"]
 
-    assert clicked.assigns.faults == []
-    assert Macaw.State.get(clicked.assigns.state, "sort") == {:ok, "host"}
-    assert hosts(html(clicked)) == ["a", "b", "c"]
-
-    assert html(clicked) =~
+    assert clicked =~
              ~s(<th scope="col" aria-sort="ascending"><button type="button" phx-click="mw-event")
 
-    {event, params} = click(html(clicked), ~s(th button[value="t"]))
-    {:noreply, by_t} = StatusLive.handle_event(event, params, clicked)
-    assert Macaw.State.get(by_t.assigns.state, "sort") == {:ok, "t"}
-    assert hosts(html(by_t)) == ["b", "c", "a"]
+    by_t = view |> element(~s(th button[value="t"])) |> render_click()
+    assert hosts(by_t) == ["b", "c", "a"]
 
-    # A payload the surface doesn't know is answered as faults, the state unchanged.
-    {:noreply, refused} = StatusLive.handle_event("mw-event", %{"mw" => "{}"}, by_t)
-    assert refused.assigns.state == by_t.assigns.state
-    assert {[:instance], :required} in refused.assigns.faults
+    # A payload the surface doesn't know is answered as faults, the rows unchanged.
+    refused = render_click(view, "mw-event", %{"mw" => "{}"})
+    assert hosts(refused) == ["b", "c", "a"]
+    assert refused =~ "<li>[:instance] :required</li>"
   end
 end

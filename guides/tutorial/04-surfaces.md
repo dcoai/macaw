@@ -1085,6 +1085,28 @@ Macaw.State.event(socket.assigns.validated, %{"mw" => ~s({"name":"sort"})}, ~U[2
 #=> {:error, [{[:instance], :required}]}
 ```
 
+In your app's tests, `Phoenix.LiveViewTest` clicks the button as a browser does: it
+sends the `phx-click` event with the button's `phx-value-mw`, through your endpoint, and
+you assert on what renders. `live_isolated/3` needs no route:
+
+```elixir
+defmodule MyAppWeb.SortedLiveTest do
+  use ExUnit.Case, async: true
+  import Phoenix.ConnTest, only: [build_conn: 0]
+  import Phoenix.LiveViewTest
+
+  @endpoint MyAppWeb.Endpoint
+
+  test "a click on the region header sorts by region" do
+    {:ok, view, _html} = live_isolated(build_conn(), MyAppWeb.SortedLive)
+    assert has_element?(view, ~s(th[aria-sort="ascending"] button[value="p50"]))
+
+    view |> element(~s(th button[value="region"])) |> render_click()
+    assert has_element?(view, ~s(th[aria-sort="ascending"] button[value="region"]))
+  end
+end
+```
+
 ## Pitfalls
 
 - **Reading `{:unchecked, _}` as the whole story.** It says a cell's slots and fields

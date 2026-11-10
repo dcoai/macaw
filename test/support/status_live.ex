@@ -2,7 +2,7 @@ defmodule Macaw.Test.StatusLive do
   @moduledoc false
   # A test LiveView (spec/03 §1.6): a table whose sort is bound to a state, its sort
   # buttons setting it. One handle_event/3 serves the whole surface, as a host writes it.
-  use Phoenix.LiveView
+  use Phoenix.LiveView, log: false
 
   alias Macaw.{Registry, State, Surface}
 
@@ -57,5 +57,12 @@ defmodule Macaw.Test.StatusLive do
   end
 
   @impl true
-  def render(assigns), do: ~H"<main>{@html}</main>"
+  def render(assigns) do
+    ~H"""
+    <main>{@html}</main>
+    <ul id="faults">
+      <li :for={{path, reason} <- @faults}>{inspect(path)} {inspect(reason)}</li>
+    </ul>
+    """
+  end
 end

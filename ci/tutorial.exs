@@ -20,7 +20,8 @@
 # been blocked in `receive` for the whole bound with no work done, never by elapsed time
 # while it works (#280, rule 1). Chapter 10 needs Phoenix and LiveView, test-only
 # dependencies here, and `MyAppWeb`, the module `mix phx.new my_app` generates, which the
-# chapter assumes: a stub of the parts it uses is defined below.
+# chapter assumes: a stub of the parts it uses is defined below, its endpoint started as a
+# generated app starts it in test, so chapter 4 drives a LiveView with Phoenix.LiveViewTest.
 
 defmodule Tutorial do
   @moduledoc false
@@ -58,7 +59,21 @@ defmodule Tutorial do
 
     defmacro __using__(which) when is_atom(which), do: apply(__MODULE__, which, [])
   end
+
+  defmodule MyAppWeb.Endpoint do
+    @moduledoc "The endpoint `mix phx.new my_app` generates, the part a LiveView test drives."
+    # :my_app in a generated app; here the app whose test build this runs in.
+    use Phoenix.Endpoint, otp_app: :macaw
+    socket "/live", Phoenix.LiveView.Socket
+  end
   """
+
+  # What a generated app's test config holds for its endpoint, given to start_link/1.
+  @endpoint_settings [
+    secret_key_base: String.duplicate("tutorial-endpoint-", 4),
+    live_view: [signing_salt: "tutorial-lv"],
+    server: false
+  ]
 
   def main([]) do
     script = Path.relative_to_cwd(__ENV__.file)
@@ -140,7 +155,8 @@ defmodule Tutorial do
 
   defp run_chapter(file) do
     Logger.configure(level: :none)
-    {:ok, _} = Application.ensure_all_started(:mime)
+    # Plug.Crypto keeps its key cache in its own application, which a LiveView test signs with.
+    {:ok, _} = Application.ensure_all_started([:mime, :plug_crypto])
 
     ExUnit.start(
       autorun: false,
@@ -157,6 +173,7 @@ defmodule Tutorial do
     Code.put_compiler_option(:ignore_module_conflict, true)
     env = Code.env_for_eval(file: file)
     {:ok, _, _, _} = eval(@my_app_web, [], env)
+    {:ok, _} = Module.concat(MyAppWeb, Endpoint).start_link(@endpoint_settings)
 
     prelude = prelude(file, env)
 

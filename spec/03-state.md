@@ -274,7 +274,7 @@ event/3 reads every value into its term at the edge: a window write's keys throu
 ```
 
 ```test:state-live
-a test LiveView renders a table whose sort is bound to a state, a click on a header's sort button reaches handle_event as mw-event, event/3 and apply/2 change the state, and the rows render re-ordered; the same surface socketless renders its initial order
+a test LiveView, driven by Phoenix.LiveViewTest through a read-only test endpoint, renders a table whose sort is bound to a state, a click on a header's sort button sent as the browser sends it reaches handle_event as mw-event, event/3 and apply/2 change the state, and the rows render re-ordered; the same surface socketless renders its initial order
 ```
 
 ### 1.7 State sources that wait {#state-later}
