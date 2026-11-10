@@ -50,7 +50,9 @@ deficiencies; `print` is for paper, with hatched role fills.
 
 ## Resolving values
 
-`Theme.resolve(theme, slot, mode)` is the one way anything reads a theme:
+`Theme.resolve(theme, slot, mode)` is the one way anything reads a theme. Like every
+query of a theme, it answers `{:ok, value}`, or every fault for a slot the theme doesn't
+have:
 
 - `:css` gives a custom-property reference with the theme's value as its fallback, for
   HTML and SVG output;
@@ -64,14 +66,17 @@ alias Macaw.Layers.Color
 theme = Theme.default()
 
 {Theme.resolve(theme, :axis, :css), Theme.resolve(theme, :font_size, :css)}
-#=> {"var(--mw-axis, #666666)", "var(--mw-font-size, 10px)"}
+#=> {{:ok, "var(--mw-axis, #666666)"}, {:ok, "var(--mw-font-size, 10px)"}}
 
-warning = Theme.resolve(theme, :warning, :literal)
+{:ok, warning} = Theme.resolve(theme, :warning, :literal)
 {warning == ~RGB"#bd7407", Color.to_css(warning)}
 #=> {true, "#bd7407"}
 
 {Theme.resolve(theme, {:series, 11}, :css), Theme.resolve(theme, :red, :css)}
-#=> {"var(--mw-series-1, #3b6fa8)", "var(--mw-red, #c23238)"}
+#=> {{:ok, "var(--mw-series-1, #3b6fa8)"}, {:ok, "var(--mw-red, #c23238)"}}
+
+Theme.resolve(theme, :nope, :css)
+#=> {:error, [{[], {:unknown_slot, "nope"}}]}
 ```
 
 Series positions cycle: on ten colors, `{:series, 11}` is `series_1`. Because a `:css`
@@ -82,7 +87,7 @@ option. `Theme.slots/1` lists a theme's slots, and `css_name/1` gives a slot's p
 
 ```elixir
 Theme.css_name(:series_1)
-#=> "--mw-series-1"
+#=> {:ok, "--mw-series-1"}
 ```
 
 `Theme.ink/2` picks a readable text color to draw on a given color, always at least
@@ -90,7 +95,7 @@ Theme.css_name(:series_1)
 
 ```elixir
 {Theme.ink(theme, ~RGB"#3b6fa8"), Theme.ink(theme, ~RGB"#eeeeee")}
-#=> {~RGB"#ffffff", ~RGB"#333333"}
+#=> {{:ok, ~RGB"#ffffff"}, {:ok, ~RGB"#333333"}}
 ```
 
 (`~RGB"#ffffff"` in a `#=>` line is the struct the sigil builds:
@@ -105,12 +110,13 @@ every component:
 
 ```elixir
 Theme.ramp(theme, :thermal, 0.25)
-#=> ~RGB"#8da5cb"
+#=> {:ok, ~RGB"#8da5cb"}
 
 Theme.style(theme, :warning)
-#=> %{fill: %{color: {:color, "warning"}, type: :solid},
-#    marker: %{shape: :triangle},
-#    stroke: %{color: {:color, "warning"}, dash: "6 3", type: :solid}}
+#=> {:ok,
+#    %{fill: %{color: {:color, "warning"}, type: :solid},
+#      marker: %{shape: :triangle},
+#      stroke: %{color: {:color, "warning"}, dash: "6 3", type: :solid}}}
 
 Theme.style_names(theme) |> Enum.take(3)
 #=> ["style_1", "style_2", "style_3"]
@@ -125,13 +131,15 @@ meaning never rests on color alone.
 ## Your own theme
 
 `Theme.new/1` is the default theme with your fields replaced; `colors`, `ramps`, `styles`
-and `defaults` merge key by key. `merge/2` does the same over any theme. Its colors are
-color terms, and its names may be atoms or strings, normalized to strings once, here. A
-theme of your own may add names to its color table:
+and `defaults` merge key by key. `merge/2` does the same over any theme. Both answer
+`{:ok, theme}` or every fault at once, by path from the fields; `new!/1` and `merge!/2`
+raise `ArgumentError` with every fault, for a theme written in code, as here. Its colors
+are color terms, and its names may be atoms or strings, normalized to strings once, here.
+A theme of your own may add names to its color table:
 
 ```elixir
 house =
-  Theme.new(
+  Theme.new!(
     name: :house,
     series: [~RGB"#0b5394", ~RGB"#e69138", ~RGB"#38761d"],
     colors: %{brand: ~RGB"#0b5394"},
@@ -139,20 +147,27 @@ house =
   )
 
 {house.name, Theme.resolve(house, :brand, :css), Theme.color_name?(house, "brand")}
-#=> {"house", "var(--mw-brand, #0b5394)", true}
+#=> {"house", {:ok, "var(--mw-brand, #0b5394)"}, true}
 
-Theme.merge(Theme.dark(), axis: ~RGB"#999999").axis
+Theme.merge!(Theme.dark(), axis: ~RGB"#999999").axis
 #=> ~RGB"#999999"
 ```
 
-**A string is never a color.** `Theme.new(axis: "#999999")` raises `ArgumentError`,
-saying to read the text with `Color.parse!/1` or to write `~RGB"#999999"`. A host's
-`"info"` in `colors` replaces the library's `info`, since they're one name.
+**A string is never a color.** `Theme.new/1` refuses text in a color field, and a theme's
+name must be lower-case words, since it is the stylesheet's class. Read text with
+`Color.parse!/1`, or write `~RGB"#999999"`. A host's `"info"` in `colors` replaces the
+library's `info`, since they're one name.
+
+```elixir
+{Theme.new(axis: "#999999"), Theme.new(series: [])}
+#=> {{:error, [{[:axis], {:type, :color}}]}, {:error, [{[:series], {:type, :colors}}]}}
+```
 
 A theme is held to **contracts** when it's built: the status ramp must stay ordered and
-distinguishable, roles must keep contrast with the background. A theme that breaks one
-raises `ArgumentError` naming it, as does an empty `series`. `Theme.check/1` and
-`violations/1` re-check a theme you hold:
+distinguishable, roles must keep contrast with the background. `new/1` answers every
+broken contract as `{:contract, message}` at its ramp, color or style, and
+`Theme.format/1` words a fault. `Theme.check/1` and `violations/1` re-check a theme you
+hold:
 
 ```elixir
 {Theme.check(house), Theme.violations(house)}
@@ -162,9 +177,8 @@ raises `ArgumentError` naming it, as does an empty `series`. `Theme.check/1` and
 **A theme refuses unsafe text.** Its stylesheet writes a font family into CSS, and an
 adopter writes a palette entry's `class` into markup, so a `font_family` (or an entry's
 `font.family`) may not hold `<`, `>`, `/`, `;`, `{`, `}`, `\`, a control character or an
-open quote, and a `class` must be CSS class names. `Theme.new/1` and `merge/2` raise
-`ArgumentError` for such text, and a theme document answers `{:unsafe, kind}` at its
-path (below). `Macaw.Layers.Untrusted` holds the checks, for your own text:
+open quote, and a `class` must be CSS class names. `Theme.new/1`, `merge/2` and a theme
+document all answer `{:unsafe, kind}` at its path for such text (below). `Macaw.Layers.Untrusted` holds the checks, for your own text:
 
 ```elixir
 alias Macaw.Layers.Untrusted
@@ -183,10 +197,11 @@ viewer's light or dark preference:
 ```elixir
 alias Macaw.Layers.Theme.Sheet
 
-Sheet.rule(house) |> String.split("\n") |> Enum.take(2)
+{:ok, rule} = Sheet.rule(house)
+rule |> String.split("\n") |> Enum.take(2)
 #=> [".mw-theme-house {", "  --mw-series-1: #0b5394;"]
 
-sheet = Sheet.stylesheet([Theme.default(), Theme.dark(), house], auto: {Theme.default(), Theme.dark()})
+{:ok, sheet} = Sheet.stylesheet([Theme.default(), Theme.dark(), house], auto: {Theme.default(), Theme.dark()})
 
 ~r/^\.mw-theme-[a-z-]+/m |> Regex.scan(sheet) |> List.flatten() |> Enum.uniq()
 #=> [".mw-theme-default", ".mw-theme-dark", ".mw-theme-house", ".mw-theme-auto"]
@@ -195,7 +210,8 @@ sheet =~ "--mw-bad:"
 #=> true
 ```
 
-`Sheet.auto/2` is the `.mw-theme-auto` rule alone, if you assemble a sheet yourself.
+Each answers `{:ok, css}`. `Sheet.auto/2` is the `.mw-theme-auto` rule alone, if you
+assemble a sheet yourself.
 Each rule also has a forced-colors block, so Windows high-contrast mode maps the
 furniture to the system's colors. The sheet's bytes depend only on its themes, so serve
 it at its content address, like the layouts' and the table's:
@@ -242,7 +258,7 @@ color alone:
 
 ```elixir
 {Theme.cue(:warning), Macaw.Component.Drawn.glyph(:down)}
-#=> {%{dash: "6 3", glyph: :triangle}, :cross}
+#=> {{:ok, %{dash: "6 3", glyph: :triangle}}, :cross}
 ```
 
 ### Extensions
@@ -271,13 +287,13 @@ end
 ```
 
 ```elixir
-extended = Theme.new(name: :house_lanes, extensions: [MyApp.ThemeNames])
+extended = Theme.new!(name: :house_lanes, extensions: [MyApp.ThemeNames])
 {Theme.resolve(extended, :lane, :css), Theme.color_name?(theme, :lane)}
-#=> {"var(--mw-lane, #8a8f99)", false}
+#=> {{:ok, "var(--mw-lane, #8a8f99)"}, false}
 ```
 
 Extensions are given explicitly, never discovered, and two extensions adding one name
-raise `ArgumentError` naming both. An extension may name things by atom or string; the
+are a fault, `{:added_by, name}` at the second's path under `[:extensions]`. An extension may name things by atom or string; the
 theme holds strings. One whose styles use words of their own (atoms beyond the
 library's) declares them in its optional `words/0`, so the theme's JSON reader can read
 them back.
@@ -340,14 +356,18 @@ resolved against a theme only when drawn. It's what a component or a design stor
 it follows the theme:
 
 ```elixir
-lighter_red = Color.color(:red) |> Color.lighten(0.3)
+{:ok, lighter_red} = Color.color(:red) |> Color.lighten(0.3)
+lighter_red
 #=> {:lighten, {:color, "red"}, 0.3}
 
-{Color.resolve(lighter_red, theme, :literal), Color.resolve(Color.color(:bad), theme, :css)}
-#=> {~RGB"#f36160", "var(--mw-bad, #c23238)"}
+{:ok, bad} = Color.color(:bad)
+{Color.resolve(lighter_red, theme, :literal), Color.resolve(bad, theme, :css)}
+#=> {{:ok, ~RGB"#f36160"}, {:ok, "var(--mw-bad, #c23238)"}}
 ```
 
-`darken/2`, `alpha/2`, `blend/1` and `contrast/1` build typed colors the same way, and
+A builder answers `{:ok, color}` or every fault at the argument's path, and takes
+another builder's answer as its operand, so a pipe holds and an operand's faults keep
+their path. `darken/2`, `alpha/2`, `blend/1` and `contrast/1` build typed colors the same way, and
 in `:css` mode they resolve to CSS relative-color expressions over the theme's custom
 properties. Lightening and mixing work in OKLab, so steps look even.
 
@@ -360,7 +380,8 @@ alias Macaw.Layers.Color.Vision
 Vision.deficiencies()
 #=> [:protanopia, :deuteranopia, :tritanopia]
 
-~RGB"#c23238" |> Vision.simulate(:deuteranopia) |> Color.to_hex()
+{:ok, seen} = Vision.simulate(~RGB"#c23238", :deuteranopia)
+Color.to_hex(seen)
 #=> "#807433"
 ```
 
@@ -381,7 +402,7 @@ roles and theme values, never literals. `Theme.check_color/2` applies it:
 
 ```elixir
 {Theme.check_color(~RGB"#ff0000", :roles), Theme.check_color({:color, "good"}, :roles)}
-#=> {{:error, {:literal_color, ~RGB"#ff0000"}}, :ok}
+#=> {{:error, [{[], {:literal_color, ~RGB"#ff0000"}}]}, :ok}
 ```
 
 ## Pitfalls
@@ -393,7 +414,7 @@ roles and theme values, never literals. `Theme.check_color/2` applies it:
 - **Color as the only signal.** Pair every role color with a glyph, dash or label.
 - **Forgetting the class.** Without `.mw-theme-…` on an ancestor, the `var()` fallbacks
   draw the default theme.
-- **Colors as text.** `"#c23238"` is a string; a theme raises for it. Write
+- **Colors as text.** `"#c23238"` is a string; a theme refuses it. Write
   `~RGB"#c23238"`, or `Color.parse!/1` text where it comes in.
 - **Matching a theme's names as atoms.** A theme answers `"warning"`, not `:warning`;
   match strings, or pass either spelling to its functions.
@@ -402,8 +423,9 @@ roles and theme values, never literals. `Theme.check_color/2` applies it:
 
 - A theme holds series, furniture, roles, ramps and fonts, its colors as terms and its
   names as strings; four are built in.
-- `resolve/3` gives CSS references with fallbacks, or literals.
-- `Theme.new/1` and `merge/2` build your own, held to contracts.
+- `resolve/3` gives CSS references with fallbacks, or literals, as `{:ok, value}`.
+- `Theme.new/1` and `merge/2` build your own, held to contracts, and answer every fault;
+  `new!/1` and `merge!/2` raise, for a theme in code.
 - `Sheet.stylesheet/2` compiles every theme into one static, class-scoped stylesheet.
 - A color is a term: `~RGB` and `Color.parse!/1` in, `Color.to_css/1` out; a string
   never is one. Data colors are content, shown with a cue under a contrast guard.

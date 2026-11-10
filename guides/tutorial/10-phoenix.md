@@ -242,7 +242,7 @@ defmodule MyApp.Styles do
   defp table, do: {Macaw.Builtin.Table.stylesheet_path(), Macaw.Builtin.Table.stylesheet()}
 
   defp themes do
-    css = Theme.Sheet.stylesheet([Theme.default(), Theme.dark()], auto: {Theme.default(), Theme.dark()})
+    {:ok, css} = Theme.Sheet.stylesheet([Theme.default(), Theme.dark()], auto: {Theme.default(), Theme.dark()})
     {Macaw.Component.Stylesheet.path(css), css}
   end
 end

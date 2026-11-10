@@ -377,11 +377,12 @@ Slot.check(series, schema, %{"ys" => ["ms", "errors", "ms"]})
 
 A `window` role left unbound reads the schema's window field, so `%{"y" => "ms"}` is
 enough. `Slot.resolve/3` gives the binding it passes **resolved**: every role mapped to
-its field, the window role filled in:
+its field, the window role filled in. A binding `check/3` refuses answers its faults;
+`Slot.resolve!/3` raises there instead:
 
 ```elixir
 Slot.resolve(slot, schema, %{"y" => "ms"})
-#=> %{"t" => "t", "y" => "ms"}
+#=> {:ok, %{"t" => "t", "y" => "ms"}}
 ```
 
 On a surface, a cell binds roles under `fields:`. (`MyApp.Components` is this

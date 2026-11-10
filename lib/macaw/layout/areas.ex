@@ -242,7 +242,9 @@ defmodule Macaw.Layout.Areas do
   @spec stylesheet_path(%{template: [[String.t() | nil]]}) :: String.t()
   def stylesheet_path(options), do: Macaw.Component.Stylesheet.path(stylesheet(options))
 
-  # The template's class: the first twelve hex digits of its value's digest.
+  # The template's class: the first twelve hex digits of its value's digest. The template
+  # is this layout's validated value, strings and nil, always data, so the raise is asked
+  # for by name.
   defp class(%{template: template}),
-    do: "mw-areas-" <> binary_part(Document.digest(template), 0, 12)
+    do: "mw-areas-" <> binary_part(Document.digest!(template), 0, 12)
 end

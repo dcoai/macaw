@@ -238,10 +238,12 @@ defmodule Macaw.Surface.Validated do
     case unbound ++ unknown ++ fields do
       [] ->
         # Each binding resolved (`Slot.resolve/3`): the field each role reads, an unbound
-        # window role's window field included. The cell's context carries it (§3.6).
+        # window role's window field included. The cell's context carries it (§3.6). Every
+        # binding here passed `Slot.check/3`, where resolution can't fail, so the raise is
+        # asked for by name.
         slots =
           Map.new(bindings, fn {slot, built} ->
-            resolved = Slot.resolve(declared[slot], built.description.schema, built.fields)
+            resolved = Slot.resolve!(declared[slot], built.description.schema, built.fields)
             {slot, %{built | fields: resolved}}
           end)
 

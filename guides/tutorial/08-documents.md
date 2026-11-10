@@ -413,17 +413,20 @@ maps source names to its own sources.
 
 `Macaw.Layers.Document.digest/1` is a SHA-256 over a canonical encoding of the value
 itself, any data term, independent of map key order and of any encoding: a cheap way to
-tell whether a document changed, or to cache by content. The term's types count, so `1`
-and `1.0`, or `:ok` and `"ok"`, digest differently:
+tell whether a document changed, or to cache by content. It answers `{:ok, hex}`, and
+`{:error, faults}` for a term that is not data (a function, a PID, a reference);
+`digest!/1` raises there, for a value you built. The term's types count, so `1` and
+`1.0`, or `:ok` and `"ok"`, digest differently:
 
 ```elixir
 alias Macaw.Layers.Document
 
-String.length(Document.digest(Surface.to_map(status)))
+{:ok, digest} = Document.digest(Surface.to_map(status))
+String.length(digest)
 #=> 64
 
 {:ok, read_back} = Surface.from_json(json)
-{Document.digest(Surface.to_map(read_back)) == Document.digest(Surface.to_map(status)), Document.digest(1) == Document.digest(1.0)}
+{Document.digest!(Surface.to_map(read_back)) == digest, Document.digest!(1) == Document.digest!(1.0)}
 #=> {true, false}
 ```
 
