@@ -51,6 +51,9 @@ defmodule Macaw.StateDocumentTest do
              "count" => %Source{type: :number, values: nil, initial: nil, scope: :surface}
            }
 
+    # Both persistences default to keeping a source: persistence and snapshots.
+    assert %Source{persist: true, snapshot: true} = s.state["count"]
+
     assert {:error, faults} =
              surface(
                state: %{
@@ -66,6 +69,7 @@ defmodule Macaw.StateDocumentTest do
                  "outside" => %{type: :category, values: ["a"], initial: "b"},
                  "host" => %{type: :text, initial: {:host, 3}},
                  "scoped" => %{type: :text, scope: :session},
+                 "flags" => %{type: :text, persist: "no", snapshot: 0},
                  "selection" => %{type: :identity},
                  "window" => %{type: :window}
                }
@@ -75,6 +79,8 @@ defmodule Macaw.StateDocumentTest do
              {[:state, "Bad Name"], {:type, :name}},
              {[:state, "empty", :values], {:type, {:list, :number}}},
              {[:state, "entry"], {:type, :map}},
+             {[:state, "flags", :persist], {:type, :boolean}},
+             {[:state, "flags", :snapshot], {:type, :boolean}},
              {[:state, "host", :initial], {:type, :name}},
              {[:state, "key", :ttl], :unknown_key},
              {[:state, "mixed", :values], {:type, {:list, :number}}},

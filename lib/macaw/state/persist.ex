@@ -3,10 +3,10 @@ defmodule Macaw.State.Persist do
   # A state persisted and restored through a host's persistence (spec/03 §3): what is
   # written (each persisted source whose value isn't its initial one, as text), and what
   # is read back (each value judged as `apply/2` judges it, and dropped by path when it
-  # can't be used).
+  # can't be used); and a state snapshot (§4), taken and restored the same way.
 
   alias Macaw.State
-  alias Macaw.State.{Apply, Bound, Text}
+  alias Macaw.State.{Apply, Bound, Snapshot, Text}
 
   @doc false
   @spec persist(State.t(), module(), term()) :: term()
@@ -29,7 +29,9 @@ defmodule Macaw.State.Persist do
     case persistence.load(carrier, state.surface) do
       %{} = loaded when not is_struct(loaded) ->
         {values, dropped} =
-          loaded |> Enum.sort() |> Enum.reduce({state.values, []}, &restored(state, &1, &2))
+          loaded
+          |> Enum.sort()
+          |> Enum.reduce({state.values, []}, &restored(state, &1, &2, :persist))
 
         {:ok, %{state | values: values}, Enum.reverse(dropped)}
 
@@ -38,13 +40,58 @@ defmodule Macaw.State.Persist do
     end
   end
 
+  @doc false
+  @spec snapshot(State.t()) :: Snapshot.t()
+  def snapshot(%State{} = state) do
+    # What persistence would write: each value that isn't its initial one, so a value never
+    # changed restores at the initial its source declares then. One with no text form (a
+    # theme color) isn't held.
+    states =
+      for {name, value} <- Enum.sort(state.values),
+          kept?(state, name, :snapshot),
+          value != Map.fetch!(state.initial, name),
+          {:ok, text} <- [Text.write(shape(state, name), value)],
+          do: %{state: name, value: text}
+
+    %Snapshot{surface: state.surface, states: states}
+  end
+
+  @doc false
+  @spec restore_snapshot(State.t(), term()) :: {:ok, State.t(), [term()]}
+  def restore_snapshot(%State{} = state, %Snapshot{surface: surface, states: states})
+      when surface == state.surface and is_list(states) do
+    {values, dropped} =
+      states
+      |> Enum.with_index()
+      |> Enum.reduce({state.values, []}, fn
+        {%{state: name, value: text}, _i}, acc ->
+          restored(state, {name, text}, acc, :snapshot)
+
+        {_other, i}, {values, dropped} ->
+          {values, [{[:snapshot, :states, i], {:type, :entry}} | dropped]}
+      end)
+
+    {:ok, %{state | values: values}, Enum.reverse(dropped)}
+  end
+
+  def restore_snapshot(%State{} = state, %Snapshot{surface: surface, states: states})
+      when is_list(states),
+      do: {:ok, state, [{[:snapshot, :surface], {:surface_mismatch, surface}}]}
+
+  def restore_snapshot(%State{} = state, %Snapshot{}),
+    do: {:ok, state, [{[:snapshot, :states], {:type, :list}}]}
+
+  def restore_snapshot(%State{} = state, _other),
+    do: {:ok, state, [{[:snapshot], {:type, :snapshot}}]}
+
   # One stored value: read by its source's shape, judged as apply/2 judges it, and judged
   # by any request param it is bound into; any failure drops it, reported at its path.
-  defp restored(state, {name, text}, {values, dropped}) do
+  # `kind` says what may hold it: persistence (`persist`), or a snapshot (`snapshot`).
+  defp restored(state, {name, text}, {values, dropped}, kind) do
     at = [:state, name]
 
     with {:known, true} <- {:known, is_binary(name) and Map.has_key?(state.values, name)},
-         {:persisted, true} <- {:persisted, persisted?(state, name)},
+         {:persisted, true} <- {:persisted, kept?(state, name, kind)},
          {:read, {:ok, value}} <- {:read, Text.read(shape(state, name), text, state.selection)},
          {:judge, {:ok, judged}} <- {:judge, Apply.judge(state, name, value)},
          next = Map.put(values, name, judged),
@@ -52,19 +99,26 @@ defmodule Macaw.State.Persist do
       {next, dropped}
     else
       {:known, false} -> {values, [{at, {:unknown_state, name}} | dropped]}
-      {:persisted, false} -> {values, [{at, :not_persisted} | dropped]}
+      {:persisted, false} -> {values, [{at, refusal(kind)} | dropped]}
       {:read, :error} -> {values, [{at, {:type, type(state, name)}} | dropped]}
       {:judge, {:error, reason}} -> {values, [{at, reason} | dropped]}
       {:params, faults} -> {values, Enum.reverse(faults) ++ dropped}
     end
   end
 
-  defp persisted?(state, name) do
+  defp persisted?(state, name), do: kept?(state, name, :persist)
+
+  # A snapshot holds what persistence holds, less what is declared `snapshot: false`. The
+  # standard sources and the per-cell ones are held by both.
+  defp kept?(state, name, kind) do
     case Map.fetch(state.declared, name) do
-      {:ok, source} -> source.persist
+      {:ok, source} -> source.persist and (kind == :persist or source.snapshot)
       :error -> true
     end
   end
+
+  defp refusal(:persist), do: :not_persisted
+  defp refusal(:snapshot), do: :not_snapshotted
 
   defp shape(state, name) do
     case Map.fetch(state.declared, name) do

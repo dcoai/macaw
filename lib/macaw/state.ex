@@ -217,6 +217,45 @@ defmodule Macaw.State do
     do: Persist.restore(state, persistence, carrier)
 
   @doc """
+  The state's snapshot (spec/03 §4): `%Macaw.State.Snapshot{}`, what persistence holds
+  of the state, less each source declared `snapshot: false`: the current value of every
+  persisted source that isn't its initial one, each a state and its text as `persist/3`
+  writes it, in name order. A value never changed restores at its source's initial value.
+  It holds no identity, of a viewer or of anyone, so it restores for whoever restores it.
+  A value with no text form (a theme color) isn't held.
+
+      iex> surface = Macaw.Surface.build!("status", cells: [{"macaw.table", source: "services"}])
+      iex> sources = %{"services" => {%Macaw.Test.Rows{}, nil}}
+      iex> {:ok, validated} = Macaw.Surface.validate(surface, Macaw.Registry.new!([Macaw.Builtin]), sources)
+      iex> {:ok, fresh} = Macaw.State.new(validated)
+      iex> {:ok, event} = Macaw.Data.Event.new(name: "sort", instance: "status-table_services", value: %{"sort" => "v", "order" => "desc"}, initiator: :visitor, time: ~U[2026-11-11 12:00:00Z])
+      iex> {:ok, state, _changed} = Macaw.State.apply(fresh, event)
+      iex> snapshot = Macaw.State.snapshot(state)
+      iex> snapshot.states
+      [%{state: "table_services.order", value: "desc"}, %{state: "table_services.sort", value: "v"}]
+      iex> {:ok, restored, []} = Macaw.State.restore_snapshot(fresh, snapshot)
+      iex> restored.values == state.values
+      true
+  """
+  @spec snapshot(t()) :: Macaw.State.Snapshot.t()
+  def snapshot(%__MODULE__{} = state), do: Persist.snapshot(state)
+
+  @doc """
+  The state with a snapshot's values (spec/03 §4): `{:ok, state, dropped}`. A snapshot is
+  untrusted, saved under another schema perhaps, so each value is read and judged as
+  `restore/3` judges it, against each source's current declaration, and one that can't be
+  used is left out and named in `dropped`, by path, never raised: `restore/3`'s faults, and
+  a source that no longer persists or is declared `snapshot: false`, `:not_snapshotted`.
+  An entry that isn't a state and its value is `{:type, :entry}` at `[:snapshot, :states,
+  i]`. A snapshot of another surface is `{[:snapshot, :surface], {:surface_mismatch,
+  name}}`, and what isn't a snapshot `{[:snapshot], {:type, :snapshot}}`: nothing is
+  restored.
+  """
+  @spec restore_snapshot(t(), term()) :: {:ok, t(), [Fault.t()]}
+  def restore_snapshot(%__MODULE__{} = state, snapshot),
+    do: Persist.restore_snapshot(state, snapshot)
+
+  @doc """
   What a change of the named states makes stale (spec/03 §1.5): `%{fetch: [{cell, slot}],
   render: [cell]}`, both in the surface's reading order. `fetch` is the slots whose request
   params are bound to a changed state, the slots of a cell with a setting bound to one

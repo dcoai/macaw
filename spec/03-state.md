@@ -26,6 +26,7 @@ Interaction is state, and state is a source. A selection, a time window, a varia
 | `initial` | the value before any event: a literal of the type and among `values`, `nil` for no value, or `{:host, key}`, a value the host gives `Macaw.State.new/2` under `key`, a name | `nil` |
 | `scope` | where it lives (§2): `:surface`, the only scope this slice accepts | `:surface` |
 | `persist` | whether a host's persistence keeps it (§3.1): `false` keeps it out | `true` |
+| `snapshot` | whether a state snapshot holds it (§4): `false` keeps it out of snapshots, even when it persists | `true` |
 
 ```elixir
 Macaw.Surface.build!("status",
@@ -44,7 +45,7 @@ Macaw.Surface.build!("status",
   - an entry that isn't a map: `{:type, :map}` there;
   - an unknown key: `:unknown_key`;
   - a missing `type`: `:required`;
-  - a `persist` that isn't a boolean: `{:type, :boolean}` at `[..., :persist]` (§3.1);
+  - a `persist` or `snapshot` that isn't a boolean: `{:type, :boolean}` at `[..., :persist]` or `[..., :snapshot]` (§3.1, §4);
   - a type outside the six: `{:enum, types}` at `[..., :type]`;
   - a `values` that isn't a non-empty list of the type, or that names a value twice: `{:type, {:list, type}}` or `{:duplicate, value}` at `[..., :values]`;
   - an `initial` that isn't of the type: `{:type, type}` at `[..., :initial]`;
@@ -293,7 +294,7 @@ end
     - **an identity's field** is read by the field's type in the schemas of the sources the cell's slots read, when they agree; a field none of them has, or that two give different types, is left as it arrived;
     - **the value an action sets,** at `:value`, `[:value, key]` or `[:identity, field]` (an identity field no schema typed), is read by the type of the state it sets. Where actions of one event set states of different such types from one place, it is read by the first in type order, and `apply/2` refuses the other.
   - **A value that isn't its wire form** is a fault at its path, at once with every other: `{:type, type}` at `[:value | keys]` or `[:identity, field]`. No event is built then.
-- **A socketless visit** has no wire: a click with no socket does nothing, and the page shows the initial values (§1). Controls that work with no socket, through a URL, are persistence's (#264).
+- **A socketless visit** has no wire: a click with no socket does nothing, and the page shows the initial values (§1). Controls that work with no socket, through a URL, are persistence's (§3.3).
 
 ```test:state-event
 event/3 reads a payload into a visitor event at the given now; params without mw, a payload over 8 KiB, text that isn't JSON, a payload of another shape or with an unknown key, an unknown instance, an undeclared name and a malformed identity are faults at once by path, never a raise, over generated payloads; a time an action sets is read from ISO 8601 and refused otherwise
@@ -392,11 +393,16 @@ Persistence is for **interaction** state only. It is never how domain data is sa
 - **`load(carrier, key)`** answers the values stored for the surface `key` (its name), any term, which `restore/3` reads as untrusted;
 - **`store(carrier, key, values)`** answers the carrier with the surface's values written, replacing what it held; `values` maps each state's name to its text, or to a map of names to text.
 
-**Two ship:**
+**Three ship:**
 - **`Macaw.State.Persistence.None`,** the default: nothing is stored and nothing loads, so a reload starts every state at its initial value and nothing reaches a URL. A wrong default loses convenience, never privacy.
 - **`Macaw.State.Persistence.Url`:** the carrier is a params map as Phoenix decodes a query string and encodes one (`handle_params/3`'s params; a verified route's query, or `Plug.Conn.Query.encode/1`), each surface's values nested under its name: `?status[table_services.sort]=host&status[table_services.order]=desc`. A link then carries the view, so a reload or a shared link restores it. A store with nothing to write removes the surface's key, leaving the rest of the params as they were. macaw takes no dependency for it.
+- **`Macaw.State.Persistence.Session`:** the carrier is a session map, as a host reads it (`get_session/1`, or a LiveView `mount/3`'s session), each surface's values under its name, as text, the same codec. It is for state that must not go in a URL: visitor-specific state stays with the visitor and is never in a link someone could share, which is how Collpa persists. `store/3` answers the session map, and the host writes the surface's key back (`put_session/3`, in a controller or a plug), since a LiveView's session is read-only. A store with nothing to write removes the surface's key, leaving the session's other keys as they were.
 
 **Per state source,** the document's author decides what may persist: a declared source's **`persist`** key, `true` by default, set `false` for a typed search or anything personal, keeps it out of every persistence. The standard sources and the per-cell ones persist. The JSON form writes `persist` only when `false`, so a surface that never says it is the document it was.
+
+```test:state-persist-session
+every type round-trips through a session map as text under the surface's name, the session's other keys kept and only changed values written; a store with nothing to write removes the key; what loads that isn't a map restores nothing
+```
 
 ### 3.2 Writing and restoring {#state-persistence-restore}
 
@@ -462,12 +468,25 @@ with links and no socket, the table's sort headers are links carrying no event w
 
 ## 4. State snapshots {#state-snapshots}
 
-<!-- surfex: deferred #264: state snapshots -->
+A **state snapshot** is a surface's interaction state as a value, to save and restore, alone or inside a bundle ([macaw_layers 03](https://github.com/dcoai/macaw_layers/blob/main/spec/03-stores.md#stores-portable)): restored on another machine or by another person, the view comes back (#264). Its scope is the surface (§2), the only scope this slice has; the page, session and viewer scopes follow with them (§2.1).
 
-A **state snapshot** is the current value of every persisted state source in a set of scopes (a page, a session, a viewer), in the same shape as the state events in records ([08](08-records.md)). It can be saved and restored, alone or inside a bundle ([macaw_layers 03](https://github.com/dcoai/macaw_layers/blob/main/spec/03-stores.md#stores-portable)).
-- Restoring validates each value against its state source's current schema. A value that no longer fits is dropped, and reported by path.
-- Values are restored for whoever restores them: a state snapshot carries no identity.
-- A snapshot holds what **persistence** holds, not what recording allows: a state source that persists is in it. A state source can opt out with `snapshot: false` (a typed search, anything personal), and it is then left out of snapshots even when it persists. Recording rules are separate ([08](08-records.md#records-stores)).
+- **`Macaw.State.snapshot(state)`** answers `%Macaw.State.Snapshot{surface, states}`: **what persistence holds** of the state, less each source declared `snapshot: false`. That is each persisted source whose value isn't its initial one, in name order, a value with no text form (a theme color) left out, as `persist/3` leaves it out (§3.2). A value never changed restores at its source's initial value then.
+- **Its shape is a record's state events'** ([08](08-records.md)): each entry is `%{state: name, value: text}`, the state and its value, with no instance, time, initiator or identity. Each value is its text as persistence writes it (§3.2), so a snapshot is plain data, strings and maps of strings, that a host saves as it likes.
+- **It carries no identity:** neither the viewer's who took it nor anyone's, so it restores for whoever restores it. A source whose initial value is the host's (`{:host, key}`, such as the viewer) is in a snapshot only when it was changed, and then as a plain value; the restorer's own host values are theirs.
+- **A snapshot holds what persistence holds, not what recording allows:** a source that persists is in it, and one declared `persist: false` never is. A source can opt out with **`snapshot: false`** (a typed search, a draft, anything personal), and it is then left out of snapshots even when it persists. The JSON form writes `snapshot` only when `false`. Recording rules are separate ([08](08-records.md#records-stores)).
+- **`Macaw.State.restore_snapshot(state, snapshot)`** answers `{:ok, state, dropped}`. A snapshot is untrusted, and may have been saved under another version of the surface, so each value is read and judged **against its source's current declaration** as `restore/3` judges a stored value (§3.2), one by one, and nothing raises:
+  - each one that can't be used is dropped and named in `dropped` at `[:state, name]`, with `restore/3`'s reasons: `{:unknown_state, name}` for a source that is gone, `{:type, type}`, `{:not_allowed, value}`, a bound request param's faults at its path; and `:not_snapshotted` for a source that no longer persists or is now declared `snapshot: false`;
+  - an entry that isn't a state and its value is `{:type, :entry}` at `[:snapshot, :states, i]`;
+  - a dropped state keeps the restorer's value, and every other value is restored;
+  - a snapshot of another surface is `{[:snapshot, :surface], {:surface_mismatch, name}}`, one whose states aren't a list `{[:snapshot, :states], {:type, :list}}`, and what isn't a snapshot `{[:snapshot], {:type, :snapshot}}`: nothing is restored.
+
+```test:state-snapshot
+a snapshot holds each changed value of a source that persists as its text, in name order, none declared persist: false or snapshot: false, no theme color and no identity; it restores for a different viewer, whose own host values stay theirs, every value back as the term it was; snapshot round-trips through the forms, written only when false, and a snapshot that isn't a boolean is a fault
+```
+
+```test:state-snapshot-restore
+restore_snapshot/2 drops by path each value the current declaration refuses, a source gone, one no longer snapshotted, text not of its type, a value outside its values, one a bound request param refuses, and an entry that isn't one, and restores the rest; a snapshot of another surface, states that aren't a list and what isn't a snapshot restore nothing; over generated snapshots it never raises and keeps only values apply/2 accepts
+```
 
 ## 5. Exports {#state-exports}
 

@@ -6,12 +6,14 @@ defmodule Macaw.State.Persistence do
   A persistence moves text: `store/3` writes a surface's values, each the text
   `Macaw.State.persist/3` wrote, into its carrier under the surface's name, and `load/2`
   reads them back for `Macaw.State.restore/3`, which judges every value as untrusted
-  input. Two ship:
+  input. Three ship:
 
     * `Macaw.State.Persistence.None`, the default: nothing is stored, nothing loads;
     * `Macaw.State.Persistence.Url`: the carrier is a params map as Phoenix decodes a
       query string and encodes one (`handle_params/3`'s params, a verified route's query),
-      the values nested under the surface's name.
+      the values nested under the surface's name;
+    * `Macaw.State.Persistence.Session`: the carrier is a session map, the values under
+      the surface's name, for state that must not go in a URL.
 
   Persistence is for interaction state only, never for domain data.
   """

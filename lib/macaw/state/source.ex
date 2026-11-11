@@ -1,7 +1,7 @@
 defmodule Macaw.State.Source do
   @moduledoc """
   A state source a surface declares (spec/03 §1.1): `%Macaw.State.Source{type, values,
-  initial, scope, persist}`.
+  initial, scope, persist, snapshot}`.
 
     * `type`, a data-model type, as a parameter's: `:time`, `:number`, `:category`,
       `:text`, `:color` or `:point`; required;
@@ -11,7 +11,9 @@ defmodule Macaw.State.Source do
       `nil` for none, or `{:host, key}`, a value the host gives under `key`, a name;
     * `scope`, where it lives: `:surface`, the only scope this slice accepts;
     * `persist`, whether a host's persistence keeps it (spec/03 §3): `true` by default,
-      `false` to keep it out (a typed search, anything personal).
+      `false` to keep it out (a typed search, anything personal);
+    * `snapshot`, whether a state snapshot holds it (spec/03 §4): `true` by default,
+      `false` to keep it out of snapshots even when it persists.
 
   A literal given as an atom, for a `:category` or `:text` source, is read as its
   spelling, and no atom is made.
@@ -21,19 +23,25 @@ defmodule Macaw.State.Source do
   alias Macaw.Layers.Names
 
   @enforce_keys [:type]
-  defstruct type: nil, values: nil, initial: nil, scope: :surface, persist: true
+  defstruct type: nil,
+            values: nil,
+            initial: nil,
+            scope: :surface,
+            persist: true,
+            snapshot: true
 
   @type t :: %__MODULE__{
           type: :time | :number | :category | :text | :color | :point,
           values: [term(), ...] | nil,
           initial: term() | {:host, String.t()} | nil,
           scope: :surface,
-          persist: boolean()
+          persist: boolean(),
+          snapshot: boolean()
         }
 
   @types [:time, :number, :category, :text, :color, :point]
   @scopes [:surface]
-  @keys [:type, :values, :initial, :scope, :persist]
+  @keys [:type, :values, :initial, :scope, :persist, :snapshot]
 
   @doc "The types a state source may have."
   @spec types() :: [atom(), ...]
@@ -44,7 +52,7 @@ defmodule Macaw.State.Source do
   fault at once, by path from the entry.
 
       iex> Macaw.State.Source.new(%{type: :category, values: ["asc", "desc"], initial: :asc})
-      {:ok, %Macaw.State.Source{type: :category, values: ["asc", "desc"], initial: "asc", scope: :surface, persist: true}}
+      {:ok, %Macaw.State.Source{type: :category, values: ["asc", "desc"], initial: "asc", scope: :surface, persist: true, snapshot: true}}
       iex> Macaw.State.Source.new(%{type: :number, initial: "high", scope: :session})
       {:error, [{[:initial], {:type, :number}}, {[:scope], {:enum, [:surface]}}]}
   """
@@ -60,16 +68,20 @@ defmodule Macaw.State.Source do
     {initial, i} = initial(Map.get(attrs, :initial), type, values, v)
     {scope, s} = scope(Map.get(attrs, :scope, :surface))
 
-    {persist, p} =
-      case Map.get(attrs, :persist, true) do
-        boolean when is_boolean(boolean) -> {boolean, []}
-        _other -> {true, [{[:persist], {:type, :boolean}}]}
-      end
+    {persist, p} = boolean(attrs, :persist)
+    {snapshot, n} = boolean(attrs, :snapshot)
 
-    case Macaw.Layers.Fault.sort(unknown ++ t ++ v ++ i ++ s ++ p) do
+    case Macaw.Layers.Fault.sort(unknown ++ t ++ v ++ i ++ s ++ p ++ n) do
       [] ->
         {:ok,
-         %__MODULE__{type: type, values: values, initial: initial, scope: scope, persist: persist}}
+         %__MODULE__{
+           type: type,
+           values: values,
+           initial: initial,
+           scope: scope,
+           persist: persist,
+           snapshot: snapshot
+         }}
 
       faults ->
         {:error, faults}
@@ -77,6 +89,14 @@ defmodule Macaw.State.Source do
   end
 
   def new(_other), do: {:error, [{[], {:type, :map}}]}
+
+  # A boolean key, `true` unless given.
+  defp boolean(attrs, key) do
+    case Map.get(attrs, key, true) do
+      boolean when is_boolean(boolean) -> {boolean, []}
+      _other -> {true, [{[key], {:type, :boolean}}]}
+    end
+  end
 
   defp type(:error), do: {nil, [{[:type], :required}]}
   defp type({:ok, type}) when type in @types, do: {type, []}
@@ -170,6 +190,7 @@ defmodule Macaw.State.Source do
     |> put_unless(:initial, source.initial, nil)
     |> put_unless(:scope, source.scope, :surface)
     |> put_unless(:persist, source.persist, true)
+    |> put_unless(:snapshot, source.snapshot, true)
   end
 
   defp put_unless(map, _key, default, default), do: map

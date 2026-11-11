@@ -35,6 +35,7 @@ defmodule Macaw.Surface.Words do
     :initial,
     :scope,
     :persist,
+    :snapshot,
     :actions,
     :on,
     :set,

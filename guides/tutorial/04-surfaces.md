@@ -1166,6 +1166,35 @@ Following it is a new visit with that query, restored in `handle_params/3` like 
 other. Once the socket connects the page renders `:live`, and the headers are buttons
 again.
 
+State that is the visitor's own shouldn't go in a link someone could share.
+`Macaw.State.Persistence.Session` keeps it in the session instead, written the same
+way. The host puts the surface's key back with `put_session/3`, since a LiveView's
+session is read-only:
+
+```elixir
+alias Macaw.State.Persistence.Session
+
+State.persist(state, Session, %{"user_token" => "t"})
+#=> %{"sorted" => %{"sort" => "errors"}, "user_token" => "t"}
+```
+
+To save a view and bring it back later, or hand it to someone else, take a
+**snapshot**. It holds what persistence holds, as plain text, and no identity, so it
+restores for whoever restores it. A source declared `snapshot: false` stays out of it:
+
+```elixir
+snapshot = State.snapshot(state)
+snapshot.states
+#=> [%{state: "sort", value: "errors"}]
+
+{:ok, restored, []} = State.restore_snapshot(fresh, snapshot)
+State.get(restored, "sort")
+#=> {:ok, "errors"}
+```
+
+A snapshot is untrusted too: each value is judged against the surface as it is now,
+and one that no longer fits is dropped and named, like a stale URL.
+
 In your app's tests, `Phoenix.LiveViewTest` clicks the button as a browser does: it
 sends the `phx-click` event with the button's `phx-value-mw`, through your endpoint, and
 you assert on what renders. `live_isolated/3` needs no route:
