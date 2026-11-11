@@ -17,7 +17,7 @@ so you see what each piece is and what the short form fills in for you.
 Macaw's core is the `macaw` package. Add it to your dependencies in `mix.exs`:
 
 ```elixir
-{:macaw, "~> 0.4.0"}
+{:macaw, "~> 0.5.0"}
 ```
 
 It brings `macaw_layers`, `macaw_data`, `macaw_component` and `phoenix_html` with it, so
@@ -25,7 +25,7 @@ you don't list them yourself. Run `mix deps.get`, and you're ready. Macaw needs 
 or later.
 
 Macaw is a very early release: every 0.x version may change its API. This tutorial
-describes `macaw` 0.4.0 on `macaw_layers` 0.4, `macaw_data` 0.12 and `macaw_component` 0.6.
+describes `macaw` 0.5.0 on `macaw_layers` 0.5, `macaw_data` 0.14 and `macaw_component` 0.11.
 
 ## The plan
 

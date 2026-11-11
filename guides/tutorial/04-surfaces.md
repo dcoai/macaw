@@ -1,8 +1,8 @@
 # 4. Surfaces in depth
 
 Chapter 1 rendered a one-cell surface. This chapter covers everything a surface does in
-`macaw` 0.4.0: the document and its cells, layouts, the registry, validation and its
-faults, fetching with budgets and pooling, drawn states, and rendering options.
+`macaw` 0.5.0: the document and its cells, layouts, the registry, validation and its
+faults, fetching with budgets and pooling, drawn states, rendering options, and state.
 
 **What you'll learn:**
 

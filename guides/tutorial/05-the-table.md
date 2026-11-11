@@ -53,8 +53,9 @@ Its declarations say it has one slot, `rows`, of whole rows, with one role, `col
 the fields shown, in order, of any type, many of them, and optional, so any source binds
 and, left unbound, every field shows. It emits `sort` and `select` events; it writes the
 standard `selection` state as an identity; it observes `:activate` and `:select`; and
-its reading load is `:scan`. The live runtime will use the events and state; in 0.4.0
-they're declarations, and the buttons are rendered ready for it.
+its reading load is `:scan`. Its `sort` event is wired by default: each table cell gets
+its own `sort` and `order` state, which a click sets through `Macaw.State` (chapter 4,
+"State"), so a table written in one line sorts.
 
 ## A source with some texture
 
@@ -306,9 +307,10 @@ serves them from Phoenix).
   sheet styles (`Macaw.Component.Drawn.stylesheet_url/0`, chapter 10), or style them in
   your stylesheet with the theme's custom properties (chapter 9). Override the table's own
   rules there too, if you want another look.
-- **Interaction.** The sort and select buttons emit events for the live runtime, which
-  isn't released. On a server-rendered page they do nothing; set `sort` and `order` in
-  the document instead.
+- **Interaction.** The sort and select buttons emit events a LiveView applies through
+  `Macaw.State` (chapter 4, "State"), and the sort is the cell's own state with no
+  declarations. With no socket, give the render `links:` and the sort headers become
+  links to the sorted view. Set `sort` and `order` in the document to fix them instead.
 - **Renaming a column.** A header reads the schema's label; change the words in the
   schema, where every component reads them.
 
@@ -338,8 +340,9 @@ serves them from Phoenix).
   labels and units, stable row ids and escaped text values.
 - Its budget follows its height; capped data shows a notice above the rows.
 - Its stylesheet is static, themed by custom properties, and served at its content
-  address; the notices' look is `macaw_component`'s sheet or yours, and interaction the
-  live runtime's.
+  address; the notices' look is `macaw_component`'s sheet or yours.
+- Its sort is per-cell state its buttons set, through `Macaw.State` or, with no socket,
+  as links.
 
 **Further reading:** [the table](https://github.com/dcoai/macaw/blob/main/spec/05-components.md#components-table) in spec/05.
 

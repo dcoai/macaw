@@ -212,11 +212,13 @@ socket.assigns
 ```
 
 Route it with `live "/status", StatusLive`. To refresh, re-render on a timer or a PubSub
-message and assign the new value. What `macaw` 0.4.0 doesn't do is react to the
-components' own events (the table's sort buttons): wiring events to state, change
-notification and per-cell processes are `macaw_live`'s, the runtime still to come. Until
-then, a LiveView owns the interaction, and re-renders the surface with new settings or
-documents.
+message and assign the new value. The components' own events (the table's sort buttons)
+reach the LiveView's `handle_event("mw-event", params, socket)`: read each with
+`Macaw.State.event/3`, apply it with `Macaw.State.apply/2`, and render at the new state,
+as chapter 4's `SortedLive` does; keep the state across reloads with
+`Macaw.State.persist/3` and `restore/3` in `handle_params/3` (chapter 4, "Keeping state
+in the URL"). Change notification, re-fetching only what changed and per-cell processes
+are `macaw_live`'s, the runtime still to come.
 
 ## Serving the stylesheets
 
@@ -314,8 +316,9 @@ library, sets security headers; it isn't required.)
 - **Hand-written `<style>` for surfaces.** Serve the layout, table and theme stylesheets,
   and style Macaw's other classes in your app's CSS. A surface on an areas layout has its
   template's own sheet: list it from `Macaw.Surface.stylesheet/1`.
-- **Relying on the table's sort buttons.** They need the live runtime; set `sort` in the
-  document, or handle sorting in your LiveView.
+- **Relying on the table's sort buttons without handling `"mw-event"`.** A click reaches
+  your LiveView and nothing else: apply it with `Macaw.State` (chapter 4), or render with
+  `links:` so a click is a visit.
 
 ## Recap
 
@@ -325,6 +328,8 @@ library, sets security headers; it isn't required.)
   `Macaw.Surface.show/2`.
 - A surface's HTML is a safe value: output it in any HEEx template.
 - In a LiveView, pass `socket:`: `:socketless` until connected, then `:live`.
+- A component's events reach `handle_event("mw-event", ...)`: `Macaw.State.event/3`
+  reads one, `apply/2` applies it, and `persist/3` and `restore/3` keep the state.
 - Serve the layout's (`Macaw.Surface.stylesheet/1`), the table's and the theme
   stylesheets at their content addresses; no inline styles.
 

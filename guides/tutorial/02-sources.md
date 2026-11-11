@@ -251,7 +251,7 @@ it. JSON is only an adapter for these terms, at the edge (chapter 8).
 
 A parameter with no `default` is **required**: `validate/2` reports it as `:required` when
 it's missing. `legal_for: {slot, field, fact}`, which says the legal values follow from a
-bound slot's schema, is for the page runtime and isn't resolved by `macaw` 0.4.0.
+bound slot's schema, is for the page runtime and isn't resolved by `macaw` 0.5.0.
 
 ### Binding parameters on a surface
 
@@ -570,7 +570,7 @@ Source.subscribe(latency, self())
 #=> {:error, :no_push}
 ```
 
-A surface rendered by `macaw` 0.4.0 fetches; it doesn't subscribe. Pushing pays off with
+A surface rendered by `macaw` 0.5.0 fetches; it doesn't subscribe. Pushing pays off with
 the live runtime, and today in your own processes.
 
 ## How a surface calls sources

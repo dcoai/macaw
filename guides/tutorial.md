@@ -1,6 +1,6 @@
 # Tutorial
 
-This tutorial teaches Macaw from nothing to the depths of what `macaw` 0.4.0 ships. It's
+This tutorial teaches Macaw from nothing to the depths of what `macaw` 0.5.0 ships. It's
 for Elixir developers new to Macaw: you'll write sources, compose surfaces, build and
 test components, store documents, theme them and serve them from Phoenix, with every
 example run against the released code.
@@ -91,11 +91,11 @@ earlier chapters, `MyApp.Services` and `MyApp.Latency` most of all.
 
 ## What's released, and what isn't
 
-`macaw` 0.4.0 holds **surfaces**, validated and rendered complete without a socket, and
+`macaw` 0.5.0 holds **surfaces**, validated and rendered complete without a socket, and
 the built-in components (the table, the status grid, the stat, the meter, the record and
 the feed; chapter 5 teaches the table, and the others are in their modules' documentation
 and [spec/05 §6](https://github.com/dcoai/macaw/blob/main/spec/05-components.md#components-packaging)),
-on `macaw_layers` 0.4, `macaw_data` 0.12 and `macaw_component` 0.6. A
+on `macaw_layers` 0.5, `macaw_data` 0.14 and `macaw_component` 0.11. A
 surface's layout is a behavior, `Macaw.Layout`, with the grid (6, 12 or 24 columns), the
 stack, the flow and named areas built in, and a host's registry holds the layouts it
 allows as it holds components. A surface and its cells' settings are terms, checked at
@@ -105,12 +105,17 @@ fields a document bound to its roles, and their labels and units, from its conte
 host's defaults (its configured registry, the clock read once, its ceiling) let
 `Macaw.Surface.show/2` validate, fetch and render in one call, and `build!/2` write a
 surface in a few lines. The table chooses its columns by a role, heads them with the
-schema's labels, and has its own stylesheet. Everything in this tutorial runs on it.
+schema's labels, and has its own stylesheet. A surface holds **state** (chapter 4): typed
+values declared on it or given per cell by a component's default actions, so a table
+sorts with no declarations; a pure `Macaw.State` value that applies a visitor's events,
+read at the edge from what the browser sends; persistence in the URL or the session, as
+links that work with no socket; and snapshots. Everything in this tutorial runs on it.
 
-Not yet released, and so not taught here: state sources and the page graph, pages,
-templates and regions, records and replay, the web plans, the built-in prose and cards,
-and `macaw_live`, the LiveView runtime that will apply components' events, push changes
-and isolate components in processes. The specification describes them; the order of work is
+Not yet released, and so not taught here: the state that waits (legal values from data,
+several values, the scopes past `:surface`, the preferences), exports and the page graph,
+pages, templates and regions, records and replay, the web plans, the built-in prose and
+cards, and `macaw_live`, the LiveView runtime that will notify changes, fetch only what
+they affect and isolate components in processes. The specification describes them; the order of work is
 in [spec/00 §5](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#overview-order).
 
 Macaw is a very early release, and every 0.x version may change its API.

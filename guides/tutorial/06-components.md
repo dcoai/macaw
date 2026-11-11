@@ -141,9 +141,9 @@ parameters (`Macaw.Data.Parameter`, chapter 2). It takes no settings: parameters
 static, so a host can validate settings before calling anything else.
 
 - A parameter **without a default is required**: `"label"` above.
-- **`bindable: true`** lets a page bind the setting to state (the page runtime's job,
-  coming with `macaw_live`); a bindable parameter needs a default, which is its value
-  until the state has one.
+- **`bindable: true`** lets a surface bind the setting to state (`{:state, name}`,
+  chapter 4); a bindable parameter needs a default, which is its value until the state
+  has one.
 
 `Macaw.Component.parameters/1` checks the declarations, and `settings/2` validates given
 settings, filling in defaults:
@@ -674,8 +674,9 @@ Macaw.Component.transitions()
 #=> [init: 2, delivery: 3, size: 2, bound: 3]
 ```
 
-A surface rendered by `macaw` 0.4.0 runs `init`, `delivery` for each delivered slot in
-name order, and `size`, then renders with the value.
+A surface rendered by `macaw` 0.5.0 runs `init` with each setting bound to a state at its
+default, `delivery` for each delivered slot in name order, `bound` for each bound setting
+at the state's value in name order, and `size`, then renders with the value.
 
 ## Packages and the registry
 
