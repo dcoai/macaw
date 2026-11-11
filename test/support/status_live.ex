@@ -1,7 +1,9 @@
 defmodule Macaw.Test.StatusLive do
   @moduledoc false
   # A test LiveView (spec/03 §1.6): a table whose sort is bound to a state, its sort
-  # buttons setting it. One handle_event/3 serves the whole surface, as a host writes it.
+  # buttons setting it; or, with the session's "surface" "one_line", a table written in
+  # one line, sorting by its default actions (§1.3). One handle_event/3 serves the whole
+  # surface, as a host writes it.
   use Phoenix.LiveView, log: false
 
   alias Macaw.{Registry, State, Surface}
@@ -10,14 +12,17 @@ defmodule Macaw.Test.StatusLive do
   @rows for {host, v} <- [{"b", 1.0}, {"c", 3.0}, {"a", 2.0}],
             do: %{"t" => @now, "v" => v, "host" => host}
 
-  defp surface do
+  defp surface(%{"surface" => "one_line"}),
+    do: Surface.build!("status", cells: [{"macaw.table", source: "services"}])
+
+  defp surface(_session) do
     Surface.build!("status",
       state: %{"sort" => %{type: :text, initial: "v"}},
       cells: [
         {"macaw.table",
          source: "services",
          settings: %{"sort" => {:state, "sort"}},
-         actions: [%{on: "sort", set: "sort", value: {:event, :value}}]}
+         actions: [%{on: "sort", set: "sort", value: {:event, [:value, "sort"]}}]}
       ]
     )
   end
@@ -25,8 +30,9 @@ defmodule Macaw.Test.StatusLive do
   defp sources, do: %{"services" => {%Macaw.Test.Rows{rows: @rows}, nil}}
 
   @impl true
-  def mount(_params, _session, socket) do
-    {:ok, validated} = Surface.validate(surface(), Registry.new!([Macaw.Builtin]), sources())
+  def mount(_params, session, socket) do
+    registry = Registry.new!([Macaw.Builtin])
+    {:ok, validated} = Surface.validate(surface(session), registry, sources())
     {:ok, state} = State.new(validated)
     {:ok, socket |> assign(validated: validated, state: state, faults: []) |> shown()}
   end

@@ -78,13 +78,18 @@ defmodule Macaw.StateTest do
 
     assert {:ok, s} = State.new(v, host: %{"region" => :eu, agg: "max"})
 
+    # Each table's default actions give it per-cell state for what it doesn't bind (spec/03
+    # §1.3): t binds sort, so only its order; s binds neither.
     assert State.values(s) == %{
              "sort" => "v",
              "region" => "eu",
              "level" => nil,
              "agg" => "max",
              "selection" => nil,
-             "window" => nil
+             "window" => nil,
+             "t.order" => "asc",
+             "s.sort" => "",
+             "s.order" => "asc"
            }
 
     assert State.get(s, "region") == {:ok, "eu"}

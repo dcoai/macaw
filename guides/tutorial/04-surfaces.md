@@ -73,7 +73,7 @@ A cell is a `%Macaw.Surface.Cell{}` with nine keys (`Macaw.Surface.Cell.keys/0`)
 | `slots` | each slot bound to a source: `%{source:, fields:, params:}` | `%{}` |
 | `source`, `fields`, `params` | the shorthand for a one-slot component's slot (below) | `nil`, `%{}`, `%{}` |
 | `place` | where it sits, as its layout reads it: `%{x, y, w, h}` on a grid, `%{area: name}` under areas, none under a stack or a flow | required on a grid or areas |
-| `actions` | what its component's events set, each `%{on: event, set: state, value: {:event, path}}`, for a surface with state | `[]` |
+| `actions` | what its component's events set, each `%{on: event, set: state, value: {:event, path}}`; absent, its component's default actions; `[]`, none | none: the defaults |
 
 `Macaw.Surface.Cell.new/1` builds one alone, which is handy for checking a cell a person
 is editing. **Settings and params are the terms they are:** a string, a number, a
@@ -961,13 +961,44 @@ it, so ids are stable across renders and unique on the page as long as surface n
 ## State
 
 A surface can hold **state**: typed values a visitor's clicks change, which its cells read.
-Declare it under `state:`, bind a setting to it with `{:state, name}`, and say which
-event sets it with a cell's `actions:`. Here the table's sort is state, and its sort
-buttons set it:
+The simplest is a table's sort, and it takes nothing: a table written in one line sorts.
+The table declares **default actions**, its `sort` event setting its own `sort` and
+`order`, and each cell gets them as its own state, named `<cell>.<param>`:
 
 ```elixir
 alias Macaw.State
 
+registry = Macaw.Registry.new!([Macaw.Builtin])
+sources = %{"services" => {%MyApp.Services{}, nil}}
+one_line = Surface.build!("one_line", cells: [{"macaw.table", source: "services"}])
+{:ok, validated} = Surface.validate(one_line, registry, sources)
+{:ok, state} = State.new(validated)
+State.values(state)
+#=> %{"selection" => nil, "table_services.order" => "asc", "table_services.sort" => "", "window" => nil}
+```
+
+Each sort button carries the sort a click gives, `%{"sort" => field, "order" => next}`:
+on the column sorted ascending `next` is `"desc"`, on any other `"asc"`, so a second
+click flips the order. `Surface.expand/2` shows the wiring the defaults stand for, which
+you can copy into the document and change:
+
+```elixir
+expanded = Surface.expand(one_line, registry)
+{expanded.cells["table_services"].settings, Enum.map(expanded.cells["table_services"].actions, & &1.set)}
+#=> {%{"order" => {:state, "table_services.order"}, "sort" => {:state, "table_services.sort"}}, ["table_services.sort", "table_services.order"]}
+```
+
+A cell's own binding of a parameter, or its own action on an event, takes over that
+part, and `actions: []` turns the defaults off. Per-cell state hangs on the cell's name,
+so two tables over one source must be named: the second would be `table_services_2`, a
+name that swaps with the first when the list is reordered, and validation refuses it
+as `{:name_required, :implicit_state}`.
+
+For state the page owns, declare it under `state:`, bind a setting to it with
+`{:state, name}`, and say which event sets it with a cell's `actions:`. Here the sort is
+the surface's, and the sort buttons set it from the `sort` of the value they carry:
+
+```elixir
 sorted =
   Surface.build!("sorted",
     state: %{"sort" => %{type: :text, initial: "p50"}},
@@ -975,12 +1006,11 @@ sorted =
       {"macaw.table",
        source: "services",
        settings: %{"sort" => {:state, "sort"}},
-       actions: [%{on: "sort", set: "sort", value: {:event, :value}}]}
+       actions: [%{on: "sort", set: "sort", value: {:event, [:value, "sort"]}}]}
     ]
   )
 
-sources = %{"services" => {%MyApp.Services{}, nil}}
-{:ok, validated} = Surface.validate(sorted, Macaw.Registry.new!([Macaw.Builtin]), sources)
+{:ok, validated} = Surface.validate(sorted, registry, sources)
 {:ok, state} = State.new(validated)
 State.values(state)
 #=> %{"selection" => nil, "sort" => "p50", "window" => nil}
@@ -1005,7 +1035,7 @@ says which slots to fetch and which cells to render again:
   Macaw.Data.Event.new(
     name: "sort",
     instance: "sorted-table_services",
-    value: "errors",
+    value: %{"sort" => "errors", "order" => "asc"},
     initiator: :visitor,
     time: ~U[2026-10-29 12:00:00Z]
   )
@@ -1018,7 +1048,7 @@ says which slots to fetch and which cells to render again:
 A value the state can't hold is refused, and the state is left as it was:
 
 ```elixir
-{:ok, bad} = Macaw.Data.Event.new(name: "sort", instance: "sorted-table_services", value: 7, initiator: :visitor, time: ~U[2026-10-29 12:00:00Z])
+{:ok, bad} = Macaw.Data.Event.new(name: "sort", instance: "sorted-table_services", value: %{"sort" => 7}, initiator: :visitor, time: ~U[2026-10-29 12:00:00Z])
 State.apply(state, bad)
 #=> {:error, [{[:state, "sort"], {:type, :text}}]}
 ```
@@ -1060,7 +1090,7 @@ defmodule MyAppWeb.SortedLive do
         {"macaw.table",
          source: "services",
          settings: %{"sort" => {:state, "sort"}},
-         actions: [%{on: "sort", set: "sort", value: {:event, :value}}]}
+         actions: [%{on: "sort", set: "sort", value: {:event, [:value, "sort"]}}]}
       ]
     )
   end
@@ -1071,7 +1101,7 @@ A click on the `region` header sends the params its button carries, and the stat
 
 ```elixir
 {:ok, socket} = MyAppWeb.SortedLive.mount(%{}, %{}, %Phoenix.LiveView.Socket{})
-mw = ~s({"instance":"sorted-table_services","name":"sort","value":"region"})
+mw = ~s({"instance":"sorted-table_services","name":"sort","value":{"sort":"region","order":"asc"}})
 {:noreply, socket} = MyAppWeb.SortedLive.handle_event("mw-event", %{"mw" => mw}, socket)
 Macaw.State.get(socket.assigns.state, "sort")
 #=> {:ok, "region"}

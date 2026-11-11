@@ -38,7 +38,8 @@ Macaw.Surface.build!("status",
 ```
 
 - **Building one:** `Macaw.Surface.new/1` builds each entry with `Macaw.State.Source.new/1`. Every fault comes at once, at `[:state, name | path]`:
-  - a state name that isn't a name: `{:type, :name}` at `[:state, name]`;
+  - a state name that isn't a name, nor a cell-qualified name `<cell>.<param>` (§1.3): `{:type, :name}` at `[:state, name]`;
+  - a cell-qualified name whose cell is no cell of the surface: `{:unknown_cell, cell}` there;
   - an entry that isn't a map: `{:type, :map}` there;
   - an unknown key: `:unknown_key`;
   - a missing `type`: `:required`;
@@ -91,7 +92,7 @@ a window change reaches the requests of slots whose source has a :time window fi
 
 ### 1.3 Writing state: events and actions {#state-actions}
 
-**A component emits events and never decides what they mean.** Its **placement** decides, by declaring **actions**: a cell gains the key `actions`, a list, `[]` by default. Each action maps one of the component's declared events to an effect (macaw_compose#22, R9). This section specifies the `set` effect. `navigate` is pages' ([06 §5](06-pages.md#pages-actions), #165).
+**A component emits events and never decides what they mean.** Its **placement** decides, by declaring **actions**: a cell gains the key `actions`, a list; with no key, its component's default actions apply (below), and `[]` is none. Each action maps one of the component's declared events to an effect (macaw_compose#22, R9). This section specifies the `set` effect. `navigate` is pages' ([06 §5](06-pages.md#pages-actions), #165).
 
 ```elixir
 cells: [
@@ -130,6 +131,33 @@ cells: [
 
 ```test:state-cell-actions
 a cell's actions build and round-trip through the map and JSON forms; an action on an undeclared event, setting an unknown state, with a path outside the five, or not of an action's shape, is a fault at its path, all at once; a cell whose component or settings fail has its actions unchecked; event_paths/0 is the five paths
+```
+
+#### Default actions: per-cell state {#state-default-actions}
+
+**A sortable table takes one line:** `{"macaw.table", source: "services"}` sorts, with no state, binding or action written (#263). The component declares its **default actions** ([macaw_component 01 §1.6](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-events), its `actions` declaration), each an event setting one of its own bindable parameters from one of the five paths, and validation resolves them for each cell that doesn't override them.
+
+- **What a default action gives the cell,** for each default action `%{on: event, set: param, value: path}` that applies:
+  - a state source **`<cell>.<param>`**, the cell's own (§2), of the parameter's type and legal values, at `:surface` scope, its initial value the cell's literal setting of the parameter, else the parameter's default;
+  - the parameter **bound** to it, as `settings: %{param => {:state, "<cell>.<param>"}}` would;
+  - the **action** `%{on: event, set: "<cell>.<param>", value: path}`.
+- **What overrides it,** for that parameter or that event alone:
+  - the cell's own binding of the parameter, `{:state, name}`: the default actions setting it don't apply, and no state is made for it;
+  - any action of the cell's own on the event: the default actions on that event don't apply;
+  - `actions: []`: none apply. A cell with no `actions` key takes its component's defaults; `[]` is written in every form, so it round-trips.
+  - A literal setting overrides nothing: it is the state's initial value.
+- **Applied in order:** a cell's own actions run first, then the defaults that apply, each in its declared order.
+- **Validation resolves them,** like the source shorthand ([06 §3.2](06-pages.md#pages-cells)), since only the component knows its defaults. `Validated` holds the explicit wiring: its `state` is every state source, the declared and the per-cell, and each cell's bindings and actions include the defaults'. `Macaw.State.new/2` builds every one, `get/2` reads one by its name (`"table_services.sort"`), and `event/3`, `apply/2` and `affected/2` treat it as any declared state. The stored document keeps the short form.
+- **`Macaw.Surface.expand/2`,** of a surface and the host's registry, answers the surface with every default written out: each per-cell state declared under its name, each parameter bound, and each cell's actions listed in full, so nothing is hidden and an author can see or copy it. It validates to the same cells and state as the short form, and expanding again changes nothing. A cell whose component the registry lacks, or whose declarations fail, is left as written, for validation to report.
+- **A cell-qualified name** `<cell>.<param>` may also be declared by hand: it is how `expand/2` writes the state. Its cell must be a cell of the surface (§1.1).
+- **Per-cell state depends on the cell's name,** so a name that can change under the author is refused. A cell named from its component and its source (`table_services`) keeps its name: reordering the list changes nothing, and binding another source makes it another cell, which is right. A **numbered** name (`table_services_2`) is the second such cell, and swaps with the first when the list is reordered, silently moving the state to the other cell. So a cell with per-cell state whose name is its derived base numbered is `{:name_required, :implicit_state}` at `[:cells, name]`. The rule reads the name's spelling, since a document holds the same name however it was written: naming the cells otherwise, or turning the defaults off, answers it.
+
+```test:state-defaults
+a cell takes its component's default actions as per-cell state named <cell>.<param>, of the parameter's type and values, initial its literal setting else the default, bound and set by the action; a binding of the parameter, an action of the cell's own on the event and actions: [] each turn off what they cover; a numbered derived name with per-cell state is {:name_required, :implicit_state}; two tables over two sources sort independently; a component with no defaults is unchanged
+```
+
+```test:state-expand
+expand/2 writes each cell's per-cell state, bindings and actions out, validating to the same cells and state as the short form; expanding twice changes nothing; a cell whose component is unknown is left as written; actions: [] round-trips through the map and JSON forms; a cell-qualified state name must name a cell
 ```
 
 ### 1.4 Reading state: bindings {#state-bindings}
@@ -295,7 +323,6 @@ state "skills",
 - **Legal values from data** (`values_from`), checked against the source's current values at each change ([07 §2](07-documents.md#documents-validation-time)), and **several values** (`multi`, `max`).
 - **`initial: {:param, name}`,** a page param ([06 §5](06-pages.md#pages-params), #165).
 - **`record:`**, the lowest capture level at which it may be recorded ([08](08-records.md#records-stores), #166).
-- **Implicit per-cell state:** a table that sorts with no declarations (#263).
 - **The other standard sources:**
   - **variables:** one state source per declared variable, typed like a parameter ([macaw_component 01 §1.1](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-parameters)). A control writes it, and a component reads it through a bound parameter.
   - **preferences:** **`theme`**, **`zone`** (a time zone name), **`units`** (a unit system) and **`shortcuts`** (which page shortcuts are on, and their keys; the page-shortcut registry, [10](10-web.md#web-a11y)), at `:viewer` scope when the host knows the viewer and `:session` otherwise. They reach every component in its context, so one person's unit system follows them across every component on every page they visit (macaw_compose#22, R10).
@@ -308,7 +335,7 @@ state "skills",
 
 **State is identified by its scope, the scope's instance and its name: `{scope, instance, name}`.** It is never identified by the component or the cell that wrote it.
 - **At `:surface` scope, the instance is the surface's name.** On one surface, the table's `selection` and the chart's `selection` are one value, `{:surface, "status", "selection"}`. That sharing is the point of a state source.
-- **A component instance's own state** is a cell's, keyed by the cell's place: the implicit per-cell state of #263, `{:surface, "status", {"table_services", "sort"}}`. It is still identified by scope, never by whichever component a region currently shows.
+- **A component instance's own state** is a cell's, keyed by the cell's name: the per-cell state of §1.3, `{:surface, "status", "table_services.sort"}`, its name `<cell>.<param>`. It is still identified by scope, never by whichever component a region currently shows.
 - **When an instance is replaced** (a layer fills a persistent region differently), its state follows its scope: `:region` state is gone, and `:session` state returns when the instance does (macaw_compose#8, question 1).
 
 `:surface` is the only scope this slice builds: `%Macaw.State{}` is one surface instance's state (§1.5). It is the default (macaw_compose#3). The default stays open until the example app's experiment ([14](14-open.md)) settles it.

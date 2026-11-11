@@ -11,7 +11,8 @@ defmodule Macaw.Surface.Cell do
     * `place`, where it sits, as its surface's layout reads it: `%{x, y, w, h}` on the
       grid (spec/06 §3.3);
     * `actions`, what its component's events do: a list, each `%{on: event, set: state,
-      value: {:event, path}}` (spec/03 §1.3).
+      value: {:event, path}}` (spec/03 §1.3); `nil`, the default, for its component's
+      default actions, and `[]` for none.
 
   A setting, a request param or a slot's source may be `{:state, name}`, a binding to a
   state source (spec/03 §1.4), its name read as its spelling.
@@ -30,7 +31,7 @@ defmodule Macaw.Surface.Cell do
             slots: %{},
             source: nil,
             place: nil,
-            actions: []
+            actions: nil
 
   @typedoc "Where a cell sits, as its layout reads it: `%{x, y, w, h}` on the grid."
   @type place :: term()
@@ -50,7 +51,7 @@ defmodule Macaw.Surface.Cell do
           slots: %{String.t() => slot()},
           source: slot() | nil,
           place: place() | nil,
-          actions: [action()]
+          actions: [action()] | nil
         }
 
   @keys [:component, :kind, :settings, :slots, :source, :fields, :params, :place, :actions]
@@ -86,7 +87,7 @@ defmodule Macaw.Surface.Cell do
     {slots, sl} = slots(Map.get(attrs, :slots, %{}))
     {source, so} = source(attrs, slots)
     {place, p} = place(Map.get(attrs, :place), layout)
-    {actions, a} = actions(Map.get(attrs, :actions, []))
+    {actions, a} = actions(Map.get(attrs, :actions))
 
     cell = %__MODULE__{
       component: component,
@@ -241,6 +242,8 @@ defmodule Macaw.Surface.Cell do
 
   # A cell's actions (spec/03 §1.3): their shape, here; whether the component declares the
   # event and the surface the state is validation's (spec/06 §3.4).
+  defp actions(nil), do: {nil, []}
+
   defp actions(actions) when is_list(actions) do
     {built, faults} =
       actions

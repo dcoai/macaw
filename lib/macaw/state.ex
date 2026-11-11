@@ -32,8 +32,9 @@ defmodule Macaw.State do
   defstruct [:surface, :declared, :values, :cells, :params, :reads]
 
   @typedoc """
-  A surface's state: `surface` its surface's name, `declared` its declared state sources by
-  name, `values` every state source's value by name, and what applying an event needs,
+  A surface's state: `surface` its surface's name, `declared` its state sources by name,
+  the declared and the per-cell ones (`Macaw.Surface.Validated`'s `state`), `values`
+  every state source's value by name, and what applying an event needs,
   copied from the validated surface: `cells`, each cell's declared events, standard writes
   and actions by its instance id; `params`, each slot with request params bound to state,
   by its params' path; `reads`, where each state is read, in reading order.
@@ -83,7 +84,7 @@ defmodule Macaw.State do
           {%{}, [{[:host], {:type, :map}}]}
       end
 
-    declared = validated.surface.state
+    declared = validated.state
 
     {values, initial} =
       Enum.reduce(declared, {%{}, []}, fn {name, source}, {values, faults} ->
@@ -209,8 +210,8 @@ defmodule Macaw.State do
   @spec resolve(Validated.t(), term()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
   def resolve(%Validated{} = validated, nil), do: new(validated)
 
-  def resolve(%Validated{surface: surface}, %__MODULE__{} = state) do
-    if state.surface == surface.name and state.declared == surface.state,
+  def resolve(%Validated{surface: surface} = validated, %__MODULE__{} = state) do
+    if state.surface == surface.name and state.declared == validated.state,
       do: {:ok, state},
       else: {:error, [{[:state], {:surface_mismatch, state.surface}}]}
   end

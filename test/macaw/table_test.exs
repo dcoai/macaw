@@ -98,7 +98,7 @@ defmodule Macaw.TableTest do
     assert plain =~ ~s(<caption>Hosts &lt;all&gt;</caption>)
 
     assert plain =~
-             ~s(<th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="{&quot;instance&quot;:&quot;t1&quot;,&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;host&quot;}" value="host">host</button></th>)
+             ~s(<th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="{&quot;instance&quot;:&quot;t1&quot;,&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:{&quot;order&quot;:&quot;asc&quot;,&quot;sort&quot;:&quot;host&quot;}}" value="host">host</button></th>)
 
     assert order(plain) == ["b", "a", "c"]
 
@@ -110,6 +110,32 @@ defmodule Macaw.TableTest do
              ~s(<th scope="col" aria-sort="descending"><button)
 
     assert html(%{"sort" => "ms"}) =~ ~s(<th scope="col" aria-sort="ascending"><button)
+
+    # Each sort button carries the sort a click gives: the column sorted ascending flips to
+    # desc, the one sorted descending and every other column sort ascending (spec/05 §6.1).
+    next = fn html, column ->
+      [[_, order]] =
+        Regex.scan(
+          ~r/&quot;order&quot;:&quot;(asc|desc)&quot;,&quot;sort&quot;:&quot;#{column}&quot;/,
+          html
+        )
+
+      order
+    end
+
+    asc = html(%{"sort" => "ms"})
+    assert next.(asc, "ms") == "desc" and next.(asc, "host") == "asc"
+    desc = html(%{"sort" => "ms", "order" => "desc"})
+    assert next.(desc, "ms") == "asc" and next.(desc, "seen") == "asc"
+
+    # Its default actions set sort and order from that value (spec/03 §1.3).
+    {:ok, declarations} = Macaw.Component.declarations(Macaw.Builtin.Table, %{})
+
+    assert declarations.actions == [
+             %{on: "sort", set: "sort", value: {:event, [:value, "sort"]}},
+             %{on: "sort", set: "order", value: {:event, [:value, "order"]}}
+           ]
+
     assert order(html(%{"sort" => "nope"})) == ["b", "a", "c"]
     assert plain =~ "<td>2026-10-28T10:00:00Z</td>" and plain =~ "<td></td>"
   end
@@ -119,7 +145,7 @@ defmodule Macaw.TableTest do
     headers =
       for [_, h] <-
             Regex.scan(
-              ~r/&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;([^&]+)&quot;/,
+              ~r/&quot;sort&quot;:&quot;([^&]+)&quot;}}/,
               html(%{})
             ),
           do: h
@@ -134,7 +160,7 @@ defmodule Macaw.TableTest do
     headers = fn html ->
       for [_, h] <-
             Regex.scan(
-              ~r/&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;([^&]+)&quot;/,
+              ~r/&quot;sort&quot;:&quot;([^&]+)&quot;}}/,
               html
             ),
           do: h
@@ -187,7 +213,7 @@ defmodule Macaw.TableTest do
       |> Phoenix.HTML.safe_to_string()
 
     assert html =~
-             ~s|value="host">host</button></th><th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="{&quot;instance&quot;:&quot;hosts-t&quot;,&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;v&quot;}" value="v">v (ms)</button></th></tr>|
+             ~s|value="host">host</button></th><th scope="col"><button type="button" phx-click="mw-event" phx-value-mw="{&quot;instance&quot;:&quot;hosts-t&quot;,&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:{&quot;order&quot;:&quot;asc&quot;,&quot;sort&quot;:&quot;v&quot;}}" value="v">v (ms)</button></th></tr>|
 
     refute html =~ ~s(value="t">)
 
@@ -213,7 +239,7 @@ defmodule Macaw.TableTest do
     assert html =~ ~s(value="host">Host &lt;name&gt;</button></th>)
 
     assert html =~
-             ~s|<th scope="col" aria-sort="ascending"><button type="button" phx-click="mw-event" phx-value-mw="{&quot;instance&quot;:&quot;t1&quot;,&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:&quot;ms&quot;}" value="ms">Request time (s)</button></th>|
+             ~s|<th scope="col" aria-sort="ascending"><button type="button" phx-click="mw-event" phx-value-mw="{&quot;instance&quot;:&quot;t1&quot;,&quot;name&quot;:&quot;sort&quot;,&quot;value&quot;:{&quot;order&quot;:&quot;desc&quot;,&quot;sort&quot;:&quot;ms&quot;}}" value="ms">Request time (s)</button></th>|
 
     assert html =~ ~s(value="seen">seen</button></th>)
 

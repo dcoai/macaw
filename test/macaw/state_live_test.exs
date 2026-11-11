@@ -44,6 +44,27 @@ defmodule Macaw.StateLiveTest do
     assert refused =~ "<li>[:instance] :required</li>"
   end
 
+  @tag verifies: "state-defaults"
+  test "a table written in one line sorts by click, and a second click flips its order" do
+    {:ok, view, html} =
+      live_isolated(build_conn(), StatusLive, session: %{"surface" => "one_line"})
+
+    # Delivered order: no sort yet.
+    assert hosts(html) == ["b", "c", "a"]
+
+    by_host = view |> element(~s(th button[value="host"])) |> render_click()
+    assert hosts(by_host) == ["a", "b", "c"]
+    assert by_host =~ ~s(<th scope="col" aria-sort="ascending">)
+
+    flipped = view |> element(~s(th button[value="host"])) |> render_click()
+    assert hosts(flipped) == ["c", "b", "a"]
+    assert flipped =~ ~s(<th scope="col" aria-sort="descending">)
+
+    again = view |> element(~s(th button[value="host"])) |> render_click()
+    assert hosts(again) == ["a", "b", "c"]
+    refute again =~ "<li>"
+  end
+
   @tag verifies: "state-wire-terms"
   test "a click on a row named by a time selects the row's identity as the DateTime it is" do
     {:ok, view, html} = live_isolated(build_conn(), Macaw.Test.PickLive)

@@ -9,12 +9,15 @@ defmodule Macaw.Builtin.Table do
     * **declarations:** one slot, `rows`, whose optional `columns` role names the fields
       shown, in order (any type, many), when unbound every column in the delivered table's
       order (`Macaw.Data.Table.names/1`: name order for rows given as maps);
-      events `"sort"` and `"select"`; it writes
+      events `"sort"` and `"select"`; default actions on `sort` setting `sort` and
+      `order` from the event's value, so it sorts with no declarations; it writes
       `selection` as an identity; it observes `:activate` and `:select`; reading load
       `:scan`;
     * **budget:** the rows its declared height shows at 32 px a row, times four, at least 10;
     * **markup:** a capped or stale table draws its notice above its rows; a caption, a header of scoped `<th>` each holding a real button that emits
-      `sort`, the sorted column's `aria-sort`, a row per delivered row sorted when `sort`
+      `sort` with the next sort as its value (`%{"sort" => field, "order" => next}`, `"desc"`
+      on the column sorted ascending, else `"asc"`), the sorted column's `aria-sort`, a row
+      per delivered row sorted when `sort`
       names a column (nil last, ties in delivered order), and with an `identity` field a
       `select` button in each row's first cell and the row's id from its identity;
     * **stylesheet:** `stylesheet/0`, served at `stylesheet_path/0`, its content address.
@@ -38,24 +41,32 @@ defmodule Macaw.Builtin.Table do
 
   @impl true
   def declarations(_settings) do
-    {:ok,
-     slots: %{
-       "rows" => %{
-         doc: "the rows, whole",
-         requires: %{
-           "columns" => %{
-             type: [:time, :number, :category, :text, :color, :point],
-             many: true,
-             optional: true,
-             doc: "the fields shown, in order; every column when unbound"
-           }
-         }
-       }
-     },
-     events: ["sort", "select"],
-     writes: %{"selection" => :identity},
-     observes: [:activate, :select],
-     reading: :scan}
+    {
+      :ok,
+      # A click sets both from the next sort its button carries (spec/05 §6.1), so a table
+      # sorts with no declarations (spec/03 §1.3).
+      slots: %{
+        "rows" => %{
+          doc: "the rows, whole",
+          requires: %{
+            "columns" => %{
+              type: [:time, :number, :category, :text, :color, :point],
+              many: true,
+              optional: true,
+              doc: "the fields shown, in order; every column when unbound"
+            }
+          }
+        }
+      },
+      events: ["sort", "select"],
+      actions: [
+        %{on: "sort", set: "sort", value: {:event, [:value, "sort"]}},
+        %{on: "sort", set: "order", value: {:event, [:value, "order"]}}
+      ],
+      writes: %{"selection" => :identity},
+      observes: [:activate, :select],
+      reading: :scan
+    }
   end
 
   @impl true
@@ -136,7 +147,11 @@ defmodule Macaw.Builtin.Table do
 
   # A column's header reads its field's label, its unit's display symbol after it, from the
   # source's schema (`Macaw.Builtin.Text.heading/3`); the sort button's value stays the field.
+  # Its event carries the sort a click gives: the sorted ascending column flips to `desc`,
+  # any other click sorts ascending, so two plain `set`s do it (spec/05 §6.1).
   defp header(column, sort, order, context) do
+    next = if column == sort and order != "desc", do: "desc", else: "asc"
+
     aria =
       cond do
         column != sort -> ""
@@ -146,7 +161,7 @@ defmodule Macaw.Builtin.Table do
 
     [
       ~s(<th scope="col"#{aria}><button type="button"),
-      event(context, "sort", value: column),
+      event(context, "sort", value: %{"sort" => column, "order" => next}),
       ~s( value="),
       escape(column),
       ~s(">),

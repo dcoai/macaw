@@ -172,7 +172,7 @@ defmodule Macaw.State.Wire do
   # The type each place an action of the event reads is read by: the first, in type order,
   # of the types whose term JSON can't hold among the states it sets from there.
   defp targets(validated, cell, name) do
-    state = validated.surface.state
+    state = validated.state
 
     for %{on: ^name, set: set, value: {:event, path}} <- cell.actions,
         %{type: type} <- [Map.get(state, set)],

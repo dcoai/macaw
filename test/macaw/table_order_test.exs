@@ -16,6 +16,8 @@ defmodule Macaw.TableOrderTest do
   defp table(sort, order \\ "desc", source \\ "lat"),
     do: %{component: "macaw.table", source: source, settings: %{"sort" => sort, "order" => order}}
 
+  defp named(name, cell), do: Map.put(cell, :name, name)
+
   defp fetch(cells, supports) do
     sources = %{
       "lat" => {%Rows{rows: @rows, supports: supports, notify: self(), name: "lat"}, nil}
@@ -66,12 +68,13 @@ defmodule Macaw.TableOrderTest do
 
   @tag verifies: "table-order"
   test "slots pool only when they ask for the same order, and an order the schema can't answer is invalid" do
-    same = fetch([table("v"), table("v")], [:budget])
-    assert Map.keys(same) == ["table_lat", "table_lat_2"]
+    # Two tables over one source are named: each has per-cell sort state (spec/03 §1.3).
+    same = fetch([named("a", table("v")), named("b", table("v"))], [:budget])
+    assert Map.keys(same) == ["a", "b"]
     assert_received {:fetched, "lat", _, _}
     refute_received {:fetched, "lat", _, _}
 
-    fetch([table("v"), table("host", "asc")], [:budget])
+    fetch([named("a", table("v")), named("b", table("host", "asc"))], [:budget])
     assert_received {:fetched, "lat", _, _}
     assert_received {:fetched, "lat", _, _}
 

@@ -134,7 +134,7 @@ defmodule Macaw.Surface do
 
     {layout, module, l} = layout(layout_given)
     {cells, c} = if unnamed?, do: {%{}, []}, else: cells(given, if(d == [], do: module))
-    {state, st} = state(Map.get(attrs, :state, %{}))
+    {state, st} = state(Map.get(attrs, :state, %{}), Map.keys(cells))
 
     case Fault.sort(unknown ++ n ++ t ++ o ++ d ++ l ++ c ++ st) do
       [] ->
@@ -163,14 +163,19 @@ defmodule Macaw.Surface do
 
   # The surface's state sources by name (spec/03 §1.1), each built by
   # `Macaw.State.Source.new/1`, every fault at `[:state, name | path]`. The standard names
-  # exist undeclared, so declaring one is `{:standard, name}`.
-  defp state(%{} = state) when not is_struct(state) do
+  # exist undeclared, so declaring one is `{:standard, name}`. A cell-qualified name,
+  # `<cell>.<param>`, is a cell's own state (§1.3), so its cell must be one of the surface's.
+  defp state(%{} = state, cells) when not is_struct(state) do
     Enum.reduce(state, {%{}, []}, fn {name, entry}, {acc, faults} ->
       spelled = Names.name(name)
+      qualified = qualified(spelled)
 
       cond do
-        not (is_binary(spelled) and Regex.match?(@name, spelled)) ->
+        not (is_binary(spelled) and (Regex.match?(@name, spelled) or qualified != nil)) ->
           {acc, faults ++ [{[:state, name], {:type, :name}}]}
+
+        qualified != nil and elem(qualified, 0) not in cells ->
+          {acc, faults ++ [{[:state, spelled], {:unknown_cell, elem(qualified, 0)}}]}
 
         spelled in Macaw.State.standard() ->
           {acc, faults ++ [{[:state, spelled], {:standard, spelled}}]}
@@ -187,7 +192,36 @@ defmodule Macaw.Surface do
     end)
   end
 
-  defp state(_other), do: {%{}, [{[:state], {:type, :map}}]}
+  defp state(_other, _cells), do: {%{}, [{[:state], {:type, :map}}]}
+
+  defp qualified(name) when is_binary(name) do
+    with [cell, param] <- String.split(name, "."),
+         true <- Regex.match?(@name, cell) and Regex.match?(@name, param) do
+      {cell, param}
+    else
+      _other -> nil
+    end
+  end
+
+  defp qualified(_other), do: nil
+
+  @doc false
+  # Whether a cell's name is its derived base numbered (`table_services_2`, §3.2): the
+  # name a second cell of the same component and source is given in a list, which swaps
+  # with the first when the list is reordered. Judged on the spelling, since a document
+  # holds the same name however it was written.
+  @spec numbered?(String.t(), Cell.t()) :: boolean()
+  def numbered?(name, %Cell{} = cell) do
+    source =
+      case {cell.source, Map.values(cell.slots)} do
+        {%{source: source}, _slots} when is_binary(source) -> source
+        {nil, [%{source: source}]} when is_binary(source) -> source
+        _other -> nil
+      end
+
+    base = Enum.join(Enum.reject([last_word(cell.component), source], &is_nil/1), "_")
+    Regex.match?(~r/\A#{Regex.escape(base)}_[0-9]+\z/, name)
+  end
 
   # The layout as the surface holds it, the built-in layout that judges its places now
   # (nil for one only a registry knows, judged at validation), and its faults. The grid
@@ -392,6 +426,49 @@ defmodule Macaw.Surface do
   def validate(%__MODULE__{} = surface, %Macaw.Registry{} = registry, sources),
     do: Macaw.Surface.Validated.validate(surface, registry, sources)
 
+  @doc """
+  The surface with its cells' default actions written out (spec/03 §1.3): each per-cell
+  state declared under its name, `<cell>.<param>`, each parameter bound to it, and each
+  cell's actions listed in full, its own and then the defaults', so nothing is hidden and
+  an author can see or copy the wiring.
+
+  It validates to the same cells and state as the surface given, and expanding again
+  changes nothing. A cell whose component the registry lacks, or whose declarations or
+  defaults fail, is left as written, for `validate/3` to report.
+
+      iex> registry = Macaw.Registry.new!([Macaw.Builtin])
+      iex> short = Macaw.Surface.build!("status", cells: [{"macaw.table", source: "services"}])
+      iex> expanded = Macaw.Surface.expand(short, registry)
+      iex> expanded.cells["table_services"].settings
+      %{"order" => {:state, "table_services.order"}, "sort" => {:state, "table_services.sort"}}
+      iex> Map.keys(expanded.state)
+      ["table_services.order", "table_services.sort"]
+      iex> Macaw.Surface.expand(expanded, registry) == expanded
+      true
+  """
+  @spec expand(t(), Macaw.Registry.t()) :: t()
+  def expand(%__MODULE__{} = surface, %Macaw.Registry{} = registry) do
+    Enum.reduce(surface.cells, surface, fn {name, cell}, acc ->
+      literal = for {k, v} <- cell.settings, not match?({:state, _}, v), into: %{}, do: {k, v}
+
+      with {:ok, module} <- Macaw.Registry.component(registry, cell.component),
+           {:ok, declarations} <- Macaw.Component.declarations(module, literal),
+           {:ok, %{bound: bound} = defaults} when bound != %{} <-
+             Macaw.Surface.Defaults.resolve(name, cell, module, declarations, acc.state) do
+        settings = Map.merge(cell.settings, Map.new(bound, fn {p, s} -> {p, {:state, s}} end))
+        cell = %{cell | settings: settings, actions: (cell.actions || []) ++ defaults.actions}
+
+        %{
+          acc
+          | cells: Map.put(acc.cells, name, cell),
+            state: Map.merge(acc.state, defaults.state)
+        }
+      else
+        _left_as_written -> acc
+      end
+    end)
+  end
+
   # -- fetching and rendering ---------------------------------------------------------------
 
   @doc """
@@ -579,7 +656,7 @@ defmodule Macaw.Surface do
     }
 
     node = if cell.place, do: Map.put(node, :place, cell.place), else: node
-    node = if cell.actions == [], do: node, else: Map.put(node, :actions, cell.actions)
+    node = if cell.actions == nil, do: node, else: Map.put(node, :actions, cell.actions)
     {name, if(cell.source, do: Map.merge(node, shorthand(cell.source)), else: node)}
   end
 

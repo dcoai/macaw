@@ -85,7 +85,10 @@ defmodule Macaw.StateApplyTest do
     assert w3 == s
 
     # A component that doesn't write window or selection writes neither.
-    assert State.apply(s, event("status-a", "sort", value: %{last: 60})) == {:ok, s, []}
+    # (The table's sort event still runs its default actions, on its own per-cell state.)
+    assert {:ok, sorted, changed} = State.apply(s, event("status-a", "sort", value: %{last: 60}))
+    refute "window" in changed
+    assert State.get(sorted, "window") == {:ok, nil}
     assert State.apply(s, event("status-w", "brush", identity: %{"host" => "a"})) == {:ok, s, []}
 
     # A value of the wrong type is refused, and the state is unchanged.
@@ -115,7 +118,10 @@ defmodule Macaw.StateApplyTest do
 
     # One value, by the surface's name and the state's name: no cell's copy.
     assert s.surface == "status"
-    assert Map.keys(State.values(s)) == ["selection", "window"]
+    # Each cell's sort is its own, by its name (spec/03 §1.3); the selection is the surface's.
+    assert Map.keys(State.values(s)) ==
+             ["a.order", "a.sort", "b.order", "b.sort", "selection", "window"]
+
     assert State.get(s, "selection") == {:ok, %{"host" => "b"}}
 
     # A state source's scope defaults to :surface; another is refused.

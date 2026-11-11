@@ -11,6 +11,11 @@ defmodule Macaw.Surface.Validated do
   its actions; a slot's `bound` is its request params bound to state, and a slot bound to
   a state source has `{:state, name}` as its source.
 
+  A cell's component's default actions are resolved here (spec/03 §1.3): each that applies
+  gives the cell a per-cell state `<cell>.<param>`, the parameter bound to it and the
+  action setting it, so a cell's `bound` and `actions` are its explicit wiring. `state` is
+  every state source of the surface, its declared ones and the per-cell ones, by name.
+
   Rendering takes only a validated surface, so nothing renders that hasn't passed.
   """
 
@@ -20,13 +25,13 @@ defmodule Macaw.Surface.Validated do
   alias Macaw.Data.Source.Description
   alias Macaw.Layers.Fault
   alias Macaw.{Layout, Registry, Surface}
-  alias Macaw.Surface.Sources
+  alias Macaw.Surface.{Defaults, Sources}
   alias Macaw.Component.Slot
 
   @standard Macaw.State.standard()
 
-  @enforce_keys [:surface, :cells, :layout, :order]
-  defstruct [:surface, :cells, :layout, :order]
+  @enforce_keys [:surface, :cells, :layout, :order, :state]
+  defstruct [:surface, :cells, :layout, :order, :state]
 
   @type slot :: %{
           source: String.t() | {:state, String.t()},
@@ -49,7 +54,8 @@ defmodule Macaw.Surface.Validated do
           surface: Surface.t(),
           cells: %{String.t() => cell()},
           layout: {module(), term()},
-          order: [String.t()]
+          order: [String.t()],
+          state: %{String.t() => Macaw.State.Source.t()}
         }
 
   @doc false
@@ -62,11 +68,11 @@ defmodule Macaw.Surface.Validated do
   def validate(%Surface{} = surface, %Registry{} = registry, sources) do
     described = describe(surface, sources)
 
-    {cells, faults} =
-      Enum.reduce(surface.cells, {%{}, []}, fn {name, cell}, {acc, faults} ->
+    {cells, per_cell, faults} =
+      Enum.reduce(surface.cells, {%{}, %{}, []}, fn {name, cell}, {acc, per_cell, faults} ->
         case cell(name, cell, registry, described, surface.state) do
-          {:ok, built} -> {Map.put(acc, name, built), faults}
-          {:error, more} -> {acc, faults ++ more}
+          {:ok, built, state} -> {Map.put(acc, name, built), Map.merge(per_cell, state), faults}
+          {:error, more} -> {acc, per_cell, faults ++ more}
         end
       end)
 
@@ -81,7 +87,8 @@ defmodule Macaw.Surface.Validated do
            surface: surface,
            cells: cells,
            layout: layout,
-           order: module.order(surface.cells, options)
+           order: module.order(surface.cells, options),
+           state: Map.merge(surface.state, per_cell)
          }}
 
       all ->
@@ -160,13 +167,42 @@ defmodule Macaw.Surface.Validated do
         _binding -> shorthand(path, cell, configured, bindings)
       end
 
-    action_faults = actions(path, cell.actions, configured, state)
+    own = cell.actions || []
+    action_faults = actions(path, own, configured, state)
+    {defaults, default_faults} = defaults(name, cell, configured, state)
 
-    case binding_faults ++ unknown ++ faults ++ slot_faults ++ action_faults do
-      [] -> {:ok, Map.merge(built, %{bound: bound, actions: cell.actions})}
-      all -> {:error, all}
+    case binding_faults ++ unknown ++ faults ++ slot_faults ++ action_faults ++ default_faults do
+      [] ->
+        {:ok,
+         Map.merge(built, %{
+           bound: Map.merge(bound, defaults.bound),
+           actions: own ++ defaults.actions
+         }), defaults.state}
+
+      all ->
+        {:error, all}
     end
   end
+
+  # The component's default actions for the cell (spec/03 §1.3), resolved once its
+  # declarations are known; a cell with per-cell state and a numbered derived name is
+  # refused, since reordering the list would move the state to another cell.
+  defp defaults(name, cell, {module, _settings, declarations}, state) do
+    case Defaults.resolve(name, cell, module, declarations, state) do
+      {:ok, %{bound: bound} = defaults} when bound != %{} ->
+        if Macaw.Surface.numbered?(name, cell),
+          do: {defaults, [{[:cells, name], {:name_required, :implicit_state}}]},
+          else: {defaults, []}
+
+      {:ok, defaults} ->
+        {defaults, []}
+
+      {:error, faults} ->
+        {Defaults.none(), for({p, r} <- faults, do: {[:cells, name | p], r})}
+    end
+  end
+
+  defp defaults(_name, _cell, _unchecked, _state), do: {Defaults.none(), []}
 
   # The settings bound to state, `%{param => state}`, and the rest (spec/03 §1.4).
   defp bound_settings(settings) do
