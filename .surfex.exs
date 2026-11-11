@@ -22,6 +22,7 @@
     "Macaw.Layers" => "macaw_layers, a library this one depends on",
     "Macaw.Layers.Theme.default/0" => "macaw_layers' default theme",
     "Macaw.Layers.Color.parse/1" => "macaw_layers' CSS color reader, the wire's color form",
+    "Macaw.Layers.Color.to_css/1" => "macaw_layers' CSS color writer, persistence's color text",
     "Macaw.Data" => "macaw_data, a library this one depends on",
     "Macaw.Data.Event" => "macaw_data's interaction event",
     "Macaw.Data.Ops" => "macaw_data's operations reached by stored functions",

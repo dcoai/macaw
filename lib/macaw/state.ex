@@ -23,13 +23,13 @@ defmodule Macaw.State do
 
   alias Macaw.Layers.{Fault, Names}
   alias Macaw.Data.Event
-  alias Macaw.State.{Apply, Bound, Source, Wire}
+  alias Macaw.State.{Apply, Bound, Persist, Source, Wire}
   alias Macaw.Surface.Validated
 
   @standard ~w(selection window)
 
-  @enforce_keys [:surface, :declared, :values, :cells, :params, :reads]
-  defstruct [:surface, :declared, :values, :cells, :params, :reads]
+  @enforce_keys [:surface, :declared, :values, :initial, :cells, :params, :reads, :selection]
+  defstruct [:surface, :declared, :values, :initial, :cells, :params, :reads, :selection]
 
   @typedoc """
   A surface's state: `surface` its surface's name, `declared` its state sources by name,
@@ -37,15 +37,20 @@ defmodule Macaw.State do
   every state source's value by name, and what applying an event needs,
   copied from the validated surface: `cells`, each cell's declared events, standard writes
   and actions by its instance id; `params`, each slot with request params bound to state,
-  by its params' path; `reads`, where each state is read, in reading order.
+  by its params' path; `reads`, where each state is read, in reading order; `initial`,
+  every value as `new/2` built it, which persistence leaves unwritten; `selection`, the
+  type of each identity field the cells writing `selection` agree on, which a restored
+  selection is read by.
   """
   @type t :: %__MODULE__{
           surface: String.t(),
           declared: %{String.t() => Source.t()},
           values: %{String.t() => term()},
+          initial: %{String.t() => term()},
           cells: %{String.t() => map()},
           params: [{[term(), ...], map()}],
-          reads: [map()]
+          reads: [map()],
+          selection: %{String.t() => atom()}
         }
 
   @doc """
@@ -100,19 +105,41 @@ defmodule Macaw.State do
 
     case Fault.sort(unknown ++ h ++ initial ++ params) do
       [] ->
+        cells = Wire.cells(validated)
+
         {:ok,
          %__MODULE__{
            surface: validated.surface.name,
            declared: declared,
            values: values,
-           cells: Wire.cells(validated),
+           initial: values,
+           cells: cells,
            params: bound,
-           reads: Bound.reads(validated)
+           reads: Bound.reads(validated),
+           selection: selection_fields(cells)
          }}
 
       faults ->
         {:error, faults}
     end
+  end
+
+  # The identity fields of the cells writing `selection`, where every one that has a field
+  # gives it the same type.
+  defp selection_fields(cells) do
+    for {_instance, %{writes: writes, fields: fields}} <- cells,
+        "selection" in writes,
+        {field, type} <- fields do
+      {field, type}
+    end
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.flat_map(fn {field, types} ->
+      case Enum.uniq(types) do
+        [type] -> [{field, type}]
+        _disagree -> []
+      end
+    end)
+    |> Map.new()
   end
 
   defp initial(%Source{initial: {:host, key}} = source, host) do
@@ -155,6 +182,39 @@ defmodule Macaw.State do
   """
   @spec apply(t(), Event.t()) :: {:ok, t(), [String.t()]} | {:error, [Fault.t(), ...]}
   def apply(%__MODULE__{} = state, %Event{} = event), do: Apply.apply(state, event)
+
+  @doc """
+  The state written into a host's persistence (spec/03 §3): `persistence.store/3` of the
+  carrier, under the surface's name, of every persisted state source whose value isn't
+  its initial one, each as text. A source declared `persist: false` is never written; with
+  `Macaw.State.Persistence.None` nothing is.
+
+      iex> surface = Macaw.Surface.build!("status", cells: [{"macaw.table", source: "services"}])
+      iex> sources = %{"services" => {%Macaw.Test.Rows{}, nil}}
+      iex> {:ok, validated} = Macaw.Surface.validate(surface, Macaw.Registry.new!([Macaw.Builtin]), sources)
+      iex> {:ok, state} = Macaw.State.new(validated)
+      iex> {:ok, event} = Macaw.Data.Event.new(name: "sort", instance: "status-table_services", value: %{"sort" => "v", "order" => "desc"}, initiator: :visitor, time: ~U[2026-11-11 12:00:00Z])
+      iex> {:ok, state, _changed} = Macaw.State.apply(state, event)
+      iex> Macaw.State.persist(state, Macaw.State.Persistence.Url, %{"page" => "2"})
+      %{"page" => "2", "status" => %{"table_services.order" => "desc", "table_services.sort" => "v"}}
+  """
+  @spec persist(t(), module(), term()) :: term()
+  def persist(%__MODULE__{} = state, persistence, carrier) when is_atom(persistence),
+    do: Persist.persist(state, persistence, carrier)
+
+  @doc """
+  The state with the values a host's persistence holds for it (spec/03 §3): `{:ok, state,
+  dropped}`. The carrier is untrusted, so each value is read and judged as `apply/2` judges
+  an event's, and one that can't be used is left out and named in `dropped`, by path, never
+  raised: a name the surface has no source by, `{:unknown_state, name}`; a source declared
+  `persist: false`, `:not_persisted`; text not of the source's type, `{:type, type}`; a value
+  outside its values, `{:not_allowed, value}`; a value bound into a request param that the
+  source refuses, the param's faults. What loads that isn't a map is `{[:state], {:type,
+  :map}}`, and nothing is restored.
+  """
+  @spec restore(t(), module(), term()) :: {:ok, t(), [Fault.t()]}
+  def restore(%__MODULE__{} = state, persistence, carrier) when is_atom(persistence),
+    do: Persist.restore(state, persistence, carrier)
 
   @doc """
   What a change of the named states makes stale (spec/03 §1.5): `%{fetch: [{cell, slot}],

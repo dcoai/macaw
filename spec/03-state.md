@@ -25,6 +25,7 @@ Interaction is state, and state is a source. A selection, a time window, a varia
 | `values` | the closed list of legal values, each of the type; `nil` for any value of the type | `nil` |
 | `initial` | the value before any event: a literal of the type and among `values`, `nil` for no value, or `{:host, key}`, a value the host gives `Macaw.State.new/2` under `key`, a name | `nil` |
 | `scope` | where it lives (§2): `:surface`, the only scope this slice accepts | `:surface` |
+| `persist` | whether a host's persistence keeps it (§3.1): `false` keeps it out | `true` |
 
 ```elixir
 Macaw.Surface.build!("status",
@@ -43,6 +44,7 @@ Macaw.Surface.build!("status",
   - an entry that isn't a map: `{:type, :map}` there;
   - an unknown key: `:unknown_key`;
   - a missing `type`: `:required`;
+  - a `persist` that isn't a boolean: `{:type, :boolean}` at `[..., :persist]` (§3.1);
   - a type outside the six: `{:enum, types}` at `[..., :type]`;
   - a `values` that isn't a non-empty list of the type, or that names a value twice: `{:type, {:list, type}}` or `{:duplicate, value}` at `[..., :values]`;
   - an `initial` that isn't of the type: `{:type, type}` at `[..., :initial]`;
@@ -374,8 +376,6 @@ two cells on one surface writing selection share one value identified by the sur
 
 ## 3. Persistence and recording {#state-persistence}
 
-<!-- surfex: deferred #264: persistence and recording -->
-
 Each has one owner:
 
 | Layer | Owner | Default |
@@ -385,6 +385,65 @@ Each has one owner:
 | **recording:** what it was over time, for replay | a host behavior, capped by capture level | **none** (closed by default) |
 
 Persistence is for **interaction** state only. It is never how domain data is saved; that is `macaw_edit`'s job ([13](13-writes.md)). metresis persists in the URL; Collpa must not use the URL for visitor-specific state, and uses the session and token instead. (metresis.md C5; dcotek_web.md C1.)
+
+### 3.1 The persistence behavior {#state-persistence-behavior}
+
+**`Macaw.State.Persistence` is a host behavior** (#264): which one a page uses is the host developer's choice, a privacy and deployment decision, made in the host's code and never in a document. It moves text, so it holds no state of its own and knows no state's type:
+- **`load(carrier, key)`** answers the values stored for the surface `key` (its name), any term, which `restore/3` reads as untrusted;
+- **`store(carrier, key, values)`** answers the carrier with the surface's values written, replacing what it held; `values` maps each state's name to its text, or to a map of names to text.
+
+**Two ship:**
+- **`Macaw.State.Persistence.None`,** the default: nothing is stored and nothing loads, so a reload starts every state at its initial value and nothing reaches a URL. A wrong default loses convenience, never privacy.
+- **`Macaw.State.Persistence.Url`:** the carrier is a params map as Phoenix decodes a query string and encodes one (`handle_params/3`'s params; a verified route's query, or `Plug.Conn.Query.encode/1`), each surface's values nested under its name: `?status[table_services.sort]=host&status[table_services.order]=desc`. A link then carries the view, so a reload or a shared link restores it. A store with nothing to write removes the surface's key, leaving the rest of the params as they were. macaw takes no dependency for it.
+
+**Per state source,** the document's author decides what may persist: a declared source's **`persist`** key, `true` by default, set `false` for a typed search or anything personal, keeps it out of every persistence. The standard sources and the per-cell ones persist. The JSON form writes `persist` only when `false`, so a surface that never says it is the document it was.
+
+### 3.2 Writing and restoring {#state-persistence-restore}
+
+- **`Macaw.State.persist(state, persistence, carrier)`** answers `persistence.store/3` of the carrier, under the surface's name, of every persisted source **whose value isn't its initial one**, so an untouched page writes nothing. Each value is written as text by its type, the edge's counterpart of the wire's forms (§1.6):
+
+  | Type | Text |
+  |---|---|
+  | `:text`, `:category` | as it is (a category atom by its spelling) |
+  | `:number` | its decimal spelling (`3`, `0.25`) |
+  | `:time` | ISO 8601 in UTC, its precision kept |
+  | `:point` | `lon,lat` |
+  | `:color` | CSS hex (`Macaw.Layers.Color.to_css/1`) |
+  | `selection` | a scalar as text, or a map of each field to its text |
+  | `window` | a map of `last`, `from`, `to` and `as_of` to their text |
+  | `nil` | the empty string |
+
+  A theme color (`{:color, name}` and the like) has no text form, as it has no wire form, so it isn't written, and a reload starts it at its initial value. The empty string reads back as `nil` for every type, so for `:text` and `:category` an empty string and no value are one value across persistence.
+- **`Macaw.State.restore(state, persistence, carrier)`** answers `{:ok, state, dropped}`: the state with each value the persistence holds for the surface, and the faults of those it left out. **A carrier is untrusted input** (#280, rule 2): a URL is anyone's to edit, so every value is refused or taken at the boundary, one by one, and nothing raises:
+  - each is read by its source's type, a `selection`'s fields by the types the cells writing it agree on in their slots' schemas, as the wire reads an identity (§1.6), and a scalar `selection` as text;
+  - then judged as `apply/2` judges an event's value (§1.5), its window shape included, and judged by any request param it is bound into.
+  - **Each one that can't be used is dropped,** and named in `dropped` at `[:state, name]`: a name the surface has no source by, `{:unknown_state, name}`; a source declared `persist: false`, `:not_persisted`; text not of the type, `{:type, type}` (`:identity` for `selection`, `:window` for `window`); a value outside its values, `{:not_allowed, value}`; one a bound request param refuses, the param's faults at its path. A dropped state keeps its value, and every other value is restored.
+  - What loads that isn't a map is `{[:state], {:type, :map}}`, and nothing is restored.
+- **A host restores at mount and writes after each change:**
+
+  ```elixir
+  def handle_params(params, _uri, socket) do
+    {:ok, state, _dropped} = Macaw.State.restore(socket.assigns.state, Macaw.State.Persistence.Url, params)
+    {:noreply, show(socket, state)}
+  end
+
+  # after Macaw.State.apply/2:
+  {:noreply, push_patch(socket, to: ~p"/status?#{Macaw.State.persist(state, Macaw.State.Persistence.Url, %{})}")}
+  ```
+
+```test:state-persist-url
+every type round-trips through the URL's params as text, a time's precision kept, and only values that differ from their initial ones are written, a theme color not at all; a source declared persist: false is never written and is dropped when given; None writes and loads nothing; persist round-trips through the forms, written only when false; a sort survives a reload in a LiveView, and a shared link restores the view
+```
+
+```test:state-persist-restore
+restore/3 drops each value it can't use by path, an unknown name, text not of its type, a value outside its values, a window that isn't one and a value a bound request param refuses, and restores the rest; what loads that isn't a map restores nothing; over generated params it never raises and keeps only values apply/2 accepts
+```
+
+### 3.3 Recording {#state-recording}
+
+<!-- surfex: deferred #166: recording, with records -->
+
+**Recording** is what a state was over time, for replay: a host behavior capped by the capture level, closed by default. It is records' ([08](08-records.md#records-stores), #166).
 
 ## 4. State snapshots {#state-snapshots}
 

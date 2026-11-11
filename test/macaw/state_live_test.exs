@@ -65,6 +65,48 @@ defmodule Macaw.StateLiveTest do
     refute again =~ "<li>"
   end
 
+  @tag verifies: "state-persist-url"
+  test "a sort survives a reload through the URL, and a shared link restores the view" do
+    {:ok, view, html} =
+      live_isolated(build_conn(), StatusLive, session: %{"surface" => "one_line"})
+
+    # Nothing has changed, so nothing reaches the URL.
+    assert html =~ ~s(<p id="query"></p>)
+
+    view |> element(~s(th button[value="host"])) |> render_click()
+    sorted = view |> element(~s(th button[value="host"])) |> render_click()
+    assert hosts(sorted) == ["c", "b", "a"]
+
+    [_, query] = Regex.run(~r/<p id="query">([^<]*)<\/p>/, sorted)
+    query = String.replace(query, "&amp;", "&")
+    assert query == "status[table_services.order]=desc&status[table_services.sort]=host"
+
+    # A new visit with that query, as a reload or a shared link brings it: the same view.
+    params = Plug.Conn.Query.decode(query)
+
+    {:ok, _view, reloaded} =
+      live_isolated(build_conn(), StatusLive,
+        session: %{"surface" => "one_line", "params" => params}
+      )
+
+    assert hosts(reloaded) == ["c", "b", "a"]
+    assert reloaded =~ ~s(<th scope="col" aria-sort="descending">)
+    refute reloaded =~ "<li>"
+
+    # A tampered link restores what it can and names the rest.
+    tampered = put_in(params, ["status", "table_services.order"], "sideways")
+
+    {:ok, _view, partial} =
+      live_isolated(build_conn(), StatusLive,
+        session: %{"surface" => "one_line", "params" => tampered}
+      )
+
+    assert hosts(partial) == ["a", "b", "c"]
+
+    assert partial =~
+             ~s(<li>[:state, &quot;table_services.order&quot;] {:not_allowed, &quot;sideways&quot;}</li>)
+  end
+
   @tag verifies: "state-wire-terms"
   test "a click on a row named by a time selects the row's identity as the DateTime it is" do
     {:ok, view, html} = live_isolated(build_conn(), Macaw.Test.PickLive)

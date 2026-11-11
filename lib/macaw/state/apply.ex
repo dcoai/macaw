@@ -99,8 +99,10 @@ defmodule Macaw.State.Apply do
   defp found({:found, value}), do: value
   defp found(nil), do: nil
 
+  @doc false
   # A value judged as the state's: a declared source's type and values, or a standard one's.
-  defp judge(state, name, value) do
+  @spec judge(State.t(), String.t(), term()) :: {:ok, term()} | {:error, term()}
+  def judge(state, name, value) do
     case Map.fetch(state.declared, name) do
       {:ok, source} -> Source.judge(source, value)
       :error -> standard_value(name, value)

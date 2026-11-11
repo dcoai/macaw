@@ -3,10 +3,13 @@ defmodule Macaw.Test.StatusLive do
   # A test LiveView (spec/03 §1.6): a table whose sort is bound to a state, its sort
   # buttons setting it; or, with the session's "surface" "one_line", a table written in
   # one line, sorting by its default actions (§1.3). One handle_event/3 serves the whole
-  # surface, as a host writes it.
+  # surface, as a host writes it. Its state is in the URL (§3): the session's "params"
+  # are the params a visit arrives with, restored at mount, and every change is written
+  # back as the query a host would push_patch to.
   use Phoenix.LiveView, log: false
 
   alias Macaw.{Registry, State, Surface}
+  alias Macaw.State.Persistence.Url
 
   @now ~U[2026-11-10 12:00:00Z]
   @rows for {host, v} <- [{"b", 1.0}, {"c", 3.0}, {"a", 2.0}],
@@ -34,7 +37,8 @@ defmodule Macaw.Test.StatusLive do
     registry = Registry.new!([Macaw.Builtin])
     {:ok, validated} = Surface.validate(surface(session), registry, sources())
     {:ok, state} = State.new(validated)
-    {:ok, socket |> assign(validated: validated, state: state, faults: []) |> shown()}
+    {:ok, state, dropped} = State.restore(state, Url, Map.get(session, "params", %{}))
+    {:ok, socket |> assign(validated: validated, state: state, faults: dropped) |> shown()}
   end
 
   @impl true
@@ -59,13 +63,15 @@ defmodule Macaw.Test.StatusLive do
         mode: mode
       )
 
-    assign(socket, html: html)
+    query = socket.assigns.state |> State.persist(Url, %{}) |> Plug.Conn.Query.encode()
+    assign(socket, html: html, query: query)
   end
 
   @impl true
   def render(assigns) do
     ~H"""
     <main>{@html}</main>
+    <p id="query">{@query}</p>
     <ul id="faults">
       <li :for={{path, reason} <- @faults}>{inspect(path)} {inspect(reason)}</li>
     </ul>

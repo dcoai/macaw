@@ -1115,6 +1115,40 @@ Macaw.State.event(socket.assigns.validated, %{"mw" => ~s({"name":"sort"})}, ~U[2
 #=> {:error, [{[:instance], :required}]}
 ```
 
+### Keeping state in the URL
+
+A state lives as long as your process holds it, so a reload starts over. To keep it,
+pick a **persistence**: `Macaw.State.Persistence.Url` puts the state in the query
+string, so a reload, or a link someone shares, restores the view. `State.persist/3`
+writes only what differs from the initial values, under the surface's name:
+
+```elixir
+alias Macaw.State.Persistence.Url
+
+query = State.persist(state, Url, %{})
+#=> %{"sorted" => %{"sort" => "errors"}}
+```
+
+`State.restore/3` reads it back, as untrusted input: anyone can edit a URL, so each
+value is checked like an event's, and one that can't be used is dropped and named,
+never raised:
+
+```elixir
+{:ok, fresh} = State.new(validated)
+{:ok, restored, []} = State.restore(fresh, Url, query)
+State.get(restored, "sort")
+#=> {:ok, "errors"}
+
+{:ok, _restored, dropped} = State.restore(fresh, Url, %{"sorted" => %{"sort" => 7, "nope" => "x"}})
+dropped
+#=> [{[:state, "nope"], {:unknown_state, "nope"}}, {[:state, "sort"], {:type, :text}}]
+```
+
+In a LiveView, restore in `handle_params/3` and, after each `State.apply/2`,
+`push_patch(socket, to: ~p"/sorted?#{State.persist(state, Url, %{})}")`. Keep anything
+personal out of the URL with `persist: false` on its state, or use no persistence,
+`Macaw.State.Persistence.None`, the default.
+
 In your app's tests, `Phoenix.LiveViewTest` clicks the button as a browser does: it
 sends the `phx-click` event with the button's `phx-value-mw`, through your endpoint, and
 you assert on what renders. `live_isolated/3` needs no route:
