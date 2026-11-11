@@ -86,12 +86,13 @@ defmodule Macaw.Builtin.Table do
     .mw-table th{border-block-end-color:var(--mw-axis,#666666)}
     .mw-table tbody tr:nth-child(even){background-color:var(--mw-surface,#eef2f6)}
     .mw-table button{font:inherit;color:inherit;background-color:transparent;border:0;padding:0;cursor:pointer}
-    .mw-table th button{font-weight:600}
-    .mw-table th[aria-sort] button::after{margin-inline-start:0.25em}
-    .mw-table th[aria-sort="ascending"] button::after{content:"\\25B2"}
-    .mw-table th[aria-sort="descending"] button::after{content:"\\25BC"}
+    .mw-table th button,.mw-table th a{font-weight:600}
+    .mw-table th a{color:inherit;text-decoration:none}
+    .mw-table th[aria-sort] button::after,.mw-table th[aria-sort] a::after{margin-inline-start:0.25em}
+    .mw-table th[aria-sort="ascending"] button::after,.mw-table th[aria-sort="ascending"] a::after{content:"\\25B2"}
+    .mw-table th[aria-sort="descending"] button::after,.mw-table th[aria-sort="descending"] a::after{content:"\\25BC"}
     .mw-table td button{text-decoration:underline;color:var(--mw-info,#3b6fa8)}
-    .mw-table button:focus-visible{outline:2px solid var(--mw-info,#3b6fa8);outline-offset:2px}
+    .mw-table button:focus-visible,.mw-table th a:focus-visible{outline:2px solid var(--mw-info,#3b6fa8);outline-offset:2px}
     """
   end
 
@@ -159,15 +160,26 @@ defmodule Macaw.Builtin.Table do
         true -> ~s( aria-sort="ascending")
       end
 
-    [
-      ~s(<th scope="col"#{aria}><button type="button"),
-      event(context, "sort", value: %{"sort" => column, "order" => next}),
-      ~s( value="),
-      escape(column),
-      ~s(">),
-      escape(Text.heading(context, "rows", column)),
-      "</button></th>"
-    ]
+    value = %{"sort" => column, "order" => next}
+    heading = escape(Text.heading(context, "rows", column))
+
+    # With a link for the sort (socketless, given the host's links: spec/03 §3.3), the
+    # header is a link to the sorted view, which works with no socket and no script.
+    case Macaw.Component.Client.link(context, "sort", value: value) do
+      nil ->
+        [
+          ~s(<th scope="col"#{aria}><button type="button"),
+          event(context, "sort", value: value),
+          ~s( value="),
+          escape(column),
+          ~s(">),
+          heading,
+          "</button></th>"
+        ]
+
+      href ->
+        [~s(<th scope="col"#{aria}><a href="), escape(href), ~s(">), heading, "</a></th>"]
+    end
   end
 
   defp row(row, columns, identity, context) do

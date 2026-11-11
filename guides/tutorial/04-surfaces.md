@@ -1149,6 +1149,23 @@ In a LiveView, restore in `handle_params/3` and, after each `State.apply/2`,
 personal out of the URL with `persist: false` on its state, or use no persistence,
 `Macaw.State.Persistence.None`, the default.
 
+With the state in the URL, a click's result has an address, so a page can sort with no
+socket at all: for a search engine's bot, a reader without JavaScript, or the first
+render before LiveView connects. Give the render `links:`, the params the visit arrived
+with and your function from params to an `href`, and a `:socketless` render makes each
+sort header a link to the sorted view:
+
+```elixir
+links = [params: %{}, to: &("/sorted?" <> Plug.Conn.Query.encode(&1))]
+html = Surface.render(validated, sources: sources, now: ~U[2026-10-29 12:00:00Z], ceiling: 1_000, state: fresh, links: links)
+Phoenix.HTML.safe_to_string(html) =~ ~s(<a href="/sorted?sorted[sort]=region">)
+#=> true
+```
+
+Following it is a new visit with that query, restored in `handle_params/3` like any
+other. Once the socket connects the page renders `:live`, and the headers are buttons
+again.
+
 In your app's tests, `Phoenix.LiveViewTest` clicks the button as a browser does: it
 sends the `phx-click` event with the button's `phx-value-mw`, through your endpoint, and
 you assert on what renders. `live_isolated/3` needs no route:

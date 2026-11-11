@@ -494,7 +494,10 @@ defmodule Macaw.Surface do
   The surface's markup (spec/06 §3.6), a safe value: its title at `heading_level:` (`2`),
   then its cells in reading order, in `mode:` (`:socketless`), with `theme:`, `now:`,
   `width:`, `row_height:` and `state:` as for fetching. Each setting bound to a state
-  renders at its value, through a `:contained` component's `bound/3`. It has no fault to
+  renders at its value, through a `:contained` component's `bound/3`. With `links:`, the
+  host's `[params: params, to: fun]` (spec/03 §3.3), a `:socketless` render gives each cell
+  a link builder: an event's `href` is `to` of the params with the state the event would
+  give written in, so the table's sort headers are links to the sorted view. It has no fault to
   answer, so a value it can't build a cell's context from, or a state it can't render at,
   is a wrong call, and raises (spec/00 §4.3).
   """
@@ -522,7 +525,8 @@ defmodule Macaw.Surface do
   - `mode:`, `:socketless` unless given, or, given a LiveView `socket:`, `:live` once it is
     connected and `:socketless` before, as `Phoenix.LiveView.connected?/1` reads it;
   - `state:`, the surface's `%Macaw.State{}`, or every state source at its initial value
-    when not given.
+    when not given;
+  - `links:`, `nil` unless given, or the host's links for a render with no socket.
 
   A surface that isn't one answers its own faults. An env that can't show it answers every
   fault of the env, by its key: `{[:sources], :required}` (or `{:type, :map}`),
@@ -531,7 +535,10 @@ defmodule Macaw.Surface do
   among them: `{[:ceiling], {:type, :pos_integer}}`, `{[:now], {:type, :time}}`, `{[:width],
   {:type, :pos_number}}`, the same at `[:row_height]`, `{[:timeout], {:type,
   :non_neg_integer}}`, and a context's faults at `[:mode]`, `[:theme]` and
-  `[:heading_level]`, and `{[:state], {:type, :state}}`. An env that isn't a keyword list
+  `[:heading_level]`, a `links:` it can't use by key (`{[:links], {:type, :keyword}}`,
+  `{[:links, key], :unknown_key}`, `{[:links, :params], {:type, :map}}`, `{[:links, :to],
+  :required}` and `{[:links, :to], :not_a_function}`), and `{[:state], {:type, :state}}`.
+  An env that isn't a keyword list
   is `{[], {:type, :keyword}}`. A configured registry that can't be built answers
   `Macaw.Registry.default/0`'s faults under `[:registry]`. Then validation's faults; then a
   state of another surface, `{[:state], {:surface_mismatch, name}}`, or, with no state,

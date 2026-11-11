@@ -283,6 +283,11 @@ defmodule Macaw.TableTest do
           ".mw-table th,",
           ".mw-table td{",
           ".mw-table th button",
+          # A header with a link where it has no socket (spec/03 §3.3), and its sorted mark.
+          ".mw-table th a{",
+          ~s(.mw-table th[aria-sort="ascending"] a::after),
+          ~s(.mw-table th[aria-sort="descending"] a::after),
+          ".mw-table th a:focus-visible",
           ~s(.mw-table th[aria-sort="ascending"]),
           ~s(.mw-table th[aria-sort="descending"]),
           ".mw-table td button"

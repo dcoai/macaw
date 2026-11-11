@@ -4,12 +4,17 @@ defmodule Macaw.Surface.Render do
   # per cell in reading order, with the grid's classes and the instance's id, each cell
   # rendered with its context, its drawn state, and its deliveries or its value. Each
   # setting bound to a state renders at the state's value (spec/03 §1.4): a pure component
-  # renders with it, and a contained one receives it through its `bound/3`.
+  # renders with it, and a contained one receives it through its `bound/3`. Given `links:`
+  # and rendering `:socketless`, each cell's context carries a link builder: the href of
+  # the state an event would give, written into the URL (spec/03 §3.3).
 
   alias Macaw.Component
   alias Macaw.Component.{Assigns, Context}
+  alias Macaw.Data.Event
+  alias Macaw.State
   alias Macaw.State.Bound
-  alias Macaw.Surface.Validated
+  alias Macaw.State.Persistence.Url
+  alias Macaw.Surface.{Env, Validated}
 
   @defaults [mode: :socketless, heading_level: 2, width: 1200, row_height: 64]
 
@@ -23,11 +28,12 @@ defmodule Macaw.Surface.Render do
     cell_level = if surface.title, do: min(level + 1, 6), else: level
 
     {layout, options} = validated.layout
-    values = values(validated, Keyword.get(env, :state))
+    state = state(validated, Keyword.get(env, :state))
+    env = Keyword.put(env, :link, link(state, env))
 
     cells =
       for name <- validated.order do
-        cell(validated, name, Map.fetch!(fetched, name), cell_level, env, values)
+        cell(validated, name, Map.fetch!(fetched, name), cell_level, env, state.values)
       end
 
     {:safe,
@@ -43,12 +49,52 @@ defmodule Macaw.Surface.Render do
   defp title(text, level),
     do: [~s(<h#{level} class="mw-surface-title">), escape(text), "</h#{level}>"]
 
-  # The values rendered at: the state given, or the initial values. Rendering has no fault
+  # The state rendered at: the state given, or the initial values. Rendering has no fault
   # to answer, so a state it can't render at is a wrong call (spec/00 §4.3), refused by the
   # match as a context it can't build is.
-  defp values(validated, state) do
-    {:ok, state} = Macaw.State.resolve(validated, state)
-    state.values
+  defp state(validated, state) do
+    {:ok, state} = State.resolve(validated, state)
+    state
+  end
+
+  # The cells' link builder (spec/03 §3.3): with `links:` and in `:socketless`, an event's
+  # href is the host's `to` of the params a visit arrived with, the state the event would
+  # give written into them, as a click would apply it. An event the state refuses has no
+  # link, as its click would change nothing. Links that can't be used are a wrong call, as
+  # `show/2` answers their faults.
+  defp link(state, env) do
+    case Keyword.get(env, :links) do
+      nil ->
+        nil
+
+      links ->
+        [] = Env.links_faults({:ok, links})
+
+        if env[:mode] == :socketless do
+          params = Keyword.get(links, :params, %{})
+          to = Keyword.fetch!(links, :to)
+          now = Keyword.fetch!(env, :now)
+          &href(state, &1, params, to, now)
+        end
+    end
+  end
+
+  defp href(state, event, params, to, now) do
+    attrs = [
+      name: event.name,
+      instance: event.instance,
+      value: event.value,
+      identity: event.identity,
+      initiator: :visitor,
+      time: now
+    ]
+
+    with {:ok, event} <- Event.new(attrs),
+         {:ok, next, _changed} <- State.apply(state, event) do
+      to.(State.persist(next, Url, params))
+    else
+      {:error, _faults} -> nil
+    end
   end
 
   defp cell(validated, name, %{deliveries: deliveries, drawn: drawn}, level, env, values) do
@@ -68,7 +114,8 @@ defmodule Macaw.Surface.Render do
         theme: Keyword.get_lazy(env, :theme, &Macaw.Layers.Theme.default/0),
         now: Keyword.fetch!(env, :now),
         bindings: Map.new(cell.slots, fn {slot, %{fields: fields}} -> {slot, fields} end),
-        schemas: Map.new(cell.slots, fn {slot, %{description: d}} -> {slot, d.schema} end)
+        schemas: Map.new(cell.slots, fn {slot, %{description: d}} -> {slot, d.schema} end),
+        link: env[:link]
       )
 
     {deliveries, value} =

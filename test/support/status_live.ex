@@ -5,7 +5,8 @@ defmodule Macaw.Test.StatusLive do
   # one line, sorting by its default actions (§1.3). One handle_event/3 serves the whole
   # surface, as a host writes it. Its state is in the URL (§3): the session's "params"
   # are the params a visit arrives with, restored at mount, and every change is written
-  # back as the query a host would push_patch to.
+  # back as the query a host would push_patch to. With the session's "links", a render
+  # with no socket gives links (§3.3): each sort header a link to /status with its query.
   use Phoenix.LiveView, log: false
 
   alias Macaw.{Registry, State, Surface}
@@ -38,7 +39,13 @@ defmodule Macaw.Test.StatusLive do
     {:ok, validated} = Surface.validate(surface(session), registry, sources())
     {:ok, state} = State.new(validated)
     {:ok, state, dropped} = State.restore(state, Url, Map.get(session, "params", %{}))
-    {:ok, socket |> assign(validated: validated, state: state, faults: dropped) |> shown()}
+    params = Map.get(session, "params", %{})
+    links = if session["links"], do: [params: params, to: &href/1]
+
+    {:ok,
+     socket
+     |> assign(validated: validated, state: state, faults: dropped, links: links)
+     |> shown()}
   end
 
   @impl true
@@ -60,12 +67,15 @@ defmodule Macaw.Test.StatusLive do
         now: @now,
         ceiling: 1_000,
         state: socket.assigns.state,
-        mode: mode
+        mode: mode,
+        links: socket.assigns.links
       )
 
     query = socket.assigns.state |> State.persist(Url, %{}) |> Plug.Conn.Query.encode()
     assign(socket, html: html, query: query)
   end
+
+  defp href(params), do: "/status?" <> Plug.Conn.Query.encode(params)
 
   @impl true
   def render(assigns) do

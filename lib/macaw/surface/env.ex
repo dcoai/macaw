@@ -26,9 +26,45 @@ defmodule Macaw.Surface.Env do
     given = Keyword.take(env, [:mode, :theme, :heading_level])
     filler = [mode: :socketless, instance: "env", size: {1, 1}, now: ~U[2000-01-01 00:00:00Z]]
 
-    case Context.new(Keyword.merge(filler, given)) do
-      {:ok, _context} -> []
-      {:error, faults} -> faults
+    context =
+      case Context.new(Keyword.merge(filler, given)) do
+        {:ok, _context} -> []
+        {:error, faults} -> faults
+      end
+
+    context ++ links_faults(Keyword.fetch(env, :links))
+  end
+
+  @doc false
+  # The links a socketless render gives (spec/03 §3.3): `nil`, or a keyword list of the
+  # params a visit arrived with (`%{}` unless given) and `to`, the host's function from
+  # params to an href. Every fault at once, by key.
+  @spec links_faults({:ok, term()} | :error) :: [{[atom(), ...], term()}]
+  def links_faults(:error), do: []
+  def links_faults({:ok, nil}), do: []
+
+  def links_faults({:ok, links}) do
+    if Keyword.keyword?(links) do
+      unknown =
+        for {key, _value} <- links, key not in [:params, :to], do: {[:links, key], :unknown_key}
+
+      params =
+        case Keyword.fetch(links, :params) do
+          {:ok, %{} = params} when not is_struct(params) -> []
+          {:ok, _other} -> [{[:links, :params], {:type, :map}}]
+          :error -> []
+        end
+
+      to =
+        case Keyword.fetch(links, :to) do
+          {:ok, to} when is_function(to, 1) -> []
+          {:ok, _other} -> [{[:links, :to], :not_a_function}]
+          :error -> [{[:links, :to], :required}]
+        end
+
+      unknown ++ params ++ to
+    else
+      [{[:links], {:type, :keyword}}]
     end
   end
 

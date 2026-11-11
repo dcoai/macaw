@@ -439,7 +439,22 @@ every type round-trips through the URL's params as text, a time's precision kept
 restore/3 drops each value it can't use by path, an unknown name, text not of its type, a value outside its values, a window that isn't one and a value a bound request param refuses, and restores the rest; what loads that isn't a map restores nothing; over generated params it never raises and keeps only values apply/2 accepts
 ```
 
-### 3.3 Recording {#state-recording}
+### 3.3 Links with no socket {#state-persistence-links}
+
+**A control works with no socket when its event's result is a URL** (#264, #301). A visit with no socket, a bot's or a reader's without JavaScript, or the first render before LiveView connects, has no one to send an event to; with the state in the URL, the view a click would give has an address, and a link to it does what the click does.
+
+- **`links:`,** a key of `render/3`'s and `show/2`'s `env` ([06 §3.6](06-pages.md#pages-surface-render)), is the host's: `nil`, the default, or a keyword list of
+  - `params:`, the params the visit arrived with (`%{}` unless given), as `Macaw.State.Persistence.Url` takes its carrier, and
+  - `to:`, required, the host's function from params to an `href`, such as `&~p"/status?#{&1}"`, since only the host knows its routes.
+- **Rendering `:socketless` with `links:`,** each cell's context carries a link builder ([macaw_component 02 §8.4](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-client-links)): for an event, the state rendered at with the event applied as `apply/2` applies a click, `persist/3` into `params` through `Url`, and `to` of the result. The visit's other params are kept, and only what differs from its initial value is written, as for any URL. An event the state would refuse has no link (`nil`), so its control stays the one `Client.event/3` makes, as a click on it would change nothing. In `:live`, `:neutral` and `:print`, and with no `links:`, nothing changes.
+- **A component renders the link** where it would render its control, from `Client.link/3`: the table's sort headers become `<a href>` to the sorted view ([05 §6.1](05-components.md#components-table)). A link carries no event wire, so once the socket connects the page renders `:live` and the headers are buttons again.
+- `show/2` answers a `links:` it can't use, every fault by key: `{[:links], {:type, :keyword}}`, `{[:links, key], :unknown_key}`, `{[:links, :params], {:type, :map}}`, `{[:links, :to], :required}` and `{[:links, :to], :not_a_function}`; `render/3` takes it as a wrong call.
+
+```test:state-persist-links
+with links and no socket, the table's sort headers are links carrying no event wire, the visit's other params kept, and following one renders the sorted view, the sorted column's link flipping its order; connected, the headers are buttons, and with no links, or in live, neutral or print, there are no links; an event the state would refuse has no link and keeps its button; a links: that can't be used is every fault by key from show/2 and a wrong call to render/2
+```
+
+### 3.4 Recording {#state-recording}
 
 <!-- surfex: deferred #166: recording, with records -->
 

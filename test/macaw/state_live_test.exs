@@ -107,6 +107,58 @@ defmodule Macaw.StateLiveTest do
              ~s(<li>[:state, &quot;table_services.order&quot;] {:not_allowed, &quot;sideways&quot;}</li>)
   end
 
+  # A visit with no socket, as a bot or a reader without JavaScript makes it: the render
+  # mount gives before connecting, from the session's params.
+  defp socketless(session) do
+    {:ok, socket} = StatusLive.mount(%{}, session, %Phoenix.LiveView.Socket{})
+    socket.assigns |> StatusLive.render() |> rendered_to_string()
+  end
+
+  defp sort_href(html, column) do
+    [_, href] = Regex.run(~r/<a href="([^"]*)">#{column}<\/a>/, html)
+    String.replace(href, "&amp;", "&")
+  end
+
+  defp follow(href, session) do
+    %URI{path: "/status", query: query} = URI.parse(href)
+    socketless(Map.put(session, "params", Plug.Conn.Query.decode(query)))
+  end
+
+  @tag verifies: "state-persist-links"
+  test "with links and no socket, the sort headers are links, and following them sorts" do
+    session = %{"surface" => "one_line", "links" => true, "params" => %{"page" => "2"}}
+    first = socketless(session)
+    assert hosts(first) == ["b", "c", "a"]
+
+    # Every header is a link and nothing carries the event wire, so it works with no socket.
+    refute first =~ "phx-click"
+    refute first =~ "<button"
+    href = sort_href(first, "host")
+    # The visit's other params are kept, and the sort a click gives is written, the order
+    # left out while it is its initial asc.
+    assert href == "/status?page=2&status[table_services.sort]=host"
+
+    by_host = follow(href, session)
+    assert hosts(by_host) == ["a", "b", "c"]
+    assert by_host =~ ~s(<th scope="col" aria-sort="ascending"><a href=)
+
+    # The sorted column's link flips its order, as a second click would.
+    flipped = follow(sort_href(by_host, "host"), session)
+    assert hosts(flipped) == ["c", "b", "a"]
+    assert flipped =~ ~s(<th scope="col" aria-sort="descending"><a href=)
+
+    # Connected, the page renders :live, where the headers are the buttons again.
+    {:ok, view, html} = live_isolated(build_conn(), StatusLive, session: session)
+    refute html =~ "<a href"
+    clicked = view |> element(~s(th button[value="host"])) |> render_click()
+    assert hosts(clicked) == ["a", "b", "c"]
+
+    # With no links given, a socketless render keeps its buttons.
+    plain = socketless(%{"surface" => "one_line"})
+    refute plain =~ "<a href"
+    assert plain =~ ~s(phx-click="mw-event")
+  end
+
   @tag verifies: "state-wire-terms"
   test "a click on a row named by a time selects the row's identity as the DateTime it is" do
     {:ok, view, html} = live_isolated(build_conn(), Macaw.Test.PickLive)
