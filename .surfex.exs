@@ -21,6 +21,7 @@
   known_external: %{
     "Macaw.Layers" => "macaw_layers, a library this one depends on",
     "Macaw.Layers.Theme.default/0" => "macaw_layers' default theme",
+    "Macaw.Layers.Url.Policy" => "macaw_layers' URL policy, the host's to give a document's readers",
     "Macaw.Layers.Color.parse/1" => "macaw_layers' CSS color reader, the wire's color form",
     "Macaw.Layers.Color.to_css/1" => "macaw_layers' CSS color writer, persistence's color text",
     "Macaw.Data" => "macaw_data, a library this one depends on",

@@ -42,7 +42,7 @@ defmodule Macaw.Surface do
 
   import Kernel, except: [node: 1]
 
-  alias Macaw.Layers.{Document, Fault, Form, Names, Version}
+  alias Macaw.Layers.{Document, Fault, Form, Names, Url, Version}
   alias Macaw.Layout
   alias Macaw.Layers.Color.Form, as: ColorForm
   alias Macaw.State.Source, as: StateSource
@@ -695,33 +695,57 @@ defmodule Macaw.Surface do
   @doc """
   The surface a document value holds, judged as terms, or every fault by path from the
   document: the version first, so nothing of a newer document is judged, then the
-  envelope, then `new/1` (its faults under `:surface`). No form is written or read, so no
-  limit applies: the limits bound what reading an encoding costs (`from_json/2`).
+  envelope, then every URL it holds against the host's policy, then `new/1` (its faults
+  under `:surface`). No form is written or read, so no limit applies: the limits bound
+  what reading an encoding costs (`from_json/2`).
+
+  `urls:` the `Macaw.Layers.Url.Policy` the host reads with, as `from_json/2` takes it:
+  without it, the empty policy, which allows no URL. A URL it refuses is
+  `{path, {:url, reason}}`, never quoting the URL, at the path `from_json/2` gives, so the
+  two readers answer one document alike (spec/06 §3.1). A `urls:` that isn't a policy is
+  `{:type, :url_policy}` at `[:urls]`, judged before the document.
   """
-  @spec from_map(term()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
-  def from_map(document) when is_map(document) and not is_struct(document) do
+  @spec from_map(term(), keyword()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
+  def from_map(document, opts \\ []) do
+    with {:ok, policy} <- url_policy(opts), do: from_map_with(document, policy)
+  end
+
+  defp from_map_with(document, policy) when is_map(document) and not is_struct(document) do
     {version, value} = Map.pop(document, :version, current())
 
     with {:ok, _version} <- Version.check(%{Version.stamp() => version}, __MODULE__),
-         {:ok, %{surface: node}} <- Document.check(value, __MODULE__) do
+         {:ok, %{surface: node} = checked} <- Document.check(value, __MODULE__),
+         [] <- Url.Policy.check(checked, policy) do
       surface(node)
+    else
+      [_ | _] = faults -> {:error, faults}
+      {:error, faults} -> {:error, faults}
     end
   end
 
-  def from_map(_other), do: {:error, [{[], {:type, :map}}]}
+  defp from_map_with(_other, _policy), do: {:error, [{[], {:type, :map}}]}
+
+  # The host's URL policy, as macaw_layers' reader takes it: closed when not given.
+  defp url_policy(opts) do
+    case Keyword.get(opts, :urls, %Url.Policy{}) do
+      %Url.Policy{} = policy -> {:ok, policy}
+      _other -> {:error, [{[:urls], {:type, :url_policy}}]}
+    end
+  end
 
   @doc """
   The surface a JSON document holds: read through the JSON adapter
   (`Macaw.Layers.Form.read/3`: every gate, the version, the limits and the migration, then
-  the value, judged), then `new/1`, every fault by path from the document as `from_map/1`
-  gives them. `limits:` as `Macaw.Layers.Form.gates/3` takes them;
-  `vocabulary:` the atoms a setting or param may spell beyond the document's own words,
-  since no other atom is made from a document.
+  the value, judged, then every URL against the host's policy), then `new/1`, every fault
+  by path from the document as `from_map/2` gives them. `limits:` as
+  `Macaw.Layers.Form.gates/3` takes them; `vocabulary:` the atoms a setting or param may
+  spell beyond the document's own words, since no other atom is made from a document;
+  `urls:` the host's `Macaw.Layers.Url.Policy`, closed when not given (`from_map/2`).
   """
   @spec from_json(String.t(), keyword()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
   def from_json(json, opts \\ []) when is_binary(json) do
     with {:ok, %{surface: node}} <-
-           Form.read(json, __MODULE__, Keyword.take(opts, [:limits, :vocabulary])),
+           Form.read(json, __MODULE__, Keyword.take(opts, [:limits, :vocabulary, :urls])),
          do: surface(node)
   end
 

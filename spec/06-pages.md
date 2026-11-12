@@ -107,6 +107,8 @@ layer :project_toc, on: :site, do: fill(:sidebar, surface: :table_of_contents)
   - **what JSON can't hold is refused there, at its path:** another term (a tuple, a PID) is `{:type, :term}`, and a map key in a setting or param that isn't a string `{:type, :name}`. The surface itself is valid; only this form of it fails;
   - `from_json/2` reads through every gate (the bytes, the scan, the version, the migration, the limits, `limits:`), then the value, judged, then `new/1`, every fault by path from the document as `from_map/1` gives them. **No atom is made from a document:** an atom a setting or param spells reads back only when it is the document's own word or in `vocabulary: %{atoms: [...]}`, else it is `{:unknown_atom, spelling}` at its path ([macaw_layers 01 §3](https://github.com/dcoai/macaw_layers/blob/main/spec/01-kernel.md#kernel-faults)), naming the spelling the reader wasn't given. A kind spelled as a string that isn't one of the kinds is `{:unknown_kind, spelling}`, from `new/1`.
 
+- **A URL in a document is the host's to allow** (#244). A setting or a param may hold a URL, a `%Macaw.Layers.Url{}` written `{"$url": "…"}` in JSON, as a link or an image will. A document comes from elsewhere, so both readers hold every URL it holds to the host's `urls:` (a `Macaw.Layers.Url.Policy`, [macaw_layers 01 §8.3](https://github.com/dcoai/macaw_layers/blob/main/spec/01-kernel.md#kernel-url-policy)). Without one, it's the empty policy, which allows none. A URL the policy refuses is `{path, {:url, reason}}` at its path from the document, never quoting the URL. `from_json/2` checks once the value is judged, and `from_map/2` at the same point, after the envelope and before `new/1`, so **the two readers answer one document alike**, open or closed. A `urls:` that isn't a policy is `{:type, :url_policy}` at `[:urls]`, judged before the document. `from_map/1` is the closed policy. `new/1` takes attrs from the host's own code and holds no policy.
+
   A surface written by `to_map/1` reads back equal through `from_map/1`, and one written by `to_json/1` through `from_json/2` given the atoms its settings spell.
 - **The version line** starts at 1 (`current/0`), with no migration step yet.
 - **As a fragment type,** `cells` and `state` are each a `:union` by name and every other key an `:override`, so a layer stacked on a surface adds or replaces cells and state sources by name and overrides its title.
@@ -122,6 +124,10 @@ a surface written to its map and JSON forms reads back equal through every gate;
 
 ```test:surface-terms
 settings holding a color term, a typed color, a time, a point and an atom validate against a component declaring those types and read back equal from the value and from JSON (the atom given in the reader's vocabulary, refused at its path by its spelling without it; a kind `$atom` the reader doesn't know refused the same way, and a kind spelled outside the kinds an unknown kind); a wrong type and an undeclared setting are faults at validation; a term JSON can't hold reads back from the value and is refused, at its path, only by the JSON adapter
+```
+
+```test:surface-urls
+a document holding URLs in a setting and a param reads the same through from_map/2 and from_json/2: closed by default, each refused at its path as {:url, reason} without quoting it; open, read back equal; a policy that allows one host refuses the other at its path; a urls: that isn't a policy is {:type, :url_policy} at [:urls] from both
 ```
 
 ```test:surface-fragment
