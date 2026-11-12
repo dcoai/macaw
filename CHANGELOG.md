@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changes
+
+- **Tooling: surfex 0.12.0** (#291, #309). The dev and test dependency moves to `~> 0.12.0`. `mix surfex.status` gives the same counts and is about three times faster. surfex keeps its caches in `.surfex/cache/`, which ignores itself in git. Nothing in the package changes.
+
 ## v0.5.0 (2026-11-11)
 
 **State on a surface, on macaw_layers 0.5, macaw_data 0.14 and macaw_component 0.11** (#262, #263, #264, #275, #277, #285, #286, #287, #288, #289, #292, #293, #294, #295, #296, #297, #298, #299, #300, #301, #302, #304, #306, #307). A surface holds state: typed values declared under `state:` or given to each cell by its component's default actions, so a table written in one line sorts. `Macaw.State` is a pure value: it reads a visitor's event at the edge (`event/3`), applies it (`apply/2`), says what it affects (`affected/2`), and renders at it (`state:`). State survives a reload in the URL or the session through `Macaw.State.Persistence`, works as links with no socket (`links:`), and is saved and restored as a snapshot. Every value restored is judged as untrusted input. CI runs the tutorial's snippets. This release is breaking for an adopter of 0.4.0: follow the guide below, then each dependency's own upgrade notes.
