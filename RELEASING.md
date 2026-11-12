@@ -7,7 +7,8 @@ The Macaw libraries are released to Hex together, bottom-up, and their public ho
 ## 1. Where things stand
 
 ```bash
-elixir ~/Projects/claude-tools/hex_release.exs status ~/Projects/macaw ~/Projects/macaw_{layers,data,component,plug,host,auth,auth_ash}
+elixir ~/Projects/claude-tools/hex_release.exs status ~/Projects/macaw ~/Projects/macaw_{layers,data,component,plug,host,auth,auth_ash} \
+    --app ~/Projects/frio --app ~/Projects/collpa
 ```
 
 The eight packages are named, not globbed: `~/Projects/macaw_*` also matches the archived `macaw_hex` (app `:macaw`) and worktree folders. The tool refuses two checkouts of one app name and skips a directory without a `mix.exs`, naming each.
@@ -57,12 +58,12 @@ mix hex.publish
 - So publish from a clean checkout of the tag: `git worktree add --detach <dir> vX.Y.Z`, then `mix deps.get` there. Afterwards, check the package against the tag: `mix hex.package fetch <lib> X.Y.Z --unpack`, diffed with `git archive vX.Y.Z`.
 
 **The vendored CI scripts stay identical** (#191).
-- `ci/release_guard.exs` and `ci/spec_links.exs` are copied into every library from the reference in `~/Projects/claude-tools/macaw_ci/`, because CI can't reach claude-tools.
+- The family's scripts (`ci/advisories.exs`, `ci/raises.exs`, `ci/release_guard.exs`, `ci/rules.exs` and `ci/spec_links.exs`) are copied into every library from the reference in `~/Projects/claude-tools/macaw_ci/`, because CI can't reach claude-tools. The applications, frio and collpa, take `ci/rules.exs` only, run with `--app` (#280).
 - Before a release, check that no copy has drifted:
   ```bash
   elixir ~/Projects/claude-tools/macaw_ci_drift.exs ~/Projects/macaw ~/Projects/macaw_{layers,data,component,plug,host,auth,auth_ash}
   ```
-- A change to either script is made in the reference first, then copied to every library.
+- A change to any of them is made in the reference first, then copied to every library.
 
 ## 4. Once per machine and per library
 
