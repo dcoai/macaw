@@ -58,7 +58,7 @@ mix hex.publish
 - So publish from a clean checkout of the tag: `git worktree add --detach <dir> vX.Y.Z`, then `mix deps.get` there. Afterwards, check the package against the tag: `mix hex.package fetch <lib> X.Y.Z --unpack`, diffed with `git archive vX.Y.Z`.
 
 **The vendored CI scripts stay identical** (#191).
-- The family's scripts (`ci/advisories.exs`, `ci/raises.exs`, `ci/release_guard.exs`, `ci/rules.exs` and `ci/spec_links.exs`) are copied into every library from the reference in `~/Projects/claude-tools/macaw_ci/`, because CI can't reach claude-tools. The applications, frio and collpa, take `ci/rules.exs` only, run with `--app` (#280).
+- The family's scripts (`ci/advisories.exs`, `ci/raises.exs`, `ci/release_guard.exs`, `ci/rules.exs`, `ci/spec_links.exs` and `ci/stress.exs`) are copied into every library from the reference in `~/Projects/claude-tools/macaw_ci/`, because CI can't reach claude-tools. The applications, frio and collpa, take `ci/rules.exs` (run with `--app`) and `ci/stress.exs` only (#280).
 - Before a release, check that no copy has drifted:
   ```bash
   elixir ~/Projects/claude-tools/macaw_ci_drift.exs ~/Projects/macaw ~/Projects/macaw_{layers,data,component,plug,host,auth,auth_ash}

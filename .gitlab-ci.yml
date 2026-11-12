@@ -119,6 +119,18 @@ test:
 
 # The tutorial ships in the Hex docs: every chapter's snippets run, and say what they show
 # (#275). The self-test first, so a checker that passes everything fails here.
+# A flake shows itself (ci/stress.exs, the family's copy, spec/00 §4.4, #280): the weekly
+# schedule (its variable STRESS=true) runs the suite 18 times, six at once, each with its
+# own seed, and a failed run names the seed that reproduces it. Only on that schedule.
+stress:
+  extends: .elixir
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "schedule" && $STRESS == "true"
+  script:
+    - elixir ci/stress.exs --self-test
+    - elixir ci/stress.exs
+
 tutorial:
   extends: .elixir
   stage: test
