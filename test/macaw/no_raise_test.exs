@@ -117,7 +117,10 @@ defmodule Macaw.NoRaiseTest do
 
     options =
       list_of(
-        tuple({member_of([:columns, :order, :template]), maybe(list_of(maybe(list_of(junk()))))}),
+        tuple(
+          {member_of([:columns, :order, :template]),
+           maybe(list_of(maybe(list_of(junk(), max_length: 4)), max_length: 4))}
+        ),
         max_length: 2
       )
 
@@ -158,16 +161,34 @@ defmodule Macaw.NoRaiseTest do
     end
   end
 
+  # What the property below may cost, generation included, in reductions (#283, #280 rule 1):
+  # about 10 million on OTP 29, so the budget leaves room for another OTP's counts. It was
+  # about 950 million when the layout's option lists had no length bound, so a generator
+  # that grows past a document's range fails here by itself, not only on a loaded host.
+  @document_budget 60_000_000
+
   @tag verifies: "errors-values"
   property "a surface's document answers a value from from_map/1 and from_json/2, never a raise" do
-    check all(attrs <- surface(), version <- maybe(constant(1)), max_runs: 300) do
-      assert value?(Surface.from_map(%{version: version, surface: attrs}))
-      assert value?(Surface.from_map(attrs))
+    within_reductions(@document_budget, fn ->
+      check all(attrs <- surface(), version <- maybe(constant(1)), max_runs: 300) do
+        assert value?(Surface.from_map(%{version: version, surface: attrs}))
+        assert value?(Surface.from_map(attrs))
 
-      # The JSON a host could be sent: string keys, tags spelled as text.
-      json = JSON.encode!(%{"$version" => jsonable(version), "surface" => jsonable(attrs)})
-      assert value?(Surface.from_json(json))
-    end
+        # The JSON a host could be sent: string keys, tags spelled as text.
+        json = JSON.encode!(%{"$version" => jsonable(version), "surface" => jsonable(attrs)})
+        assert value?(Surface.from_json(json))
+      end
+    end)
+  end
+
+  defp within_reductions(budget, fun) do
+    {:reductions, before} = Process.info(self(), :reductions)
+    fun.()
+    {:reductions, now} = Process.info(self(), :reductions)
+
+    assert now - before <= budget,
+           "cost #{now - before} reductions, over the budget of #{budget}: a generator " <>
+             "is reaching past a document's range"
   end
 
   @tag verifies: "errors-values"
