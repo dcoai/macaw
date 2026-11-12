@@ -475,9 +475,9 @@ Surface.validate(wall, registry, sources)
 ```
 
 **The host's registry** usually comes from its configuration:
-`config :macaw, packages: [...], layouts: [...]`. `Registry.default/0` builds it on its
+`config :macaw, packages: [...], layouts: [...]`. `Macaw.Registry.default/0` builds it on its
 first call, `Macaw.Builtin` always among the packages, and keeps it, rebuilding it only
-when the configuration changes; `Registry.from_config/1` builds one from a keyword list
+when the configuration changes; `Macaw.Registry.from_config/1` builds one from a keyword list
 of the same keys. Both answer `{:ok, registry}` or every fault of the configuration, and
 each has a `!` twin that raises instead, for a host's boot. `Macaw.Surface.show/2` uses
 the default unless it's given `registry:`.
