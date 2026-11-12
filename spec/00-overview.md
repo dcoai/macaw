@@ -123,7 +123,7 @@ Every Macaw library, the host libraries included, is built the same way, from it
 3. **depdep** in CI as the only dependency cache, set up as visualize's is: `scripts/depdep.exs`, a pull before `mix deps.get` and a push after a green build, the store named by the DCOTek group's `DEPDEP_*` variables (never set per project), no runner `cache:`. A store that can't be reached degrades to a cold build, never a failed one.
 4. **extla** models **only where they make sense**: the GenServers that manage state and its transitions, where correctness depends on message orderings no example test explores. Each model is checked in CI, and the running process checked against it. A library with no such process has no model; nothing else is modeled.
 
-The rest of each repository follows the family's conventions: private on GitLab, fast-forward merges with a green pipeline required, released on Hex by the owner, bottom-up, each release tag pushed to its public home on GitHub first (#155; RELEASING.md), CI on the DCOTek runner, format, compile with warnings as errors, tests and American spelling as gates. A library that depends on another by git tag is added to that library's CI job-token allowlist (by numeric project id).
+The rest of each repository follows the family's conventions: private on GitLab, fast-forward merges with a green pipeline required, released on Hex by the owner, bottom-up, each release tag pushed to its public home on GitHub first (#155; RELEASING.md), CI on the DCOTek runner, format, compile with warnings as errors, tests and American spelling as gates, and the rules for tests and state (§4.4). A library that depends on another by git tag is added to that library's CI job-token allowlist (by numeric project id).
 
 ### 4.2 Terms are the form {#core-terms}
 
@@ -149,6 +149,31 @@ The rest of each repository follows the family's conventions: private on GitLab,
 ```test:errors-values
 over generated malformed attrs, documents, text, sources and env values, Surface.new/1, validate/3, show/2, from_map/1 and from_json/2 answer {:ok, _} or {:error, faults}, never a raise, and fetch/2 keeps the caller alive, as render/2 does over malformed sources; a required key left out, no struct, and a value render/3 can't build a context from fail as a wrong call does
 ```
+
+### 4.4 Tests and state {#core-tests-state}
+
+**Four rules hold in every Macaw project, so a test proves its claim on any machine, and a library's state can be held twice** (#280). They come from the family's flakes: about twenty-two of them, in four patterns (state shared across the VM or the machine, measuring the machine, random data, and races in asynchronous code), each fixed on its own until these rules named what to do instead.
+
+1. **Time.** A claim about cost is proved by counting, in this order:
+   - the operations the code performs;
+   - reductions (`Process.info(pid, :reductions)`), asserted as a bound or a ratio, never an exact count, since they vary by OTP version and see neither native code nor other processes;
+   - and for a claim about order, waiting on messages.
+
+   Milliseconds are measured only when time itself is the behavior. A hang costs no reductions, so a test of giving up on one synchronizes on the source and doesn't time it. A test doesn't sleep to let something happen; it waits on the message that says it did.
+2. **Inputs.** A guard states a function's whole range, its type included: `is_float(x) and x >= 0.0 and x <= 1.0`, never only `x >= 0.0 and x <= 1.0`, since a value that isn't a number orders above every number. Testing follows the range:
+   - A property's generators stay inside the range and cover its edges, and one test goes outside it, a wrong type among its cases.
+   - A fixed set of accepted values is tested exhaustively, with a small random sample from outside it.
+   - Data from outside (a document, a viewer, a source, a directory, a URL) is answered as a fault at the boundary (§4.3), and is tested more broadly at random, since its domain is open.
+
+   A case that fails inside the range is fixed in the code, or in the claim if the claim was wrong. The range is never narrowed to make a test pass. The failing case stays as a fixed regression test.
+3. **Global state.** A library reads no global state: no application environment, and no process or table it didn't start and wasn't given. Every value is passed in, per call or through a process the host starts and names, so two instances can coexist and each test can start its own. An application may read its own configuration at its outer edge and hand it down. Read-only shared test infrastructure isn't shared state. One exception is recorded: `Macaw.Test.Endpoint`, the core's test endpoint. It's a named endpoint process, started once in `test_helper.exs` with every setting passed to `start_link/1`, and Phoenix keeps its configuration in `:persistent_term`. No test writes to it or depends on another test's use of it, and it gives `Phoenix.LiveViewTest` a real mount and channel.
+4. **Shared state.** A database, an ETS table or a process's state sits behind a behavior at the edge of its component, and the logic stays pure, so a race has only one place to live.
+   - Most tests use a mock of the behavior. The mock is passed in, never swapped in globally.
+   - Logic that builds a query is tested as a pure function on the structure it builds, not on the query's text.
+   - One contract suite runs against both the mock and the real thing, as macaw_auth's conformance kit does.
+   - A small integration set covers what a mock can't see: migrations, constraints and column limits, transactions and locking, and one round trip per query shape.
+
+**Enforced in CI:** `ci/rules.exs`, the family's copy, reads each source's syntax tree, not its text. Under `test/`, it fails on `:timer.tc`, `Process.sleep`, `:timer.sleep` and reading the atom count (rule 1). Under a library's `lib/`, it fails on `Application.get_env`, `fetch_env`, `fetch_env!`, `compile_env`, `compile_env!` and `get_all_env` (rule 3). An honest use is allowed only by an entry in `ci/rules_allowlist.exs`, which names its file, its call and how many times it appears, with the reason. More or fewer sites than the entry says fails, so the list shrinks as uses are removed and never quietly grows. The ban isn't softened for a use; each use is settled one by one. An application runs the test rules only (`--app`). A scheduled job in each project runs the suite repeatedly under load, six at a time, so a flake is found by itself rather than on a loaded runner, and a failed run is red on the project.
 
 ## 5. Order of work {#overview-order}
 
