@@ -20,13 +20,13 @@ From Hex:
 
 **v0.1.0: surfaces with a grid,** validated and rendered complete without a socket, and the built-in table ([spec/06 §3](https://github.com/dcoai/macaw/blob/main/spec/06-pages.md#pages-regions)). **v0.4.0 adds the built-in** status grid, stat, meter, record and feed ([spec/05 §6.2–6.6](https://github.com/dcoai/macaw/blob/main/spec/05-components.md#components-status-grid)). **v0.5.0 adds state on a surface:** typed values a visitor's clicks change, a table that sorts with no declarations, kept in the URL or the session, as links that work with no socket, and as snapshots ([spec/03 §1–§4](https://github.com/dcoai/macaw/blob/main/spec/03-state.md#state-sources)). Pages and templates, records, the web plans and the live runtime follow, each tracked by its own issue ([spec/00 §5](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#overview-order)).
 
-In five lines, the host's registry and ceiling configured (`config :macaw, packages: [...], ceiling: 10_000`):
+In five lines, on the built-in components (a host enabling more passes `registry:`, built at boot with `Macaw.Registry.from_config!/1`):
 
 ```elixir
 {:ok, html} =
   "service"
   |> Macaw.Surface.build!(title: "Service", cells: [{"macaw.table", source: "latency"}])
-  |> Macaw.Surface.show(sources: %{"latency" => {my_source, my_context}})
+  |> Macaw.Surface.show(sources: %{"latency" => {my_source, my_context}}, ceiling: 10_000)
 ```
 
 The same surface written out, every default stated, and the two passes taken one at a time:

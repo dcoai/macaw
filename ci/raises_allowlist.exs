@@ -12,11 +12,6 @@
     reason: "new/2's twin, for a host's boot: raises exactly where new/2 answers faults"
   },
   %{
-    at: {Macaw.Registry, :default!, 0},
-    class: :bang,
-    reason: "default/0's twin, for a host's boot"
-  },
-  %{
     at: {Macaw.Registry, :from_config!, 1},
     class: :bang,
     reason: "from_config/1's twin"

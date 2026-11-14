@@ -474,13 +474,13 @@ Surface.validate(wall, registry, sources)
 #=> {:error, [{[:layout], {:unknown, :layout}}]}
 ```
 
-**The host's registry** usually comes from its configuration:
-`config :macaw, packages: [...], layouts: [...]`. `Macaw.Registry.default/0` builds it on its
-first call, `Macaw.Builtin` always among the packages, and keeps it, rebuilding it only
-when the configuration changes; `Macaw.Registry.from_config/1` builds one from a keyword list
-of the same keys. Both answer `{:ok, registry}` or every fault of the configuration, and
-each has a `!` twin that raises instead, for a host's boot. `Macaw.Surface.show/2` uses
-the default unless it's given `registry:`.
+**The host's registry** usually comes from its configuration, a keyword list of
+`packages: [...]` and `layouts: [...]` the host keeps under its own app.
+`Macaw.Registry.from_config/1` builds one from it, `Macaw.Builtin` always among the
+packages, answering `{:ok, registry}` or every fault of the configuration, and its `!`
+twin raises instead, for a host's boot (chapter 10). Macaw reads no configuration itself:
+the host builds the registry once and passes it. `Macaw.Surface.show/2` given no
+`registry:` validates against the built-in registry, `Macaw.Registry.from_config([])`.
 
 ```elixir
 Registry.from_config(packages: []) == {:ok, registry}
@@ -921,10 +921,9 @@ on top of fetching's:
 
 `Macaw.Surface.show(surface, env)` validates, fetches and renders in one call, answering
 `{:ok, html}` or the faults: the surface's, the options', by key, then validation's. It
-takes the same options, with defaults a host would otherwise restate: `registry:`
-(`Macaw.Registry.default/0`), `now:` (one clock read, in that call), `ceiling:`
-(`config :macaw, :ceiling`, a fault with neither) and `mode:` (`:socketless`, or from a
-LiveView's `socket:`, chapter 10). Only `sources:` is required. It renders exactly what `validate/3` then `render/2` render, given the same
+takes the same options, with defaults a host would otherwise restate: `registry:` (the
+built-in registry), `now:` (one clock read, in that call) and `mode:` (`:socketless`, or
+from a LiveView's `socket:`, chapter 10). `sources:` and `ceiling:` are required. It renders exactly what `validate/3` then `render/2` render, given the same
 `now`.
 
 Splitting fetch from render lets you fetch once and render twice: say, a page and its

@@ -2,8 +2,29 @@
 
 ## Unreleased
 
+### Upgrading from 0.5.0
+
+1. **macaw reads no configuration: `config :macaw, packages:, layouts:, ceiling:` is ignored** (#319, #325, spec/00 §4.4 rule 3). Build the registry once at boot and pass it, with the ceiling, to `Macaw.Surface.show/2`:
+
+   ```elixir
+   # config/config.exs: your app's own key
+   config :my_app, :macaw, packages: [MyApp.Components], ceiling: 1_000
+
+   # at boot (MyApp.Application.start/2): a bad package fails here
+   registry = Macaw.Registry.from_config!(Application.fetch_env!(:my_app, :macaw))
+
+   # every call
+   Macaw.Surface.show(surface, sources: sources, registry: registry, ceiling: 1_000)
+   ```
+
+   - `Macaw.Registry.default/0` and `default!/0` are removed. Use `from_config/1` and `from_config!/1`, which already took the same keys as a keyword list.
+   - `show/2` without `registry:` now validates against the built-in registry (`Macaw.Registry.from_config([])`), so a surface naming another package's component answers `:unknown_component` until you pass yours.
+   - `show/2` without `ceiling:` answers `{:error, [{[:ceiling], :required}]}`, whatever the configuration says.
+   - The tutorial's chapter 10 shows a `MyApp.Boot` that builds the registry and keeps it.
+
 ### Changes
 
+- **Breaking: macaw reads no application environment** (#319, #325, spec/00 §4.4 rule 3, spec/12 §1.1, spec/06 §3.7). `Registry.default/0` read `config :macaw, packages:, layouts:` and kept the registry in `:persistent_term`, and `show/2` fell back to `config :macaw, :ceiling`, so tests sharing the node shared them. Both are gone, and `ci/rules_allowlist.exs` keeps only the `:hang` fixture's sleep. See "Upgrading from 0.5.0".
 - **CI: a failed stress run names its failing tests** (#320, #326). `ci/stress.exs` finds ExUnit's failure blocks anywhere in a failed run's output, where log lines can bury them past the tail, and prints them before the tail. Its report ends with a tally: each failing test once, with the number of runs it failed in.
 - **CI: a weekly schedule runs the suite under load** (#280, #315, spec/00 §4.4). `ci/stress.exs`, the family's copy, runs `mix test` 18 times, six at once, each with its own seed, and a failed run names the seed that reproduces it. The `stress` job runs only on the schedule whose `STRESS` variable is `true`.
 - **New: a surface document's URLs are the host's to allow** (#244, #318, spec/06 §3.1). `Surface.from_map/2` and `from_json/2` take `urls:`, a `Macaw.Layers.Url.Policy`, and hold every URL a document holds to it, closed by default, so the two readers answer one document alike. Before, `from_json/2` read under the closed policy with no way to open it, and `from_map/1` checked no URL. `from_map/1` is still the closed policy, so a document holding a URL that read with `from_map/1` now answers `{:url, reason}` at its path: pass `urls:`.

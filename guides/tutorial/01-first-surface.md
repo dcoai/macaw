@@ -171,20 +171,14 @@ elsewhere. The headers come from the schema: a field's `label` with its unit aft
 (`Median latency (ms)`), or its name when it has no label. Layout is done with classes
 (`mw-stack`, `mw-cell`) from static stylesheets you serve (step 4).
 
-### Configuring the host
+### What the host passes
 
-An application sets what every surface shares once, in `config/config.exs`:
-
-```
-import Config
-
-config :macaw, ceiling: 1_000
-```
-
-With that, `show/2` takes the ceiling from the configuration, and a call needs only
-`sources:`. Without either, `show/2` answers `{:error, [{[:ceiling], :required}]}`: a host
-that never chose a ceiling is misconfigured. The same configuration lists the component
-packages your documents may use, `packages: [...]`, which chapter 6 adds to.
+Macaw reads no configuration of its own: what a call needs, it is given. Without
+`ceiling:`, `show/2` answers `{:error, [{[:ceiling], :required}]}`, because a host that
+never chose a ceiling has made a mistake, and a limit is never silently off. Without
+`registry:`, it validates against the built-in components alone. An application keeps
+both in its own configuration and passes them on every call (chapter 10), along with the
+component packages your documents may use, which chapter 6 adds to.
 
 ## Step 3: what the five lines expand to
 
@@ -196,11 +190,12 @@ time, with each default made explicit.
 A **registry** lists the components and layouts a host allows its documents to use. It's
 closed by default: a component is only available when its package is listed. The core's
 built-in components (the feed, the meter, the record, the stat, the status grid and the
-table) are the package `Macaw.Builtin`, which the host's default registry always holds,
-whatever the configuration lists:
+table) are the package `Macaw.Builtin`, which a registry built from a configuration
+always holds, whatever the configuration lists. With none, it is the built-in registry,
+the one `show/2` uses when it is given no `registry:`:
 
 ```elixir
-registry = Macaw.Registry.default!()
+registry = Macaw.Registry.from_config!([])
 
 Macaw.Registry.components(registry)
 #=> [
@@ -216,12 +211,11 @@ Macaw.Registry.layouts(registry) |> Enum.map(fn {name, _module} -> name end)
 #=> ["areas", "flow", "grid", "stack"]
 ```
 
-`Macaw.Registry.default/0` builds the registry from `config :macaw, packages: [...]` on
-its first call and keeps it, answering `{:ok, registry}` or the configuration's faults;
-`default!/0` answers the registry or raises, so a host calls it as it boots and a
-misconfigured package fails the boot. `show/2` uses the default unless you pass
-`registry:`, and answers a bad configuration's faults. To build one yourself,
-`Macaw.Registry.new!([Macaw.Builtin])` lists the packages explicitly (chapter 4).
+`Macaw.Registry.from_config/1` builds a registry from a host's configuration,
+`packages: [...]` and `layouts: [...]`, answering `{:ok, registry}` or the configuration's
+faults; `from_config!/1` answers the registry or raises, so a host calls it as it boots
+and a misconfigured package fails the boot (chapter 10). `Macaw.Registry.new!([Macaw.Builtin])`
+lists the packages explicitly (chapter 4).
 
 ### The surface
 
@@ -351,8 +345,8 @@ LiveView applies the click.
 
 - A **source** describes its data (a schema) and fetches rows (a delivery).
 - A **registry** is the closed list of components and layouts your host allows;
-  `Macaw.Registry.default/0` builds it from your configuration, with the built-in
-  components.
+  `Macaw.Registry.from_config!/1` builds it from your configuration at boot, with the
+  built-in components, and `show/2` is passed it.
 - A **surface** is a document of **cells** under a **layout**; each cell names a
   component and binds its slots to sources by name.
 - `build!/2 |> show/2` is the short form; it expands to `new/1` with derived names, a

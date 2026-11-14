@@ -45,6 +45,9 @@ defmodule Macaw.MixProject do
         main: "readme",
         extras: ["README.md" | @tutorial] ++ ["CHANGELOG.md"],
         groups_for_extras: [Tutorial: @tutorial],
+        # The changelog is history: it names functions a release removed, which render
+        # unlinked. Every other page is held to no warning (the docs job, #317).
+        skip_undefined_reference_warnings_on: ["CHANGELOG.md"],
         source_ref: "v#{@version}",
         logo: "brand/logo/macaw_scarlet.svg",
         assets: %{"brand/logo" => "brand/logo"}

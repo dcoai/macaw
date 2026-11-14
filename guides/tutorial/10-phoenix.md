@@ -19,36 +19,50 @@ the sources and components from chapters 1 to 6.
 
 ## Configuration
 
-What every surface in the app shares goes in `config/config.exs`: the component packages
-documents may use (`Macaw.Builtin` is always among them), any layouts you add, and the
-row ceiling:
+What every surface in the app shares goes in your app's own configuration, in
+`config/config.exs`: the component packages documents may use (`Macaw.Builtin` is always
+among them), any layouts you add, and the row ceiling. Macaw reads no configuration of
+its own, as no Macaw library reads the application environment: your app reads it and
+passes what Macaw needs.
 
 ```
 import Config
 
-config :macaw,
+config :my_app, :macaw,
   packages: [MyApp.Components],
   ceiling: 1_000
 ```
 
-`Macaw.Registry.default/0` builds the registry from it on its first call and keeps it,
-answering `{:ok, registry}` or the configuration's faults. Call its `!` twin,
-`default!/0`, once from your application's `start/2`, before the endpoint starts, so a
-misconfigured package fails the boot rather than the first request:
+`Macaw.Registry.from_config/1` builds a registry from such a list, answering
+`{:ok, registry}` or the configuration's faults. Build it once from your application's
+`start/2`, before the endpoint starts, with its `!` twin, so a misconfigured package fails
+the boot rather than the first request, and keep it where your app keeps such things:
 
 ```elixir
 defmodule MyApp.Boot do
   @moduledoc "What `MyApp.Application.start/2` runs before its children."
-  def macaw!, do: Macaw.Registry.default!()
+
+  @doc "Builds the app's registry from its configuration and keeps it."
+  def macaw! do
+    registry = Macaw.Registry.from_config!(config())
+    :persistent_term.put({__MODULE__, :registry}, registry)
+    registry
+  end
+
+  @doc "The registry `macaw!/0` built."
+  def registry, do: :persistent_term.get({__MODULE__, :registry})
+
+  @doc "The most rows any slot may receive."
+  def ceiling, do: Keyword.fetch!(config(), :ceiling)
+
+  defp config, do: Application.fetch_env!(:my_app, :macaw)
 end
 ```
 
-The configuration is application environment, so a test, or a session without the
-file, can set the same keys; `default/0` rebuilds the registry when they change:
+A session without the file sets the same key, then boots:
 
 ```elixir
-Application.put_env(:macaw, :packages, [MyApp.Components])
-Application.put_env(:macaw, :ceiling, 1_000)
+Application.put_env(:my_app, :macaw, packages: [MyApp.Components], ceiling: 1_000)
 
 MyApp.Boot.macaw!() |> Macaw.Registry.packages()
 #=> [Macaw.Builtin, MyApp.Components]
@@ -98,13 +112,14 @@ defmodule MyApp.Dashboards do
   `Macaw.Surface.show/2`'s: `socket:` for a LiveView's mode, `now:`, `theme:`, …
   """
   def show(surface, viewer, opts \\ []) do
-    Surface.show(surface, [sources: sources(), viewer: viewer] ++ opts)
+    env = [sources: sources(), viewer: viewer, registry: MyApp.Boot.registry(), ceiling: MyApp.Boot.ceiling()]
+    Surface.show(surface, env ++ opts)
   end
 end
 ```
 
-`show/2` does the rest: it validates against `Macaw.Registry.default/0`, takes the ceiling
-from the configuration, and fetches and renders. The clock is read once, in that call, on
+`show/2` does the rest: it validates against the registry it is given, holds each slot
+to the ceiling, and fetches and renders. The clock is read once, in that call, on
 the host's side, and every source and component on the surface sees that one instant. A
 test passes its own `now:`, so its output never depends on the clock:
 
@@ -235,7 +250,7 @@ defmodule MyApp.Styles do
   alias Macaw.Layers.Theme
 
   def all do
-    {:ok, status} = Macaw.Surface.validate(MyApp.Dashboards.status(), Macaw.Registry.default!(), MyApp.Dashboards.sources())
+    {:ok, status} = Macaw.Surface.validate(MyApp.Dashboards.status(), MyApp.Boot.registry(), MyApp.Dashboards.sources())
     Enum.uniq([Macaw.Surface.stylesheet(status), table(), themes()])
   end
 
@@ -302,11 +317,12 @@ library, sets security headers; it isn't required.)
 
 ## Pitfalls
 
-- **Building a registry per request.** `Macaw.Registry.default/0` builds it once, from
-  the configuration, and keeps it; call it at boot so a bad package fails there.
+- **Building a registry per request.** Build it once, at boot, from your configuration
+  (`MyApp.Boot.macaw!/0`), and pass it; a bad package fails there.
+- **No registry.** Without `registry:`, `show/2` validates against the built-in registry
+  alone, so a document naming one of your components answers `:unknown_component`.
 - **No ceiling.** `show/2` answers `{:error, [{[:ceiling], :required}]}` without
-  `ceiling:` or `config :macaw, :ceiling`: choose the most rows a slot may receive, once,
-  in the configuration.
+  `ceiling:`: choose the most rows a slot may receive, once, in your configuration.
 - **Credentials in documents.** Documents name sources; `sources/0` is where names become
   configured structs. Keep secrets in your app's configuration.
 - **Validating with a viewer.** Validation never sees one; pass `viewer:` to `show/2`
@@ -322,8 +338,8 @@ library, sets security headers; it isn't required.)
 
 ## Recap
 
-- `config :macaw, packages:, ceiling:` configures the host; `Macaw.Registry.default/0`
-  builds the registry from it at boot.
+- `config :my_app, :macaw` holds the packages and the ceiling; `Macaw.Registry.from_config!/1`
+  builds the registry from it at boot, and every `show/2` is passed it and the ceiling.
 - One module of your app holds the source map and the documents, and shows them with
   `Macaw.Surface.show/2`.
 - A surface's HTML is a safe value: output it in any HEEx template.

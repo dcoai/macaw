@@ -518,10 +518,12 @@ defmodule Macaw.Surface do
   `env` is as `fetch/2` and `render/3` take it, with defaults a host would otherwise
   restate on every call:
   - `sources:`, given once, required;
-  - `registry:`, `Macaw.Registry.default/0` unless given;
+  - `registry:`, the built-in registry (`Macaw.Registry.from_config([])`) unless given, so
+    a surface naming another package's component needs the host's registry;
   - `now:`, one clock read here, in this host-side call, unless given (never in a source
     or a component);
-  - `ceiling:`, `config :macaw, :ceiling` unless given;
+  - `ceiling:`, required: the most rows a slot may receive is the host's to choose, and a
+    limit is never silently off;
   - `mode:`, `:socketless` unless given, or, given a LiveView `socket:`, `:live` once it is
     connected and `:socketless` before, as `Phoenix.LiveView.connected?/1` reads it;
   - `state:`, the surface's `%Macaw.State{}`, or every state source at its initial value
@@ -530,17 +532,15 @@ defmodule Macaw.Surface do
 
   A surface that isn't one answers its own faults. An env that can't show it answers every
   fault of the env, by its key: `{[:sources], :required}` (or `{:type, :map}`),
-  `{[:registry], {:type, :registry}}`, `{[:ceiling], :required}` when neither the env nor
-  the config gives a ceiling, and a value given that can't be used, the config's ceiling
-  among them: `{[:ceiling], {:type, :pos_integer}}`, `{[:now], {:type, :time}}`, `{[:width],
+  `{[:registry], {:type, :registry}}`, `{[:ceiling], :required}`, and a value given that
+  can't be used: `{[:ceiling], {:type, :pos_integer}}`, `{[:now], {:type, :time}}`, `{[:width],
   {:type, :pos_number}}`, the same at `[:row_height]`, `{[:timeout], {:type,
   :non_neg_integer}}`, and a context's faults at `[:mode]`, `[:theme]` and
   `[:heading_level]`, a `links:` it can't use by key (`{[:links], {:type, :keyword}}`,
   `{[:links, key], :unknown_key}`, `{[:links, :params], {:type, :map}}`, `{[:links, :to],
   :required}` and `{[:links, :to], :not_a_function}`), and `{[:state], {:type, :state}}`.
   An env that isn't a keyword list
-  is `{[], {:type, :keyword}}`. A configured registry that can't be built answers
-  `Macaw.Registry.default/0`'s faults under `[:registry]`. Then validation's faults; then a
+  is `{[], {:type, :keyword}}`. Then validation's faults; then a
   state of another surface, `{[:state], {:surface_mismatch, name}}`, or, with no state,
   `Macaw.State.new/2`'s faults.
   """
@@ -576,13 +576,8 @@ defmodule Macaw.Surface do
         :error -> [{[:sources], :required}]
       end
 
-    ceiling = Keyword.get_lazy(env, :ceiling, fn -> Application.get_env(:macaw, :ceiling) end)
-    c = if ceiling == nil, do: [{[:ceiling], :required}], else: []
-
-    judged =
-      if c == [], do: Keyword.put(env, :ceiling, ceiling), else: Keyword.delete(env, :ceiling)
-
-    values = Macaw.Surface.Env.fetch_faults(judged) ++ Macaw.Surface.Env.render_faults(judged)
+    c = if Keyword.has_key?(env, :ceiling), do: [], else: [{[:ceiling], :required}]
+    values = Macaw.Surface.Env.fetch_faults(env) ++ Macaw.Surface.Env.render_faults(env)
 
     t =
       case Keyword.get(env, :state) do
@@ -595,7 +590,7 @@ defmodule Macaw.Surface do
       [] ->
         {:ok,
          env
-         |> Keyword.merge(registry: registry, ceiling: ceiling)
+         |> Keyword.put(:registry, registry)
          |> Keyword.put_new_lazy(:now, &DateTime.utc_now/0)
          |> Keyword.put_new_lazy(:mode, fn -> mode(Keyword.get(env, :socket)) end)}
 
@@ -604,17 +599,10 @@ defmodule Macaw.Surface do
     end
   end
 
-  # The registry given, else the configured one; a configuration that can't build one
-  # answers its faults under `:registry`.
+  # The registry given, else the built-in one, built from no configuration.
   defp shown_registry({:ok, %Macaw.Registry{} = registry}), do: {registry, []}
   defp shown_registry({:ok, _other}), do: {nil, [{[:registry], {:type, :registry}}]}
-
-  defp shown_registry(:error) do
-    case Macaw.Registry.default() do
-      {:ok, registry} -> {registry, []}
-      {:error, faults} -> {nil, for({path, reason} <- faults, do: {[:registry | path], reason})}
-    end
-  end
+  defp shown_registry(:error), do: {Macaw.Registry.from_config!([]), []}
 
   # A LiveView socket is connected once it has a transport process (connected?/1's rule).
   defp mode(nil), do: :socketless
