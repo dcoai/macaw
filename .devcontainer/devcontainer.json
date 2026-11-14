@@ -1,0 +1,8 @@
+{
+  // Built from the Dockerfile beside this file; see the comments there.
+  "build": { "dockerfile": "Dockerfile" },
+  "containerUser": "dco",
+  // Runs on each new container. Hex and rebar land in the session's home,
+  // which persists, so this is quick after the first time.
+  "postCreateCommand": "mix local.hex --force --if-missing && mix local.rebar --force --if-missing"
+}
