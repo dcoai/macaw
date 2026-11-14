@@ -4,6 +4,7 @@
 
 ### Changes
 
+- **CI: a failed stress run names its failing tests** (#320, #326). `ci/stress.exs` finds ExUnit's failure blocks anywhere in a failed run's output, where log lines can bury them past the tail, and prints them before the tail. Its report ends with a tally: each failing test once, with the number of runs it failed in.
 - **CI: a weekly schedule runs the suite under load** (#280, #315, spec/00 §4.4). `ci/stress.exs`, the family's copy, runs `mix test` 18 times, six at once, each with its own seed, and a failed run names the seed that reproduces it. The `stress` job runs only on the schedule whose `STRESS` variable is `true`.
 - **New: a surface document's URLs are the host's to allow** (#244, #318, spec/06 §3.1). `Surface.from_map/2` and `from_json/2` take `urls:`, a `Macaw.Layers.Url.Policy`, and hold every URL a document holds to it, closed by default, so the two readers answer one document alike. Before, `from_json/2` read under the closed policy with no way to open it, and `from_map/1` checked no URL. `from_map/1` is still the closed policy, so a document holding a URL that read with `from_map/1` now answers `{:url, reason}` at its path: pass `urls:`.
 - **Docs: the Hex docs build without a warning, and CI holds them to it** (#290, #317). The guides and the CHANGELOG wrote Registry.default/0, from_config/1 and new/2 short, which ExDoc resolved to Elixir's own `Registry`, so hexdocs rendered them unlinked. They now say `Macaw.Registry`. A `docs` job runs `mix docs --warnings-as-errors`.
