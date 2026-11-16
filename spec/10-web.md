@@ -31,7 +31,7 @@ object-src 'none'; base-uri 'none'; frame-ancestors 'none'
 
 **A standalone file is not a page.** Output (an SVG file, a PNG rendered from one, a print-to-file PDF) must render alone, and no page CSP applies to it, so it carries its own `<style>` inside the document. The output target decides, with no setting: markup for a page is strict, and a standalone file is self-contained.
 
-What this asks of visualize (visualize#944): inline styles become classes, per-design motion becomes generated stylesheets, dark mode is the theme class, the `:js` canvas path is removed, map tiles come through the proxy, and every chart is complete SVG in the first render.
+What this asks of visualize's visuals, now `macaw_frame`'s (visualize#944, #334): inline styles become classes, per-design motion becomes generated stylesheets, dark mode is the theme class, the `:js` canvas path is removed, map tiles come through the proxy, and every chart is complete SVG in the first render ([macaw_frame 10](https://github.com/dcoai/macaw_frame/blob/main/spec/10-rendering.md)). `macaw_live` serves the proxy and the generated stylesheets ([macaw_live 06](https://github.com/dcoai/macaw_live/blob/main/spec/06-assets.md#live-assets)).
 
 ### 1.1 The asset proxy {#web-proxy}
 

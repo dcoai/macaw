@@ -97,15 +97,22 @@
 | Collpa | template `{:slot, …}` | **hole** |
 | metresis | collector "sources" | **collectors** |
 | metresis | family "binding" code | another name (its own choice) |
+| visualize | a chart, map or diagram as a whole | **Frame** (a component of `macaw_frame`) |
+| visualize | a mark | **layer**, of a registered **layer kind** |
+| visualize | a frame's coordinate system (cartesian, polar, geo, layout, facet) | **coordinate model** |
+| visualize | its drawing library (scales, shapes, layouts, geo, scene, backends) | **`Macaw.Draw`**, never "the engine" |
 | visualize | a design's internal "layout" | **frame grid** |
 | visualize | hierarchy and network layouts | **graph layouts** |
-| visualize | `Chart.Schema` | renamed when the kernel moves ([00](00-overview.md#overview-order) step 2) |
+| visualize | `Chart.Schema`, its validator, codec and migrations | the **frame document type**, a `macaw_layers` document type ([macaw_frame 02](https://github.com/dcoai/macaw_frame/blob/main/spec/02-document.md)) |
 | visualize | `Visualize.Event` | **event** (`Macaw.Data.Event`, visualize#941) |
 | visualize | a design's `:var` | **parameter** |
 | visualize | `drill` | **cell actions** |
 | visualize | sync group | **local scope** key |
-| visualize | `Board.Snapshot` | **printout** (`Visualize.Printout`, visualize#947) |
-| visualize | `Board.Export` | **output** (`Visualize.Output`) |
+| visualize | `Board.Snapshot` | **printout**: a bundle, a state snapshot, a captured static source and a `:socketless` render with the print layer |
+| visualize | `Board.Export` | **output**: a render target of `Macaw.Draw` (SVG, PNG) |
+| visualize | `Board.Server`, the cell processes | `macaw_live`'s **contained cells** |
+| visualize | the interaction holder (`Interaction`) | `Macaw.State` |
+| visualize | `TileProxy` | a component's **proxy routes** through the asset proxy |
 | visualize | "kind" for fragments and frames | **document type**, **frame type** |
 | visualize | a design's theme slots | **theme roles** |
 | Macaw | `macaw_records` | **`macaw_edit`** ("record" means the replay artifact only) |

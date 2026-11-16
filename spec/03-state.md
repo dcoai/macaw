@@ -366,12 +366,12 @@ two cells on one surface writing selection share one value identified by the sur
 - **How components share it:** only through the **client bus** ([10](10-web.md#web-bus)), keyed by scope name. Each component declares the keys it reads and writes, and the domain type each carries (`local: [hover: :x_domain]`, [macaw_component 01 §1.5](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-state)).
 - **Values are domain values** (a time, an identity), never pixels, so a map and a chart share a hover.
 - **It is not a back door,** because it is declared ([00](00-overview.md#overview-goals)). When a local value must count (a finished brush), the component emits an event that writes a real state source.
-- visualize's sync groups are local scope keys (macaw_compose#22, decision 6).
+- visualize's sync groups are local scope keys (macaw_compose#22, decision 6). A Frame's are `<group>`, `<group>.brush`, `<group>.item` and `<group>.view`, named by its cell's `sync` setting ([macaw_frame 01](https://github.com/dcoai/macaw_frame/blob/main/spec/01-components.md#components-surface)).
 
 **`:shared` state has one owner per surface,** across every viewer's process.
-- **The owner** is a process `macaw_live` registers and supervises. It applies events in arrival order and pushes each change through the notification behavior ([00](00-overview.md#overview-goals) goal 3).
+- **The owner** is a process `macaw_live` registers and supervises. It applies events in arrival order and pushes each change through the notification behavior ([00](00-overview.md#overview-goals) goal 3). No viewer applies a `:shared` write itself; the owner's order is everyone's ([macaw_live 04](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-shared)).
 - **Viewers' pages read it** like any source.
-- **The machinery is shared:** it is the same cross-process machinery as cross-page pooling and persistent regions ([14](14-open.md#open-deferred)).
+- **The machinery is shared:** it is the same cross-process machinery as cross-page pooling and persistent regions ([macaw_live 04](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-protocol)).
 
 `:page`, `:region` and `:session` need pages and persistent regions (#165), and `:viewer` and `:session` a host's persistence (#264).
 
@@ -521,7 +521,7 @@ Every source on a page is a node: feeds, derived sources, state sources and expo
 - **Computing is separate from rendering.** A hidden surface (a closed tab, an unopened drawer) still computes whatever others depend on; only its rendering waits.
 - **Provenance:** any value traces back through the graph ("why this number?").
 - **Validation time, not build time.** The graph is built by pure library functions whenever a page document is loaded. In v1 that is at build or boot, and a runtime builder could call the same functions ([06](06-pages.md#pages-runtime)).
-- **Across processes:** a persistent region runs in its own LiveView process, so edges into or out of it cross processes. `macaw_live` carries marked changes between them (an engineering item, [14](14-open.md)).
+- **Across processes:** a persistent region runs in its own LiveView process, so edges into or out of it cross processes. `macaw_live` carries marked changes between them ([macaw_live 04](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-regions)).
 
 ## 7. Links: identity equivalence {#state-links}
 
@@ -541,4 +541,4 @@ links:
 - **Schemas still declare identity** ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-data)); links only say which differently named identity fields are the same.
 - Links are validated: each linked field (the left side) must be a declared identity field of a source on the surface; the canonical name (the right side) is any name; and every field linked to one name must have the same type.
 
-Standalone, an adopter's own holder plays the surface's role (visualize's `Visualize.Interaction`, visualize#941). (macaw_compose#22, R8.)
+Standalone, an adopter's own holder plays the surface's role. visualize's `Visualize.Interaction` is not carried into Macaw: a `macaw_frame` Frame writes `Macaw.State` like any component ([macaw_frame 05](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md)). (macaw_compose#22, R8; #334.)

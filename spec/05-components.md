@@ -63,7 +63,7 @@ A **container** is a component of kind `:container` whose content is surfaces: t
 - Panes **render** lazily, but **compute** whatever other nodes depend on ([03](03-state.md#state-dag)).
 - **Opening a pane is a view change** (a step), never navigation.
 - Each container type follows its accessibility pattern ([10](10-web.md#web-a11y)).
-- **A container may position its panes by its own coordinate model.** A visualize scene is one visual; the live elements embedded in it (a terminal, a chart) are its panes, placed in scene coordinates. Its camera and breakpoints are state sources, and its playhead is the `window` with `as_of` ([03](03-state.md#state-sources)), so they are recorded and shareable like any other state. (macaw_compose#22, R20.)
+- **A container may position its panes by its own coordinate model.** Scene is such a container, and belongs to the core or `macaw_live`, since its panes need the core's cell machinery; it draws its own furniture through `Macaw.Draw` ([macaw_frame 01](https://github.com/dcoai/macaw_frame/blob/main/spec/01-components.md#components-scene), #334). A scene is one visual; the live elements embedded in it (a terminal, a chart) are its panes, placed in scene coordinates. Its camera and breakpoints are state sources, and its playhead is the `window` with `as_of` ([03](03-state.md#state-sources)), so they are recorded and shareable like any other state. (macaw_compose#22, R20.)
 - **Nesting** is only through containers, to a **depth of 3** (surface → container → surface …). A surface's grid never directly contains a grid.
 
 ## 6. Packaging {#components-packaging}
@@ -81,7 +81,7 @@ Components ship in packages, which bring their own dependencies (Macaw never imp
 - **the feed** (§6.6): time-ordered rows, newest first, reading load `:scan`.
 
 **Expected packages:**
-- **visualize:** its visuals (charts, maps, scenes) implement the contract **from visualize itself**, as `Visualize.Macaw.*` in `visualize_live`, compiled when `macaw_component` is present ([00](00-overview.md) goal 6; visualize#946). Its visual table stays for standalone use and image output;
+- **`macaw_frame`:** the Frame (every chart, map and diagram, `:contained`), the Sparkline and the shared Legend, with registered layer kinds and catalogs ([macaw_frame's spec](https://github.com/dcoai/macaw_frame/blob/main/spec/README.md), #334). It supersedes the earlier plan of `Visualize.Macaw.*` inside visualize (visualize#946);
 - **metresis:** dashboard and panel components, plus its shaping functions, so remote hosts can draw them (metresis#556);
 - **`macaw_edit`:** data-editing components ([13](13-writes.md));
 - **components built on ryutronic:** wizards, durable jobs, an assistant.

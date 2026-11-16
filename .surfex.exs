@@ -46,6 +46,8 @@
     "Macaw.Component.Slot.check/3" => "macaw_component's binding check",
     "Macaw.Component.Slot.resolve/3" => "macaw_component's binding resolution",
     "Macaw.Live" => "macaw_live, the LiveView runtime, a library above this one",
+    "Macaw.Frame" => "macaw_frame, the visual components, a library beside this one (#334)",
+    "Macaw.Draw" => "macaw_frame's drawing library (#334)",
     "Macaw.Plug" => "macaw_plug, a host library",
     "Macaw.Host" => "macaw_host, a host library",
     "Macaw.Auth" => "macaw_auth, a host library",
