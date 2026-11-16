@@ -471,6 +471,24 @@ defmodule Macaw.Surface do
 
   # -- fetching and rendering ---------------------------------------------------------------
 
+  @typedoc "A slot's reader (`readers/2`): what fetching asks for it, or why it asks nothing."
+  @type reader ::
+          {:source, String.t(), Macaw.Data.Source.Request.t()}
+          | {:derived, String.t(), Macaw.Data.Source.Request.t()}
+          | {:state, String.t()}
+          | {:invalid, [Fault.t(), ...]}
+
+  @typedoc "One slot's reader in `readers/2`'s answer, with its cell and slot."
+  @type reader_entry :: %{
+          cell: String.t(),
+          slot: String.t(),
+          reader: reader(),
+          clamped: boolean()
+        }
+
+  @typedoc "A reader's status, as `drawn/2` reads it."
+  @type reader_status :: :live | :loading | :stale | {:down, term()} | {:invalid, [Fault.t()]}
+
   @doc """
   Each cell's deliveries and drawn state (spec/06 §3.5): `%{cell => %{deliveries:, drawn:}}`.
   `env`: `sources:` (as given to `validate/3`), `now:` and `ceiling:` (required),
@@ -489,6 +507,54 @@ defmodule Macaw.Surface do
   """
   @spec fetch(Macaw.Surface.Validated.t(), keyword()) :: %{String.t() => map()}
   defdelegate fetch(validated, env), to: Macaw.Surface.Fetch
+
+  @doc """
+  Each slot's reader as `fetch/2` builds it (spec/06 §3.5), pure: `{:ok, readers}` in
+  reading order (each cell in the surface's order, its slots by name), or `{:error,
+  faults}` for an `env` `fetch/2` refuses. `env` is `fetch/2`'s; `timeout:` is judged and
+  otherwise unread. Each reader is `%{cell:, slot:, reader:, clamped:}`, its `reader` one of:
+
+    * `{:source, name, request}`: the host source `name`, asked `request`, a
+      `Macaw.Data.Source.Request` with its params (bound values resolved), window and
+      `as_of`, order (resolved through the slot's binding), budget (at the cell's declared
+      size, clamped to the ceiling), viewer and now;
+    * `{:derived, name, request}`: the same, of a source whose entry is a derived source's
+      output (`Macaw.Data.Derived.Output`);
+    * `{:state, name}`: a slot bound to the state source `name`, delivered from the state
+      and never fetched;
+    * `{:invalid, faults}`: a reader `fetch/2` draws `invalid`, by path from the surface:
+      a bad budget, an order of no shape or naming a field the schema lacks, a bound param
+      the source refuses, a source gone or malformed, or a request they can't make.
+
+  `clamped` is whether the ceiling cut the budget, so the delivery says `reduced_by:
+  :runtime`. `fetch/2` pools the source readers whose requests are equal but for their
+  budgets, at the largest. The faults of an `env` are by key: `{[:ceiling], :required}`,
+  `{[:now], :required}`, `fetch/2`'s bad values, and the state's
+  (`{[:state], {:type, :state}}`, `{:surface_mismatch, name}`, or `Macaw.State.new/2`'s);
+  an `env` that isn't a keyword list is `{[], {:type, :keyword}}`.
+  """
+  @spec readers(Macaw.Surface.Validated.t(), keyword()) ::
+          {:ok, [reader_entry()]} | {:error, [Fault.t(), ...]}
+  defdelegate readers(validated, env), to: Macaw.Surface.Readers
+
+  @doc """
+  A slot's drawn state from its reader's status and its delivery (spec/06 §3.5), the rule
+  `fetch/2` draws by: `{:ok, state}`, or `{:error, faults}` for a status or delivery it
+  doesn't know. `delivery` is the slot's delivery, the last one kept, or `nil`; `status`:
+
+    * `:live`, answered: the delivery's facts in the one precedence, `no_data` for an
+      empty one (or none) whatever else it says, `stale` for `served.stale` (also when
+      capped), `capped` for `capped` or `reduced_by` anything, else `live`;
+    * `:stale`, unanswered past its time: `stale`, unless the delivery is empty;
+    * `:loading` is `loading`; `{:down, reason}` is `down`, but a derived source down with
+      a last good output (`{:down, {:derived, id, kind}}` and a delivery) is `stale`;
+    * `{:invalid, faults}` is `invalid`.
+
+  A cell's state is its slots' highest, `Macaw.Component.Drawn.pick/1`.
+  """
+  @spec drawn(reader_status(), Macaw.Data.Delivery.t() | nil) ::
+          {:ok, Macaw.Component.Drawn.t()} | {:error, [Fault.t(), ...]}
+  defdelegate drawn(status, delivery), to: Macaw.Surface.Readers
 
   @doc """
   The surface's markup (spec/06 §3.6), a safe value: its title at `heading_level:` (`2`),
