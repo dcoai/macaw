@@ -6,10 +6,10 @@ defmodule Macaw.Surface.Readers do
   #
   # A reader is one slot of one cell. Its bound values are resolved first, at the env's
   # `state:` or the initial values (spec/03 §1.4): params bound to a state take its value,
-  # a slot bound to a state is delivered from it, and a slot whose source has a `:time`
-  # window field carries the `window`. Its budget is its component's at its cell's declared
-  # size, clamped to the ceiling, and its order its component's, resolved through the
-  # slot's binding.
+  # a slot bound to a state is delivered from it, and a slot whose source has a window
+  # field of the window's kind carries it (a box as `box`). Its budget is its component's
+  # at its cell's declared size, clamped to the ceiling, and its order its component's,
+  # resolved through the slot's binding.
 
   alias Macaw.Component
   alias Macaw.Component.Drawn
@@ -128,14 +128,15 @@ defmodule Macaw.Surface.Readers do
 
   defp reader(binding, ask, sources, values, env, path) do
     name = binding.source
-    {window, as_of} = Bound.window(binding.description, values, env[:now])
+    asked = Bound.window(binding.description, values, env[:now])
 
     request =
       Request.new(
         params: ask.params,
         order: ask.order,
-        window: window,
-        as_of: as_of,
+        window: asked.window,
+        box: asked.box,
+        as_of: asked.as_of,
         budget: ask.budget,
         viewer: env[:viewer],
         now: env[:now]

@@ -16,9 +16,11 @@ defmodule Macaw.State.Wire do
   @limit 8192
   @keys ~w(instance name value identity)
 
-  # The window's keys on the wire (spec/03 §1.2): a fixed table, so no atom is made.
-  @window %{"last" => :last, "from" => :from, "to" => :to, "as_of" => :as_of}
+  # The window's keys on the wire (spec/03 §1.2) and a box's: fixed tables, so no atom is
+  # made.
+  @window %{"last" => :last, "from" => :from, "to" => :to, "as_of" => :as_of, "box" => :box}
   @window_times [:from, :to, :as_of]
+  @box %{"west" => :west, "south" => :south, "east" => :east, "north" => :north}
 
   # The types whose term JSON can't hold, each read from its one wire form, in type order.
   @read [:time, :point, :color]
@@ -244,24 +246,42 @@ defmodule Macaw.State.Wire do
 
   defp read(_type, _json), do: :error
 
-  # A window's wire form (spec/03 §1.2): `null`, or an object of the four keys, its times
-  # read as times. Whether the keys make a window is `apply/2`'s to judge.
+  # A window's wire form (spec/03 §1.2): `null`, or an object of the five keys, `from` and
+  # `to` a number as it arrived or text read as a time, `as_of` a time, and `box` an object
+  # of its four bounds. Whether the keys make a window is `apply/2`'s to judge.
   defp window(nil), do: {nil, []}
 
   defp window(%{} = json) do
     Enum.reduce(json, {%{}, []}, fn {key, value}, {window, faults} ->
-      case Map.fetch(@window, key) do
-        :error ->
+      case {Map.fetch(@window, key), value} do
+        {:error, _value} ->
           {window, faults ++ [{[:value, key], :unknown_key}]}
 
-        {:ok, atom} when atom in @window_times ->
+        {{:ok, atom}, number} when atom in [:from, :to] and is_number(number) ->
+          {Map.put(window, atom, number), faults}
+
+        {{:ok, atom}, _value} when atom in @window_times ->
           case read_at(value, :time, [:value, key]) do
             {time, []} -> {Map.put(window, atom, time), faults}
             {_json, more} -> {window, faults ++ more}
           end
 
-        {:ok, atom} ->
+        {{:ok, :box}, %{} = box} ->
+          {box, more} = box(box, [:value, key])
+          {Map.put(window, :box, box), faults ++ more}
+
+        {{:ok, atom}, _value} ->
           {Map.put(window, atom, value), faults}
+      end
+    end)
+  end
+
+  # A box's bounds as they arrived, each key through the fixed table.
+  defp box(json, path) do
+    Enum.reduce(json, {%{}, []}, fn {key, value}, {box, faults} ->
+      case Map.fetch(@box, key) do
+        {:ok, atom} -> {Map.put(box, atom, value), faults}
+        :error -> {box, faults ++ [{path ++ [key], :unknown_key}]}
       end
     end)
   end

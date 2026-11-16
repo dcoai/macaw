@@ -77,10 +77,16 @@ a surface with state round-trips equal through its map and JSON forms, a host in
   - **Written by an event that carries an identity:** every event a component emits that has a non-`nil` `identity` writes it, when that component declares `writes` of `selection`. A pick writes the item's declared identity ([macaw_data 01 §8](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-event)).
   - **Cleared by a `set` action** whose value is `nil` (§1.3).
   - **One selection per scope instance.** Two tables on one surface that both write `selection` share one selection (§2).
-- **`window`** is a window (`:window`): `nil` (everything), `%{last: seconds}` or `%{from: t, to: t}` in UTC, with an optional `as_of` instant that reads the data as it was then ([08](08-records.md#records-requery)).
+- **`window`** is a window (`:window`), with an optional `as_of` instant that reads the data as it was then ([08](08-records.md#records-requery)):
+  - `nil`, everything;
+  - a time window, `%{last: seconds}` (a positive number) or `%{from: t, to: t}` in UTC;
+  - a numeric range, `%{from: n, to: n}` of two numbers, as a brush over a `:number` axis writes it ([macaw_frame 05 §6.1](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md#data-brush));
+  - a box, `%{box: %{west, south, east, north}}` in degrees, as a geographic pan writes it ([macaw_frame 05 §6.4](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md#data-pan)): the request's `box` as macaw_data judges it, latitudes −90 to 90 with `south` at most `north`, longitudes −180 to 180, `west` east of `east` crossing the antimeridian.
+
+  In each range `from` is not after `to`, and both ends are of one kind: two numbers, or two UTC times.
   - **Written by an event that carries a window and no identity:** an event a component emits with a `nil` `identity` whose `value` is `nil` or a map writes it, when that component declares `writes` of `window`. A `nil` value clears the window to everything, and a map that isn't a window is `{:type, :window}` at `[:state, "window"]`, the state unchanged.
-  - **Applies only where there is a time field.** A slot reads the window only when its source's schema has a `:time` window field ([macaw_data 01 §1.5](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-window)). A slot with no such field ignores it: it is neither re-fetched nor changed.
-  - **How a slot reads it:** its request's `window` is `[from, to]` ([macaw_data 01 §2.3](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-request)). `%{from, to}` gives it directly. `%{last: seconds}` is `[now - seconds, now]`, against the surface's now as `fetch/2` takes it. `nil` gives no window. `as_of` goes in the request's `as_of`, for a source that supports `:as_of`.
+  - **Applies only where its kind of field is.** A slot reads the window only when its source's schema has a window field the window is of ([macaw_data 01 §1.5](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-window)): a time window a `:time` field, a numeric range a `:number` field, a box a `:point` field. Any other slot reads no window: its request is unchanged by it, and a slot with no window field is never re-fetched for it.
+  - **How a slot reads it:** a time window or a numeric range is its request's `window`, `[from, to]`, and a box its request's `box` ([macaw_data 01 §2.3](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-request)). `%{from, to}` gives the range directly. `%{last: seconds}` is `[now - seconds, now]`, against the surface's now as `fetch/2` takes it. `nil` gives no window. `as_of` goes in the request's `as_of` where the window reaches, for a source that supports `:as_of`.
 - **A scene's playhead** is the window plus `as_of`.
 
 The other standard sources wait for their slices (§1.7).
@@ -91,6 +97,10 @@ selection and window exist undeclared at :surface scope starting nil; an event w
 
 ```test:state-window-time
 a window change reaches the requests of slots whose source has a :time window field, a last window resolved against the surface's now, and leaves slots without one unfetched and unchanged
+```
+
+```test:state-window-shapes
+window takes a time window, a numeric range and a box, each with an optional as_of, through apply/2, the wire and persistence; an inverted or mixed range, a box out of range or with a missing or extra bound, an unknown key and a value of no window shape are {:type, :window} or the key's fault, the state unchanged; over generated windows apply/2 never raises
 ```
 
 ### 1.3 Writing state: events and actions {#state-actions}
@@ -238,7 +248,7 @@ It holds no process, no clock and no reference to a host, so two states built fr
   - **Each value is judged as `restore/3` judges a stored one** ([§3.2](#state-persistence-restore)), though it is already a term, never text: one that can't be used is dropped and named in `dropped`, never raised, and every other is put, in name order.
   - **Its faults,** at `[:state, name]`: a name the surface has no source by, `{:unknown_state, name}`; a value not of the type, `{:type, type}`; one outside its values, `{:not_allowed, value}`; one a bound request param refuses, the param's faults at its path. Values that aren't a map are `{[:state], {:type, :map}}`, and nothing is put.
 - **`Macaw.State.affected/2`**, of a state and the changed names, answers `%{fetch: [{cell, slot}], render: [cell]}`. Both lists are in the surface's reading order. It lists what a change of the named states makes stale, so a host fetches and renders only those:
-  - **`fetch`:** the slots whose request params are bound to a changed state; the slots of a cell with a setting bound to a changed state, since the order and budget its component asks for read its settings; the slots bound to a changed state, delivered again from it rather than fetched; and, when `window` changed, the slots whose source has a `:time` window field;
+  - **`fetch`:** the slots whose request params are bound to a changed state; the slots of a cell with a setting bound to a changed state, since the order and budget its component asks for read its settings; the slots bound to a changed state, delivered again from it rather than fetched; and, when `window` changed, the slots whose source has a window field, of any kind, since a change from one kind to another takes the window off the slots of the kind it held (§1.2);
   - **`render`:** the cells with a setting bound to a changed state, and every cell with a slot in `fetch`.
   - A name the state has no source by is ignored, and so `affected(state, [])` is `%{fetch: [], render: []}`.
   - **It costs the readers of the changed names, never a walk of every reader.** Validation builds, once, each state name's readers: the slots and cells above, in reading order. `affected/2` reads the changed names' entries only, so a host's per-event work doesn't grow with the cells a change leaves alone ([macaw_live 07 §6](https://github.com/dcoai/macaw_live/blob/main/spec/07-performance.md#live-perf-event-cost)).
@@ -253,7 +263,7 @@ apply/2 applies the standard writes and then the cell's set actions in order, se
 ```
 
 ```test:state-affected
-affected/2 lists the slots to fetch and the cells to render for the changed names in reading order: params and slots bound to them, window to slots with a time window field only, and a fetched slot's cell rendered; an unknown name and no change give empty lists
+affected/2 lists the slots to fetch and the cells to render for the changed names in reading order: params and slots bound to them, window to slots with a window field only, and a fetched slot's cell rendered; an unknown name and no change give empty lists
 ```
 
 ```test:state-affected-indexed
@@ -306,10 +316,10 @@ end
     | `:time` | ISO 8601 text with an offset | a `DateTime` in UTC |
     | `:point` | `[lon, lat]`, two numbers | `{lon, lat}` |
     | `:color` | CSS color text (`Macaw.Layers.Color.parse/1`) | a `%Macaw.Layers.Color{}` |
-    | `window` | `null`, or an object of `"last"`, `"from"`, `"to"` and `"as_of"` | `nil`, or the map of §1.2 with atom keys, its times read as `:time` and `last` as it arrived |
+    | `window` | `null`, or an object of `"last"`, `"from"`, `"to"`, `"as_of"` and `"box"`, a box an object of `"west"`, `"south"`, `"east"` and `"north"` | `nil`, or the map of §1.2 with atom keys, its times read as `:time`, a number `from` or `to`, `last` and a box's bounds as they arrived |
 
   - **Where a value goes is the surface's to say:**
-    - **a standard write** (§1.2): whether the event writes `window` or `selection` is decided as `apply/2` decides it, by one rule both share: an identity writes `selection`, and no identity with an object or `null` value writes `window`, each only from a component declaring it in `writes`. A `window` value is read as the table's `window` row: an object key that is none of the four is `:unknown_key` at `[:value, key]`, and whether the keys make a window (one shape, `from` not after `to`, `last` positive) is `apply/2`'s to judge;
+    - **a standard write** (§1.2): whether the event writes `window` or `selection` is decided as `apply/2` decides it, by one rule both share: an identity writes `selection`, and no identity with an object or `null` value writes `window`, each only from a component declaring it in `writes`. A `window` value is read as the table's `window` row: an object key that is none of the five is `:unknown_key` at `[:value, key]`, and a box's key none of its four at `[:value, "box", key]`, and whether the keys make a window (one shape, `from` not after `to`, `last` positive) is `apply/2`'s to judge;
     - **an identity's field** is read by the field's type in the schemas of the sources the cell's slots read, when they agree; a field none of them has, or that two give different types, is left as it arrived;
     - **the value an action sets,** at `:value`, `[:value, key]` or `[:identity, field]` (an identity field no schema typed), is read by the type of the state it sets. Where actions of one event set states of different such types from one place, it is read by the first in type order, and `apply/2` refuses the other.
   - **A value that isn't its wire form** is a fault at its path, at once with every other: `{:type, type}` at `[:value | keys]` or `[:identity, field]`. No event is built then.
@@ -447,7 +457,7 @@ every type round-trips through a session map as text under the surface's name, t
   | `:point` | `lon,lat` |
   | `:color` | CSS hex (`Macaw.Layers.Color.to_css/1`) |
   | `selection` | a scalar as text, or a map of each field to its text |
-  | `window` | a map of `last`, `from`, `to` and `as_of` to their text |
+  | `window` | a map of `last`, `from`, `to`, `as_of` and `box` to their text: `from` and `to` a time's or a number's, and a box `west,south,east,north` |
   | `nil` | the empty string |
 
   A theme color (`{:color, name}` and the like) has no text form, as it has no wire form, so it isn't written, and a reload starts it at its initial value. The empty string reads back as `nil` for every type, so for `:text` and `:category` an empty string and no value are one value across persistence.

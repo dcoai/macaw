@@ -310,9 +310,9 @@ defmodule Macaw.State do
   render: [cell]}`, both in the surface's reading order. `fetch` is the slots whose request
   params are bound to a changed state, the slots of a cell with a setting bound to one
   (its order and budget read its settings), the slots bound to one (delivered again from
-  it), and, when `window` changed, the slots whose source has a `:time` window field; `render`
-  is the cells with a setting bound to a changed state and every cell with a slot in
-  `fetch`. A name the state has no source by is ignored.
+  it), and, when `window` changed, the slots whose source has a window field, of any kind;
+  `render` is the cells with a setting bound to a changed state and every cell with a slot
+  in `fetch`. A name the state has no source by is ignored.
 
   It costs the readers of the changed names, never a walk of every reader: it reads their
   entries in the index the validated surface built once, `Macaw.Surface.Validated`'s
@@ -340,9 +340,11 @@ defmodule Macaw.State do
   `Client.event/3` writes:
 
     * **a window write** (no identity, an object or `null` value, from a component
-      writing `window`): the keys `"last"`, `"from"`, `"to"` and `"as_of"` read as atoms,
-      the times as UTC `DateTime`s; another key is `:unknown_key` at `[:value, key]`.
-      Whether they make a window is `apply/2`'s to judge;
+      writing `window`): the keys `"last"`, `"from"`, `"to"`, `"as_of"` and `"box"` read
+      as atoms, the times as UTC `DateTime`s, a number `from` and `to` as it arrived, and
+      a box's `"west"`, `"south"`, `"east"` and `"north"` as atoms; another key is
+      `:unknown_key` at `[:value, key]` (a box's at `[:value, "box", key]`). Whether they
+      make a window is `apply/2`'s to judge;
     * **an identity's field:** by its type in the cell's slot schemas, where they agree,
       else by the type of a state an action sets from it;
     * **a value an action sets,** at `:value` or `[:value, key]`: by that state's type.

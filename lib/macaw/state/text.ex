@@ -9,8 +9,8 @@ defmodule Macaw.State.Text do
   alias Macaw.Layers.Color
   alias Macaw.State.Source
 
-  @window %{"last" => :last, "from" => :from, "to" => :to, "as_of" => :as_of}
-  @window_times [:from, :to, :as_of]
+  @window %{"last" => :last, "from" => :from, "to" => :to, "as_of" => :as_of, "box" => :box}
+  @box [:west, :south, :east, :north]
 
   @doc false
   # A value written as text by its shape: a declared source's type, `:identity` for
@@ -26,6 +26,8 @@ defmodule Macaw.State.Text do
     {:ok,
      Map.new(window, fn
        {:last, seconds} -> {"last", number(seconds)}
+       {:box, box} -> {"box", Enum.map_join(@box, ",", &number(Map.fetch!(box, &1)))}
+       {key, n} when is_number(n) -> {Atom.to_string(key), number(n)}
        {key, time} -> {Atom.to_string(key), time(time)}
      end)}
   end
@@ -78,7 +80,7 @@ defmodule Macaw.State.Text do
     Enum.reduce_while(map, {:ok, %{}}, fn {key, text}, {:ok, acc} ->
       with {:ok, atom} <- Map.fetch(@window, key),
            true <- is_binary(text),
-           {:ok, value} <- scalar(if(atom in @window_times, do: :time, else: :number), nil, text) do
+           {:ok, value} <- window_entry(atom, text) do
         {:cont, {:ok, Map.put(acc, atom, value)}}
       else
         _bad -> {:halt, :error}
@@ -87,6 +89,28 @@ defmodule Macaw.State.Text do
   end
 
   def read(_shape, _other, _fields), do: :error
+
+  # A window's entry by its key: `last` a number, `as_of` a time, `from` and `to` a time
+  # or else a number (a numeric range), `box` its four bounds, `west,south,east,north`.
+  defp window_entry(:last, text), do: scalar(:number, nil, text)
+  defp window_entry(:as_of, text), do: scalar(:time, nil, text)
+
+  defp window_entry(:box, text) do
+    with [_w, _s, _e, _n] = bounds <- String.split(text, ","),
+         numbers = Enum.map(bounds, &scalar(:number, nil, &1)),
+         true <- Enum.all?(numbers, &match?({:ok, _n}, &1)) do
+      {:ok, Map.new(Enum.zip(@box, Enum.map(numbers, &elem(&1, 1))))}
+    else
+      _bad -> :error
+    end
+  end
+
+  defp window_entry(_from_or_to, text) do
+    case scalar(:time, nil, text) do
+      {:ok, time} -> {:ok, time}
+      :error -> scalar(:number, nil, text)
+    end
+  end
 
   defp scalar(:text, _values, text), do: {:ok, text}
 

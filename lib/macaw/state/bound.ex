@@ -3,7 +3,7 @@ defmodule Macaw.State.Bound do
   # Bound values resolved (spec/03 §1.4), one way for `Macaw.State.new/2`, fetching and
   # rendering: a cell's settings at the state's values, a slot's request params at them,
   # judged by the source's declared params, a state-bound slot's one-row delivery, and the
-  # `window` a slot with a `:time` window field reads (§1.2).
+  # `window` a slot reads over a window field of its kind (§1.2).
 
   alias Macaw.Data.{Delivery, Parameter, Schema}
   alias Macaw.Surface.Validated
@@ -80,7 +80,7 @@ defmodule Macaw.State.Bound do
   # each list in reading order and once each, `at` a reader's place in it: the slots whose
   # request params bind the name, the slots of a cell whose settings bind it (its order and
   # budget read its settings), the slot bound to it, and for `window` every slot whose
-  # source has a `:time` window field; the cells whose settings bind it, and the cell of
+  # source has a window field, of any kind; the cells whose settings bind it, and the cell of
   # every slot in `fetch`. A name nothing reads has no entry.
   @spec readers([String.t()], %{String.t() => Validated.cell()}) :: %{String.t() => map()}
   def readers(order, cells) do
@@ -112,20 +112,15 @@ defmodule Macaw.State.Bound do
   end
 
   # What a slot reads besides its params and its cell's settings: the state it is bound to,
-  # or `window` when its source has a `:time` window field.
+  # or `window` when its source has a window field. Every kind is a reader: a change from a
+  # time window to a numeric one makes a time slot's request lose its window, and which
+  # kind the window held before is the previous value's, which no state keeps.
   defp slot_reads(%{source: {:state, name}}), do: [name]
 
   defp slot_reads(binding),
-    do: if(time_window?(binding.description), do: ["window"], else: [])
+    do: if(Schema.window_kind(binding.description.schema), do: ["window"], else: [])
 
   defp placed(entries), do: entries |> Enum.map(&elem(&1, 1)) |> Enum.sort() |> Enum.dedup()
-
-  defp time_window?(description) do
-    case Schema.window_field(description.schema) do
-      nil -> false
-      field -> description.schema.fields[field].type == :time
-    end
-  end
 
   @doc false
   # A slot bound to a state source, delivered from it: one row, `%{name => value}`, and no
@@ -138,34 +133,44 @@ defmodule Macaw.State.Bound do
   end
 
   @doc false
-  # The `window` and `as_of` a slot's request carries (spec/03 §1.2): only a source whose
-  # schema has a `:time` window field reads the window; `last` is resolved against the
-  # surface's now; `as_of` only for a source that supports it.
+  # The `window`, `box` and `as_of` a slot's request carries (spec/03 §1.2, spec/06 §3.5):
+  # the window reaches a slot whose source's window field is of its kind, a time window a
+  # `:time` field, a numeric range a `:number` field, both as the request's `[from, to]`,
+  # and a box a `:point` field as the request's `box`; any other slot reads none. `last` is
+  # resolved against the surface's now; `as_of` goes with the window, only for a source
+  # that supports it.
   @spec window(Macaw.Data.Source.Description.t(), map(), DateTime.t()) ::
-          {[DateTime.t()] | nil, DateTime.t() | nil}
+          %{window: list() | nil, box: map() | nil, as_of: DateTime.t() | nil}
   def window(description, values, now) do
     schema = description.schema
+    window = Map.get(values, "window")
 
-    case {Schema.window_field(schema), Map.get(values, "window")} do
-      {nil, _window} ->
-        {nil, nil}
+    field_type =
+      case Schema.window_field(schema) do
+        nil -> nil
+        field -> schema.fields[field].type
+      end
 
-      {_field, nil} ->
-        {nil, nil}
-
-      {field, window} ->
-        if schema.fields[field].type == :time,
-          do: {range(window, now), as_of(window, description)},
-          else: {nil, nil}
+    case {field_type, kind(window)} do
+      {type, type} when type != nil -> asked(window, now, as_of(window, description))
+      _other -> %{window: nil, box: nil, as_of: nil}
     end
   end
+
+  # The window field type a window reaches.
+  defp kind(%{box: _box}), do: :point
+  defp kind(%{last: _seconds}), do: :time
+  defp kind(%{from: from}) when is_number(from), do: :number
+  defp kind(%{from: _time}), do: :time
+  defp kind(_none), do: nil
+
+  defp asked(%{box: box}, _now, as_of), do: %{window: nil, box: box, as_of: as_of}
+  defp asked(window, now, as_of), do: %{window: range(window, now), box: nil, as_of: as_of}
 
   defp range(%{from: from, to: to}, _now), do: [from, to]
 
   defp range(%{last: seconds}, now),
     do: [DateTime.add(now, -round(seconds * 1000), :millisecond), now]
-
-  defp range(_as_of_only, _now), do: nil
 
   defp as_of(%{as_of: %DateTime{} = as_of}, description) do
     if :as_of in description.supports, do: as_of, else: nil

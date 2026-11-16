@@ -198,8 +198,12 @@ defmodule Macaw.State.Apply do
     if scalar?(value) or identity?(value), do: {:ok, value}, else: {:error, {:type, :identity}}
   end
 
+  # A window's `as_of: nil` is no `as_of`, held without it, so one window has one term
+  # (and one text: persistence writes no `as_of` that isn't a time).
   defp standard_value("window", value) do
-    if window?(value), do: {:ok, value}, else: {:error, {:type, :window}}
+    if window?(value),
+      do: {:ok, if(Map.get(value, :as_of) == nil, do: Map.delete(value, :as_of), else: value)},
+      else: {:error, {:type, :window}}
   end
 
   defp scalar?(value),
@@ -212,7 +216,9 @@ defmodule Macaw.State.Apply do
 
   defp identity?(_other), do: false
 
-  # `%{last: seconds}` or `%{from: t, to: t}` in UTC, each with an optional `as_of`.
+  # `%{last: seconds}` or `%{from: t, to: t}` in UTC, a numeric range `%{from: n, to: n}`,
+  # or a box `%{box: %{west, south, east, north}}` as macaw_data serves it, each with an
+  # optional `as_of` (spec/03 §1.2).
   defp window?(%{} = window) when not is_struct(window) do
     {as_of, rest} = Map.pop(window, :as_of)
 
@@ -221,8 +227,14 @@ defmodule Macaw.State.Apply do
         %{last: seconds} when map_size(rest) == 1 ->
           is_number(seconds) and seconds > 0
 
+        %{from: from, to: to} when map_size(rest) == 2 and is_number(from) and is_number(to) ->
+          from <= to
+
         %{from: from, to: to} when map_size(rest) == 2 ->
           utc?(from) and utc?(to) and DateTime.compare(from, to) != :gt
+
+        %{box: box} when map_size(rest) == 1 ->
+          Macaw.Data.Source.Request.box?(box)
 
         _other ->
           false

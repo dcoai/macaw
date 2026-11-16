@@ -509,7 +509,9 @@ defmodule Macaw.Surface do
   `state:`, a `%Macaw.State{}` of this surface (without it, every state source at its
   initial value). Bound values are resolved first (spec/03 §1.4): each request param bound
   to a state takes its value, a slot bound to a state is delivered from it, and a slot
-  whose source has a `:time` window field carries the `window`, all before pooling.
+  whose source has a window field of the window's kind carries the `window` (a time
+  window over a `:time` field, a numeric range over a `:number` one, both as the request's
+  `window`, a box over a `:point` one as its `box`), all before pooling.
   Each fetch runs bounded in a process of its own, so it never blocks or crashes the caller.
   A source gone or malformed since validation draws its cell `invalid`, and so does a value
   of `env` that can't fetch: a `ceiling:` that isn't a positive integer, a `now:` that isn't
@@ -528,8 +530,8 @@ defmodule Macaw.Surface do
   otherwise unread. Each reader is `%{cell:, slot:, reader:, clamped:}`, its `reader` one of:
 
     * `{:source, name, request}`: the host source `name`, asked `request`, a
-      `Macaw.Data.Source.Request` with its params (bound values resolved), window and
-      `as_of`, order (resolved through the slot's binding), budget (at the cell's declared
+      `Macaw.Data.Source.Request` with its params (bound values resolved), window, box
+      and `as_of`, order (resolved through the slot's binding), budget (at the cell's declared
       size, clamped to the ceiling), viewer and now;
     * `{:derived, name, request}`: the same, of a source whose entry is a derived source's
       output (`Macaw.Data.Derived.Output`);
