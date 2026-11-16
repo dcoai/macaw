@@ -44,7 +44,7 @@ defmodule Macaw.Surface.Words do
 
   # A state source's type and scope are the document's own words (spec/03 §1.1).
   @atoms [:grid, :navigation, :content, :control, :container] ++
-           [:time, :number, :category, :text, :color, :point, :surface]
+           [:time, :number, :category, :text, :color, :point, :surface, :shared]
 
   @key_table Vocabulary.table(@keys)
   @atom_table Vocabulary.table(@atoms)

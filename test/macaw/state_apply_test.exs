@@ -128,7 +128,7 @@ defmodule Macaw.StateApplyTest do
     assert {:ok, %Source{scope: :surface}} = Source.new(%{type: :text})
 
     assert Source.new(%{type: :text, scope: :session}) ==
-             {:error, [{[:scope], {:enum, [:surface]}}]}
+             {:error, [{[:scope], {:enum, [:surface, :shared]}}]}
   end
 
   @tag verifies: "state-apply"

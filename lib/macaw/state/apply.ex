@@ -9,11 +9,56 @@ defmodule Macaw.State.Apply do
   alias Macaw.State
   alias Macaw.State.{Bound, Source}
 
+  @scopes [:surface, :shared]
+
   @doc false
-  @spec apply(State.t(), Event.t()) :: {:ok, State.t(), [String.t()]} | {:error, [Fault.t(), ...]}
-  def apply(%State{} = state, %Event{} = event) do
+  # The scopes a state source may live in (spec/03 §2): every one `apply/3` may name.
+  @spec scopes() :: [atom(), ...]
+  def scopes, do: @scopes
+
+  @doc false
+  # `apply/3`'s opts: `{:ok, scopes}`, every scope by default, or their faults.
+  @spec options(term()) :: {:ok, [atom()]} | {:error, [Fault.t(), ...]}
+  def options(opts) when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      unknown = for {key, _value} <- opts, key != :scopes, do: {[key], :unknown_key}
+
+      {scopes, s} =
+        case Keyword.get(opts, :scopes, @scopes) do
+          scopes when is_list(scopes) ->
+            bad =
+              for {scope, i} <- Enum.with_index(scopes),
+                  scope not in @scopes,
+                  do: {[:scopes, i], {:enum, @scopes}}
+
+            {scopes, bad}
+
+          _other ->
+            {[], [{[:scopes], {:type, :list}}]}
+        end
+
+      case Fault.sort(unknown ++ s) do
+        [] -> {:ok, scopes}
+        faults -> {:error, faults}
+      end
+    else
+      {:error, [{[], {:type, :keyword}}]}
+    end
+  end
+
+  def options(_opts), do: {:error, [{[], {:type, :keyword}}]}
+
+  @doc false
+  # Applies an event's writes to the states of the named scopes; a write to another scope
+  # is neither judged nor applied, left to the process that holds it.
+  @spec apply(State.t(), Event.t(), [atom()]) ::
+          {:ok, State.t(), [String.t()]} | {:error, [Fault.t(), ...]}
+  def apply(%State{} = state, %Event{} = event, scopes) do
     with {:ok, cell} <- cell(state, event) do
-      writes = standard(cell, event) ++ actions(cell, event)
+      writes =
+        for {name, _value} = write <- standard(cell, event) ++ actions(cell, event),
+            scope(state, name) in scopes,
+            do: write
 
       {values, faults} =
         Enum.reduce(writes, {state.values, []}, fn {name, value}, {values, faults} ->
@@ -32,6 +77,44 @@ defmodule Macaw.State.Apply do
       end
     end
   end
+
+  # A state's scope: its declared source's, or `:surface` for a standard one (spec/03 §1.2).
+  defp scope(state, name) do
+    case Map.fetch(state.declared, name) do
+      {:ok, %Source{scope: scope}} -> scope
+      :error -> :surface
+    end
+  end
+
+  @doc false
+  # Values carried from an owner, each judged as `restore/3` judges a stored one, but
+  # already terms: a name the surface has no source by, a value its source refuses or one a
+  # bound request param refuses is dropped by path, every other value put, in name order.
+  @spec put(State.t(), term()) :: {:ok, State.t(), [String.t()], [Fault.t()]}
+  def put(%State{} = state, %{} = given) when not is_struct(given) do
+    {values, dropped} =
+      given
+      |> Enum.sort()
+      |> Enum.reduce({state.values, []}, fn {name, value}, {values, dropped} ->
+        at = [:state, name]
+
+        with {:known, true} <- {:known, is_binary(name) and Map.has_key?(values, name)},
+             {:judge, {:ok, judged}} <- {:judge, judge(state, name, value)},
+             next = Map.put(values, name, judged),
+             {:params, []} <- {:params, Bound.param_faults(state.params, next, [name])} do
+          {next, dropped}
+        else
+          {:known, false} -> {values, [{at, {:unknown_state, name}} | dropped]}
+          {:judge, {:error, reason}} -> {values, [{at, reason} | dropped]}
+          {:params, faults} -> {values, Enum.reverse(faults) ++ dropped}
+        end
+      end)
+
+    changed = for {name, value} <- values, Map.fetch!(state.values, name) != value, do: name
+    {:ok, %{state | values: values}, Enum.sort(changed), Enum.reverse(dropped)}
+  end
+
+  def put(%State{} = state, _other), do: {:ok, state, [], [{[:state], {:type, :map}}]}
 
   defp cell(state, event) do
     case Map.fetch(state.cells, event.instance) do

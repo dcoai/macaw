@@ -86,7 +86,7 @@ defmodule Macaw.StateDocumentTest do
              {[:state, "mixed", :values], {:type, {:list, :number}}},
              {[:state, "money", :type], {:enum, Source.types()}},
              {[:state, "outside", :initial], {:not_allowed, "b"}},
-             {[:state, "scoped", :scope], {:enum, [:surface]}},
+             {[:state, "scoped", :scope], {:enum, [:surface, :shared]}},
              {[:state, "selection"], {:standard, "selection"}},
              {[:state, "twice", :values], {:duplicate, "a"}},
              {[:state, "typed", :initial], {:type, :number}},

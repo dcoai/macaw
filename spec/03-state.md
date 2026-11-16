@@ -24,7 +24,7 @@ Interaction is state, and state is a source. A selection, a time window, a varia
 | `type` | a data-model type, as a parameter's: `:time`, `:number`, `:category`, `:text`, `:color` or `:point` ([macaw_data 01 §1.2](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-data)) | required |
 | `values` | the closed list of legal values, each of the type; `nil` for any value of the type | `nil` |
 | `initial` | the value before any event: a literal of the type and among `values`, `nil` for no value, or `{:host, key}`, a value the host gives `Macaw.State.new/2` under `key`, a name | `nil` |
-| `scope` | where it lives (§2): `:surface`, the only scope this slice accepts | `:surface` |
+| `scope` | where it lives (§2): `:surface`, one surface instance's, or `:shared`, one value for every viewer of the surface, held by its owner (§2.1); the scopes this slice accepts | `:surface` |
 | `persist` | whether a host's persistence keeps it (§3.1): `false` keeps it out | `true` |
 | `snapshot` | whether a state snapshot holds it (§4): `false` keeps it out of snapshots, even when it persists | `true` |
 
@@ -51,7 +51,7 @@ Macaw.Surface.build!("status",
   - an `initial` that isn't of the type: `{:type, type}` at `[..., :initial]`;
   - an `initial` not among `values`: `{:not_allowed, value}` there;
   - a `{:host, key}` whose key isn't a name: `{:type, :name}` there;
-  - another scope: `{:enum, [:surface]}` at `[..., :scope]`.
+  - another scope: `{:enum, [:surface, :shared]}` at `[..., :scope]`.
   - A literal or a state name given as an atom is read as its spelling, and no atom is made.
 - **The names `selection` and `window` are the standard state sources'** (§1.2). They exist without being declared. Declaring one is `{:standard, name}` at `[:state, name]`, since the standard source's type is fixed.
 - **An undeclared name a binding or an action names** is `{:unknown_state, name}` at that binding's or action's path, at validation (§1.3, §1.4). The two standard names are known whether or not any component writes them.
@@ -230,6 +230,13 @@ It holds no process, no clock and no reference to a host, so two states built fr
     - a value bound into a request param that the source's declared param refuses: the param's faults at `[:cells, cell, :slots, slot, :params | path]`, judged at every change.
   - **No clock is read:** the event's `time` is its own, and the now a `window` of `last` resolves against is the surface's, given to `fetch/2` ([06 §3.5](06-pages.md#pages-surface-fetch)).
   - **Only the paths an action names are read** from the event, so the row is never held in the state.
+- **`Macaw.State.apply/3`**, of a state, an event and opts, applies the event's writes to the states of the named scopes only (§2.1), answering as `apply/2` does. `apply/2` is `apply/3` with every scope.
+  - **`scopes:`** is a list of `:surface` and `:shared`, every scope by default. A standard state and a per-cell one are `:surface`.
+  - **A write to a state of a scope not named** is neither judged nor applied: it is left to the process that holds that scope. The event's cell and name, and every write to a named scope, are judged as `apply/2` judges them, all or nothing.
+  - **Its opts' faults,** with nothing applied: opts that aren't a keyword list, `{[], {:type, :keyword}}`; an unknown opt, `{[key], :unknown_key}`; a `scopes:` that isn't a list, `{[:scopes], {:type, :list}}`; an entry that is no scope, `{[:scopes, i], {:enum, [:surface, :shared]}}`.
+- **`Macaw.State.put/2`**, of a state and values carried from an owner (§2.1), a map of name to value, answers `{:ok, state, changed, dropped}`: `changed` the names whose values changed, in name order, and `dropped` the faults of the values it left out.
+  - **Each value is judged as `restore/3` judges a stored one** ([§3.2](#state-persistence-restore)), though it is already a term, never text: one that can't be used is dropped and named in `dropped`, never raised, and every other is put, in name order.
+  - **Its faults,** at `[:state, name]`: a name the surface has no source by, `{:unknown_state, name}`; a value not of the type, `{:type, type}`; one outside its values, `{:not_allowed, value}`; one a bound request param refuses, the param's faults at its path. Values that aren't a map are `{[:state], {:type, :map}}`, and nothing is put.
 - **`Macaw.State.affected/2`**, of a state and the changed names, answers `%{fetch: [{cell, slot}], render: [cell]}`. Both lists are in the surface's reading order. It lists what a change of the named states makes stale, so a host fetches and renders only those:
   - **`fetch`:** the slots whose request params are bound to a changed state; the slots of a cell with a setting bound to a changed state, since the order and budget its component asks for read its settings; the slots bound to a changed state, delivered again from it rather than fetched; and, when `window` changed, the slots whose source has a `:time` window field;
   - **`render`:** the cells with a setting bound to a changed state, and every cell with a slot in `fetch`.
@@ -251,6 +258,10 @@ affected/2 lists the slots to fetch and the cells to render for the changed name
 
 ```test:state-affected-indexed
 affected/2 answers as the walk of every reader over generated surfaces and changes; one changed name costs the same reductions on a surface of 10 cells and of 1,000, the larger at most 1.1 times the smaller
+```
+
+```test:state-put
+put/2 puts values carried from an owner, answering the changed names in name order, and a mirror putting what the owner changed holds what apply/2 gives; an unknown name, a value of the wrong type or outside its values and one a bound request param refuses are dropped by path and the rest put; values that aren't a map put nothing; over generated values it never raises and keeps only values apply/2 accepts
 ```
 
 ### 1.6 How an event reaches the host {#state-wire}
@@ -283,7 +294,10 @@ end
     - an instance that is no cell of the surface: `{:unknown_instance, id}` at `[:instance]`;
     - a name the cell's component doesn't declare: `{:undeclared, name}` at `[:name]`;
     - an identity that isn't `null` or an object of names to scalars: `{:type, :identity}` at `[:identity]`.
-- **The wire is the edge, both ways** (macaw#292). JSON is the wire's representation, written only by macaw_component's `Client.event/3` and its client module's `emit` ([macaw_component 02 §8.3](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-client-events)) and read only by `event/3`. An event `event/3` builds holds terms, never JSON spelling, so `apply/2` and everything after it see what they would see from Elixir.
+- **`Macaw.State.instance/1`**, of the params, answers the instance the payload names, `{:ok, instance}`, or `:error`. A runtime holding several surfaces routes an `"mw-event"` by it, reading no JSON itself, and `event/3` then reads the payload for the surface it names ([macaw_live 01 §5](https://github.com/dcoai/macaw_live/blob/main/spec/01-processes.md#live-proc-events)).
+  - **Anything else is `:error`,** never a raise: params that aren't a map holding `"mw"`, a payload over 8 KiB (left unread), text that isn't JSON, a JSON value that isn't an object, and an `instance` missing or not a string.
+  - **Whether the instance is a cell** of a surface is `event/3`'s to judge, so an instance no surface holds is still named.
+- **The wire is the edge, both ways** (macaw#292). JSON is the wire's representation, written only by macaw_component's `Client.event/3` and its client module's `emit` ([macaw_component 02 §8.3](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-client-events)) and read only by `event/3` and `instance/1`. An event `event/3` builds holds terms, never JSON spelling, so `apply/2` and everything after it see what they would see from Elixir.
   - **What arrives as it is:** a string, a number, a boolean and `null` (`nil`), and lists and objects of them; an object's keys are names, so no atom is made from them.
   - **What is read by where it goes,** one spelling for each type whose term JSON can't hold, the counterpart of macaw_component's encoding rule:
 
@@ -307,6 +321,10 @@ event/3 reads a payload into a visitor event at the given now; params without mw
 
 ```test:state-wire-terms
 event/3 reads every value into its term at the edge: a window write's keys through a fixed table and its times as UTC, an identity field by its schema type, an action's value by its state's type (a time from ISO 8601, a point from [lon, lat], a color from CSS text), null as nil; an unknown window key and a value not in its wire form are faults at their paths at once; whether the keys make a window is apply/2's; one place read for two such types is read by the first in type order
+```
+
+```test:state-instance
+instance/1 reads the instance a payload names, the one event/3 reads; params without mw, a payload over 8 KiB, text that isn't JSON, a value that isn't an object and an instance missing or not a string are :error, never a raise, over generated payloads
 ```
 
 ```test:state-live
@@ -346,7 +364,7 @@ state "skills",
 - **A component instance's own state** is a cell's, keyed by the cell's name: the per-cell state of §1.3, `{:surface, "status", "table_services.sort"}`, its name `<cell>.<param>`. It is still identified by scope, never by whichever component a region currently shows.
 - **When an instance is replaced** (a layer fills a persistent region differently), its state follows its scope: `:region` state is gone, and `:session` state returns when the instance does (macaw_compose#8, question 1).
 
-`:surface` is the only scope this slice builds: `%Macaw.State{}` is one surface instance's state (§1.5). It is the default (macaw_compose#3). The default stays open until the example app's experiment ([14](14-open.md)) settles it.
+`:surface` is the scope this slice builds, with `:shared`'s declaration and the functions its owner and mirrors call (§2.1): `%Macaw.State{}` is one surface instance's state (§1.5). It is the default (macaw_compose#3). The default stays open until the example app's experiment ([14](14-open.md)) settles it.
 
 ```test:state-scope-identity
 two cells on one surface writing selection share one value identified by the surface's name and the state's name, never by cell; a state source's scope defaults to :surface and another scope is refused
@@ -377,6 +395,14 @@ two cells on one surface writing selection share one value identified by the sur
 - **The owner** is a process `macaw_live` registers and supervises. It applies events in arrival order and pushes each change through the notification behavior ([00](00-overview.md#overview-goals) goal 3). No viewer applies a `:shared` write itself; the owner's order is everyone's ([macaw_live 04](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-shared)).
 - **Viewers' pages read it** like any source.
 - **The machinery is shared:** it is the same cross-process machinery as cross-page pooling and persistent regions ([macaw_live 04](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-protocol)).
+- **What the core gives it:** a state source declares `scope: :shared` (§1.1), and the owner and each viewer hold a `%Macaw.State{}` of the one validated surface.
+  - **A viewer** applies an event with `Macaw.State.apply/3` and `scopes:` every scope but `:shared` (§1.5), and sends the event to the owner.
+  - **The owner** applies each event in arrival order with `scopes: [:shared]`, so a write to its `:shared` states is judged there and only there, and publishes the values that changed.
+  - **Each viewer's mirror** puts the published values into its state with `Macaw.State.put/2` (§1.5), and takes the owner's `:shared` values whole when it joins. A viewer that applied its own scopes and put what the owner changed holds what `apply/2` gives.
+
+```test:state-apply-scopes
+a state source declares scope :shared and round-trips through the map and JSON forms; apply/3 with scopes: [:shared] applies only an event's writes to :shared states and scopes: [:surface] only the others, the two in turn giving apply/2's state; a write to a scope not named is neither judged nor applied; bad opts are faults with nothing applied; over generated events and opts it answers a value, changing only states of the named scopes
+```
 
 `:page`, `:region` and `:session` need pages and persistent regions (#165), and `:viewer` and `:session` a host's persistence (#264).
 

@@ -182,7 +182,56 @@ defmodule Macaw.State do
   read: the event's `time` is its own.
   """
   @spec apply(t(), Event.t()) :: {:ok, t(), [String.t()]} | {:error, [Fault.t(), ...]}
-  def apply(%__MODULE__{} = state, %Event{} = event), do: Apply.apply(state, event)
+  def apply(%__MODULE__{} = state, %Event{} = event),
+    do: Apply.apply(state, event, Apply.scopes())
+
+  @doc """
+  Applies one event to the states of the named scopes (spec/03 §1.5, §2.1): `apply/2`'s
+  answer, a write to a state of another scope neither judged nor applied, left to the
+  process that holds it. `apply/2` is `apply/3` with every scope.
+
+  A `:shared` owner applies an event with `scopes: [:shared]`, and a viewer applies its own
+  with every other scope, sending the event to the owner (macaw_live 04 §4); the cell, the
+  event's name and every write to a named scope are judged as `apply/2` judges them.
+
+  `opts`: `scopes:`, a list of `:surface` and `:shared`, every scope by default. Opts that
+  aren't a keyword list are `{[], {:type, :keyword}}`, an unknown opt `{[key],
+  :unknown_key}`, a `scopes:` that isn't a list `{[:scopes], {:type, :list}}`, and an entry
+  that is no scope `{[:scopes, i], {:enum, [:surface, :shared]}}`; nothing is applied.
+
+      iex> surface = Macaw.Surface.build!("wall", state: %{"pick" => %{type: :text, scope: :shared}}, cells: [{"macaw.table", source: "services", actions: [%{on: "sort", set: "pick", value: {:event, [:value, "sort"]}}]}])
+      iex> sources = %{"services" => {%Macaw.Test.Rows{}, nil}}
+      iex> {:ok, validated} = Macaw.Surface.validate(surface, Macaw.Registry.new!([Macaw.Builtin]), sources)
+      iex> {:ok, state} = Macaw.State.new(validated)
+      iex> {:ok, event} = Macaw.Data.Event.new(name: "sort", instance: "wall-table_services", value: %{"sort" => "v"}, initiator: :visitor, time: ~U[2026-11-11 12:00:00Z])
+      iex> {:ok, _owner, changed} = Macaw.State.apply(state, event, scopes: [:shared])
+      iex> changed
+      ["pick"]
+      iex> {:ok, _viewer, changed} = Macaw.State.apply(state, event, scopes: [:surface])
+      iex> changed
+      []
+  """
+  @spec apply(t(), Event.t(), keyword()) :: {:ok, t(), [String.t()]} | {:error, [Fault.t(), ...]}
+  def apply(%__MODULE__{} = state, %Event{} = event, opts) do
+    with {:ok, scopes} <- Apply.options(opts), do: Apply.apply(state, event, scopes)
+  end
+
+  @doc """
+  Puts values carried from an owner into the state (spec/03 §1.5, §2.1): `{:ok, state,
+  changed, dropped}`, `changed` the names whose values changed, in name order. A mirror of
+  a `:shared` owner puts the owner's values into its own state as they are published, and
+  takes them whole when it joins (macaw_live 04 §4).
+
+  The values are a map of name to value, already terms, and each is judged as `restore/3`
+  judges a stored one: one that can't be used is left out and named in `dropped`, by path,
+  never raised, and every other is put. A name the surface has no source by is
+  `{:unknown_state, name}` at `[:state, name]`; a value not of the type `{:type, type}`
+  there; one outside the values `{:not_allowed, value}` there; one a bound request param
+  refuses, the param's faults at its path. Values that aren't a map are `{[:state],
+  {:type, :map}}`, and nothing is put.
+  """
+  @spec put(t(), term()) :: {:ok, t(), [String.t()], [Fault.t()]}
+  def put(%__MODULE__{} = state, values), do: Apply.put(state, values)
 
   @doc """
   The state written into a host's persistence (spec/03 §3): `persistence.store/3` of the
@@ -307,6 +356,24 @@ defmodule Macaw.State do
           {:ok, Event.t()} | {:error, [Fault.t(), ...]}
   def event(%Validated{} = validated, params, %DateTime{} = now),
     do: Wire.event(validated, params, now)
+
+  @doc """
+  The instance a wire payload names (spec/03 §1.6): `{:ok, instance}`, or `:error`. A
+  runtime holding several surfaces routes an `"mw-event"` by it without reading JSON
+  itself; `event/3` then reads the payload for the surface it names.
+
+  The payload is the viewer's, so anything else is `:error`, never a raise: params that
+  aren't a map holding `"mw"`, a payload over 8 KiB (left unread), text that isn't JSON, a
+  JSON value that isn't an object, and an `instance` missing or not a string. Whether the
+  instance is a cell of a surface is `event/3`'s to judge.
+
+      iex> Macaw.State.instance(%{"mw" => ~s({"instance": "status-table_services", "name": "sort"})})
+      {:ok, "status-table_services"}
+      iex> Macaw.State.instance(%{"mw" => "not json"})
+      :error
+  """
+  @spec instance(term()) :: {:ok, String.t()} | :error
+  def instance(params), do: Wire.named(params)
 
   @doc false
   # The state a call renders at (spec/06 §3.5–§3.7): the one given, which must be of this
