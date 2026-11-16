@@ -249,7 +249,7 @@ It holds no process, no clock and no reference to a host, so two states built fr
   - **Its faults,** at `[:state, name]`: a name the surface has no source by, `{:unknown_state, name}`; a value not of the type, `{:type, type}`; one outside its values, `{:not_allowed, value}`; one a bound request param refuses, the param's faults at its path. Values that aren't a map are `{[:state], {:type, :map}}`, and nothing is put.
 - **`Macaw.State.affected/2`**, of a state and the changed names, answers `%{fetch: [{cell, slot}], render: [cell]}`. Both lists are in the surface's reading order. It lists what a change of the named states makes stale, so a host fetches and renders only those:
   - **`fetch`:** the slots whose request params are bound to a changed state; the slots of a cell with a setting bound to a changed state, since the order and budget its component asks for read its settings; the slots bound to a changed state, delivered again from it rather than fetched; and, when `window` changed, the slots whose source has a window field, of any kind, since a change from one kind to another takes the window off the slots of the kind it held (§1.2);
-  - **`render`:** the cells with a setting bound to a changed state, and every cell with a slot in `fetch`.
+  - **`render`:** the cells with a setting bound to a changed state, every cell with a slot in `fetch`, and, when `selection` changed, every cell it is handed to (§1.7).
   - A name the state has no source by is ignored, and so `affected(state, [])` is `%{fetch: [], render: []}`.
   - **It costs the readers of the changed names, never a walk of every reader.** Validation builds, once, each state name's readers: the slots and cells above, in reading order. `affected/2` reads the changed names' entries only, so a host's per-event work doesn't grow with the cells a change leaves alone ([macaw_live 07 §6](https://github.com/dcoai/macaw_live/blob/main/spec/07-performance.md#live-perf-event-cost)).
 - **Rendering at the state:** `Macaw.Surface.show/2`, `fetch/2` and `render/3` take `state:`, a `%Macaw.State{}` built from the same validated surface ([06 §3.7](06-pages.md#pages-surface-show)). One built from another surface is `{:surface_mismatch, name}` at `[:state]`.
@@ -363,9 +363,21 @@ state "skills",
   - **variables:** one state source per declared variable, typed like a parameter ([macaw_component 01 §1.1](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-parameters)). A control writes it, and a component reads it through a bound parameter.
   - **preferences:** **`theme`**, **`zone`** (a time zone name), **`units`** (a unit system) and **`shortcuts`** (which page shortcuts are on, and their keys; the page-shortcut registry, [10](10-web.md#web-a11y)), at `:viewer` scope when the host knows the viewer and `:session` otherwise. They reach every component in its context, so one person's unit system follows them across every component on every page they visit (macaw_compose#22, R10).
   - a scene's **`camera`** and **`breakpoints`**, written by the scene's component.
-- **Drawing the selection:** components holding no selection draw unchanged, and components sharing the identity draw `:selected` and `:muted`. That needs the selection in macaw_component's context.
+- **Drawing the selection:** components holding no selection draw unchanged, and components sharing the identity draw `:selected` and `:muted`. For a `:pure` component that needs the selection in macaw_component's context, and it waits for it. A `:contained` one is handed it now (below).
 - **`window`'s reset to its initial value,** as an event of its own (`moved`).
-- **`selection` through the surface's `links`** (§7).
+
+**The selection in a cell's fields** is built (macaw_frame 01 §9, #340): the core hands the standard `selection` to each cell that reads it, in the cell's own fields, so a Frame draws it without reading a `links` declaration ([macaw_frame 05 §7.1](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md#data-selection)).
+- **Which cells read it:** each `:contained` cell whose slots' sources declare identity fields ([macaw_data 01 §1.4](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-identity)). Validation indexes them once with their identity fields, each grouped under its canonical name through the surface's `links` (§7).
+- **How it is handed:** through the cell's `bound/3` transition, `bound(value, "selection", selection)`, after its bound settings and before its size. With nothing selected no transition runs, so a cell is built byte for byte as it was. `affected/2` renders those cells again when `selection` changes (§1.5).
+- **Its shape** is macaw_frame's, `nil | [%{fields: [field], value: value}]`:
+  - **One entry per field of the identity,** in name order, each with the cell's identity fields that are that field through the links, the field itself among them, and the value. A single field's selection is one entry, and a composite identity is one entry per field.
+  - **`nil`** when nothing is selected, and for a cell with no field for some field of the identity, since none of its rows can hold it.
+  - **A scalar selection** names no field. It is one entry over the cell's fields of its one identity, and `nil` for a cell whose fields make several.
+- **`Macaw.State.selection/2`,** of a state and a cell's name, answers the selection that cell is handed, `{:ok, selection}`, or `:error` for a cell it isn't handed to. A live runtime hands it to each cell `affected/2` renders.
+
+```test:state-selection-fields
+a contained cell over a source with an identity is handed the selection in its fields, one entry per identity field in name order, through bound/3; a linked field holds it as the canonical one does; a composite selection the cell has no field for, a scalar one over several identities and no selection hand nil, and nothing selected runs no transition; a pure cell and one without identity fields are handed none; affected/2 renders the handed cells when selection changes
+```
 
 ## 2. Scopes {#state-scopes}
 
@@ -566,8 +578,6 @@ Every source on a page is a node: feeds, derived sources, state sources and expo
 
 ## 7. Links: identity equivalence {#state-links}
 
-<!-- surfex: deferred #164: links, after the first slice -->
-
 Sources written by different authors name the same identity differently (`name` in one feed, `svc` in another, `service` in a third). A surface declares their equivalence **once, where the components meet**, instead of a derived source per mismatch:
 
 ```yaml
@@ -580,6 +590,13 @@ links:
 - **Each link is one step:** a field maps to a canonical name, never through a chain.
 - **The `selection` state source applies links on write and on read.** A pick on `svc = "api"` writes `service = "api"`, and every component whose identity field links to `service` reads it.
 - **Schemas still declare identity** ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-data)); links only say which differently named identity fields are the same.
-- Links are validated: each linked field (the left side) must be a declared identity field of a source on the surface; the canonical name (the right side) is any name; and every field linked to one name must have the same type.
+- **The key:** a surface gains `links`, a map of a field to its canonical name, both names, `%{}` by default. Like `state`, it is written only when not empty, round-trips through the map and JSON forms, and as a fragment is a `:union` by name ([06 §3.1](06-pages.md#pages-surface-document)). `Macaw.Surface.new/1` refuses, every fault at once: links that aren't a map, `{:type, :map}` at `[:links]`; a key or a canonical name that is no name, `{:type, :name}` at `[:links, key]`; and a chain, a canonical name that is itself a linked field, `{:chain, canonical}` at `[:links, field]`.
+- Links are validated: each linked field (the left side) must be a declared identity field of a source on the surface; the canonical name (the right side) is any name; and every field linked to one name must have the same type. `Macaw.Surface.validate/3` reports, beside its other faults: a linked field that is no source's identity field, `{:not_identity, field}` at `[:links, field]`; and fields of one canonical name of different types, the canonical name's own where it is an identity field among them, `{:link_type, canonical}` at each linked field of it.
+- **On write,** a `selection` is held in canonical names: each field of an identity through its link, by `apply/2`, `put/2` and `restore/3` alike. Two fields of one canonical name with different values are no identity, `{:type, :identity}` at `[:state, "selection"]`, the state unchanged. A scalar is as it is.
+- **On read,** each cell is handed the selection in its own fields (§1.7).
+
+```test:state-links-selection
+links build, validate and round-trip through the map and JSON forms; links that aren't a map, a name that isn't one, a chain, a linked field that is no identity field and linked fields of different types are faults at their paths, all at once; a pick on a linked field writes the canonical name, two linked fields disagreeing are refused with the state unchanged, and a cell whose identity field links to it is handed it
+```
 
 Standalone, an adopter's own holder plays the surface's role. visualize's `Visualize.Interaction` is not carried into Macaw: a `macaw_frame` Frame writes `Macaw.State` like any component ([macaw_frame 05](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md)). (macaw_compose#22, R8; #334.)

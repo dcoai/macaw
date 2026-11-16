@@ -28,8 +28,30 @@ defmodule Macaw.State do
 
   @standard ~w(selection window)
 
-  @enforce_keys [:surface, :declared, :values, :initial, :cells, :params, :readers, :selection]
-  defstruct [:surface, :declared, :values, :initial, :cells, :params, :readers, :selection]
+  @enforce_keys [
+    :surface,
+    :declared,
+    :values,
+    :initial,
+    :cells,
+    :params,
+    :readers,
+    :selection,
+    :links,
+    :identities
+  ]
+  defstruct [
+    :surface,
+    :declared,
+    :values,
+    :initial,
+    :cells,
+    :params,
+    :readers,
+    :selection,
+    :links,
+    :identities
+  ]
 
   @typedoc """
   A surface's state: `surface` its surface's name, `declared` its state sources by name,
@@ -41,7 +63,9 @@ defmodule Macaw.State do
   surface's index, which `affected/2` reads; `initial`,
   every value as `new/2` built it, which persistence leaves unwritten; `selection`, the
   type of each identity field the cells writing `selection` agree on, which a restored
-  selection is read by.
+  selection is read by, by its own name and its canonical one; `links`, the surface's
+  links, which `selection` is written through; `identities`, the validated surface's
+  index of the cells the selection is handed to, which `selection/2` reads.
   """
   @type t :: %__MODULE__{
           surface: String.t(),
@@ -51,7 +75,9 @@ defmodule Macaw.State do
           cells: %{String.t() => map()},
           params: [{[term(), ...], map()}],
           readers: %{String.t() => map()},
-          selection: %{String.t() => atom()}
+          selection: %{String.t() => atom()},
+          links: %{String.t() => String.t()},
+          identities: %{String.t() => %{String.t() => [String.t(), ...]}}
         }
 
   @doc """
@@ -117,7 +143,9 @@ defmodule Macaw.State do
            cells: cells,
            params: bound,
            readers: validated.readers,
-           selection: selection_fields(cells)
+           selection: selection_fields(cells, validated.surface.links),
+           links: validated.surface.links,
+           identities: validated.identities
          }}
 
       faults ->
@@ -126,12 +154,14 @@ defmodule Macaw.State do
   end
 
   # The identity fields of the cells writing `selection`, where every one that has a field
-  # gives it the same type.
-  defp selection_fields(cells) do
+  # gives it the same type, each by its own name and by its canonical one (spec/03 §7), the
+  # name a written selection holds it by.
+  defp selection_fields(cells, links) do
     for {_instance, %{writes: writes, fields: fields}} <- cells,
         "selection" in writes,
-        {field, type} <- fields do
-      {field, type}
+        {field, type} <- fields,
+        name <- Enum.uniq([field, Macaw.Surface.Links.canonical(links, field)]) do
+      {name, type}
     end
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
     |> Enum.flat_map(fn {field, types} ->
@@ -162,6 +192,32 @@ defmodule Macaw.State do
   @doc "Every state source's value, by name."
   @spec values(t()) :: %{String.t() => term()}
   def values(%__MODULE__{values: values}), do: values
+
+  @doc """
+  The selection a cell is handed, in its own fields (spec/03 §1.7): `{:ok, selection}`,
+  or `:error` for a cell the selection isn't handed to. It is handed to each `:contained`
+  cell whose slots' sources declare identity fields, through its `bound/3` transition as
+  `bound(value, "selection", selection)`, and `affected/2` renders those cells again when
+  `selection` changes.
+
+  The selection is `nil`, nothing selected, or one entry per field of the identity, in
+  name order, `[%{fields: [field], value: value}]`: each with the cell's identity fields
+  that are that field through the surface's `links` (spec/03 §7), the field itself among
+  them, and the value. A cell with no field for some field of the identity is handed
+  `nil`, since none of its rows can hold it. A scalar selection names no field: it is one
+  entry over the cell's fields of its one identity, and `nil` for a cell of several.
+  """
+  @spec selection(t(), String.t()) ::
+          {:ok, nil | [%{fields: [String.t(), ...], value: term()}]} | :error
+  def selection(%__MODULE__{identities: identities, values: values}, cell) do
+    case Map.fetch(identities, cell) do
+      {:ok, fields} ->
+        {:ok, Macaw.State.Selection.handed(fields, Map.fetch!(values, "selection"))}
+
+      :error ->
+        :error
+    end
+  end
 
   @doc """
   Applies one event (spec/03 §1.5): `{:ok, state, changed}`, `changed` the names whose

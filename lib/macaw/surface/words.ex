@@ -30,6 +30,7 @@ defmodule Macaw.Surface.Words do
     :template,
     :area,
     :state,
+    :links,
     :type,
     :values,
     :initial,

@@ -143,7 +143,8 @@ defmodule Macaw.Surface.Cells do
       )
 
     with {:ok, context} <- context,
-         {deliveries, value} = given(cell, name, context, deliveries, settings, env),
+         handed = handed(validated, name, values),
+         {deliveries, value} = given(cell, name, context, deliveries, settings, handed, env),
          {:ok, assigns} <-
            Assigns.new(
              context: context,
@@ -168,20 +169,30 @@ defmodule Macaw.Surface.Cells do
     end
   end
 
+  # The selection a cell is handed in its own fields (spec/03 §1.7), `nil` for a cell it
+  # isn't handed to or when nothing is selected.
+  defp handed(validated, name, values) do
+    case Map.fetch(validated.identities, name) do
+      {:ok, fields} -> Macaw.State.Selection.handed(fields, Map.get(values, "selection"))
+      :error -> nil
+    end
+  end
+
   # A pure cell's deliveries; a contained cell's value, the one `values:` gives for it, or
   # built from its transitions.
-  defp given(cell, name, context, deliveries, settings, env) do
+  defp given(cell, name, context, deliveries, settings, handed, env) do
     case {cell.declarations.isolation, Map.fetch(Keyword.get(env, :values, %{}), name)} do
       {:pure, _given} -> {deliveries, nil}
       {:contained, {:ok, value}} -> {%{}, value}
-      {:contained, :error} -> {%{}, value(cell, context, deliveries, settings)}
+      {:contained, :error} -> {%{}, value(cell, context, deliveries, settings, handed)}
     end
   end
 
   # A contained component's value: init at its settings with each bound parameter at its
   # default, each delivered slot in name order, each bound setting through `bound/3` in
-  # name order, then its size.
-  defp value(cell, context, deliveries, settings) do
+  # name order, the selection it is handed through `bound/3` when one is, then its size.
+  # With nothing selected no transition runs, so a cell is built as it always was.
+  defp value(cell, context, deliveries, settings, handed) do
     value = Component.init(cell.module, cell.settings, context)
 
     value =
@@ -197,6 +208,11 @@ defmodule Macaw.Surface.Cells do
       |> Enum.reduce(value, fn {param, _state}, v ->
         Component.bound(cell.module, v, param, Map.fetch!(settings, param))
       end)
+
+    value =
+      if handed == nil,
+        do: value,
+        else: Component.bound(cell.module, value, "selection", handed)
 
     Component.size(cell.module, value, context.size)
   end

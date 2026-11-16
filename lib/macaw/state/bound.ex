@@ -80,15 +80,19 @@ defmodule Macaw.State.Bound do
   # each list in reading order and once each, `at` a reader's place in it: the slots whose
   # request params bind the name, the slots of a cell whose settings bind it (its order and
   # budget read its settings), the slot bound to it, and for `window` every slot whose
-  # source has a window field, of any kind; the cells whose settings bind it, and the cell of
-  # every slot in `fetch`. A name nothing reads has no entry.
-  @spec readers([String.t()], %{String.t() => Validated.cell()}) :: %{String.t() => map()}
-  def readers(order, cells) do
+  # source has a window field, of any kind; the cells whose settings bind it, the cell of
+  # every slot in `fetch`, and for `selection` every cell it is handed to (`identities`,
+  # spec/03 §1.7). A name nothing reads has no entry.
+  @spec readers([String.t()], %{String.t() => Validated.cell()}, map()) :: %{
+          String.t() => map()
+        }
+  def readers(order, cells, identities) do
     order
     |> Enum.with_index()
     |> Enum.flat_map(fn {cell, i} ->
       built = Map.fetch!(cells, cell)
       settings = Map.values(built.bound)
+      handed = if Map.has_key?(identities, cell), do: ["selection"], else: []
 
       slots =
         built.slots
@@ -102,7 +106,7 @@ defmodule Macaw.State.Bound do
               do: {name, entry}
         end)
 
-      for(name <- settings, do: {name, {:render, {i, cell}}}) ++ slots
+      for(name <- settings ++ handed, do: {name, {:render, {i, cell}}}) ++ slots
     end)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
     |> Map.new(fn {name, entries} ->

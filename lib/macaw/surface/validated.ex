@@ -20,6 +20,11 @@ defmodule Macaw.Surface.Validated do
   slots a change of it fetches again and the cells it renders again, in reading order, so
   `Macaw.State.affected/2` reads the changed names' entries and walks nothing.
 
+  `identities` is each cell the selection is handed to (spec/03 §1.7), a `:contained`
+  cell whose slots' sources declare identity fields: its identity fields by their
+  canonical names through the surface's `links` (spec/03 §7), `%{cell => %{canonical =>
+  [field]}}`, each list in name order.
+
   Rendering takes only a validated surface, so nothing renders that hasn't passed.
   """
 
@@ -29,13 +34,13 @@ defmodule Macaw.Surface.Validated do
   alias Macaw.Data.Source.Description
   alias Macaw.Layers.Fault
   alias Macaw.{Layout, Registry, Surface}
-  alias Macaw.Surface.{Defaults, Sources}
+  alias Macaw.Surface.{Defaults, Links, Sources}
   alias Macaw.Component.Slot
 
   @standard Macaw.State.standard()
 
-  @enforce_keys [:surface, :cells, :layout, :order, :state, :readers]
-  defstruct [:surface, :cells, :layout, :order, :state, :readers]
+  @enforce_keys [:surface, :cells, :layout, :order, :state, :readers, :identities]
+  defstruct [:surface, :cells, :layout, :order, :state, :readers, :identities]
 
   @type slot :: %{
           source: String.t() | {:state, String.t()},
@@ -60,7 +65,8 @@ defmodule Macaw.Surface.Validated do
           layout: {module(), term()},
           order: [String.t()],
           state: %{String.t() => Macaw.State.Source.t()},
-          readers: %{String.t() => map()}
+          readers: %{String.t() => map()},
+          identities: %{String.t() => %{String.t() => [String.t(), ...]}}
         }
 
   @doc false
@@ -82,11 +88,13 @@ defmodule Macaw.Surface.Validated do
       end)
 
     {layout, placement} = layout(surface, registry)
+    links = Links.faults(surface.links, for({_name, {:ok, d}} <- described, do: d))
 
-    case Fault.sort(placement ++ faults) do
+    case Fault.sort(placement ++ faults ++ links) do
       [] ->
         {module, options} = layout
         order = module.order(surface.cells, options)
+        identities = identities(cells, surface.links)
 
         {:ok,
          %__MODULE__{
@@ -95,11 +103,32 @@ defmodule Macaw.Surface.Validated do
            layout: layout,
            order: order,
            state: Map.merge(surface.state, per_cell),
-           readers: Macaw.State.Bound.readers(order, cells)
+           readers: Macaw.State.Bound.readers(order, cells, identities),
+           identities: identities
          }}
 
       all ->
         {:error, all}
+    end
+  end
+
+  # Each cell the selection is handed to (spec/03 §1.7): a contained cell, its slots'
+  # identity fields grouped by their canonical names through the links.
+  defp identities(cells, links) do
+    for {name, %{declarations: %{isolation: :contained}} = cell} <- cells,
+        fields =
+          for(
+            {_slot, %{description: %{schema: schema}}} <- cell.slots,
+            {field, %{identity: true}} <- schema.fields,
+            uniq: true,
+            do: field
+          ),
+        fields != [],
+        into: %{} do
+      {name,
+       fields
+       |> Enum.sort()
+       |> Enum.group_by(&Links.canonical(links, &1))}
     end
   end
 

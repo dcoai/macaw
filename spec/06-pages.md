@@ -98,6 +98,7 @@ layer :project_toc, on: :site, do: fill(:sidebar, surface: :table_of_contents)
 | `layout` | the layout its cells are placed by (§3.3): a name, or `{name, options}`; `:grid` is the 12-column grid, `{:grid, columns: 24}` one of 24, `{:stack, order: [...]}` one column, `{:flow, order: [...]}` sections for prose, and `{:areas, template: [...]}` named regions. Built in, a name's options and its cells' places are judged here; one only the host's registry knows is held as given and judged by `validate/3` | `:grid` |
 | `cells` | the cells by name (§3.2), a map, at least one; given as a list, each cell's name is its `name` or derived, and the list's order is kept (§3.2) | required |
 | `state` | its state sources by name, a map, each `%Macaw.State.Source{}` ([03 §1.1](03-state.md#state-declare)); written only when not empty, so a surface without state is the value it always was | `%{}` |
+| `links` | which identity fields are one identity, a map of a field to its canonical name ([03 §7](03-state.md#state-links)); written only when not empty | `%{}` |
 
 - **Building one:** `Macaw.Surface.new/1` from a keyword list or a map with atom keys answers `{:ok, surface}` or `{:error, faults}`, every fault at once by path from the surface, as the kernel orders them ([macaw_layers 01 §3](https://github.com/dcoai/macaw_layers/blob/main/spec/01-kernel.md#kernel-faults)). A key it doesn't have is `:unknown_key`; a missing one `:required`. Names in it are strings; an atom is read as its spelling, and no atom is made.
 - **The value** is `%{version: v, surface: node}` (`to_map/1`), the node the surface's keys with each cell as its map, every name a string and every setting and param the term it is. `from_map/1` judges a value as terms: the version first, so nothing of a newer document is judged, then the envelope (`surface` and no other key), then `new/1`, whose faults it puts under `:surface`: **every fault a reader gives is by path from the document it was given** (`[:surface, :cells, "a", :kind]`), where `new/1`'s are from the surface (`[:cells, "a", :kind]`). No form is written or read on the way, so a value JSON can't hold reads back as the term it is, and no limit applies.
@@ -111,8 +112,8 @@ layer :project_toc, on: :site, do: fill(:sidebar, surface: :table_of_contents)
 
   A surface written by `to_map/1` reads back equal through `from_map/1`, and one written by `to_json/1` through `from_json/2` given the atoms its settings spell.
 - **The version line** starts at 1 (`current/0`), with no migration step yet.
-- **As a fragment type,** `cells` and `state` are each a `:union` by name and every other key an `:override`, so a layer stacked on a surface adds or replaces cells and state sources by name and overrides its title.
-- **`state` is additive,** so the version stays 1 ([03 §1.1](03-state.md#state-declare)).
+- **As a fragment type,** `cells`, `state` and `links` are each a `:union` by name and every other key an `:override`, so a layer stacked on a surface adds or replaces cells, state sources and links by name and overrides its title.
+- **`state` and `links` are additive,** so the version stays 1 ([03 §1.1](03-state.md#state-declare)).
 
 ```test:surface-new
 a surface builds from its keys with title and layout defaulted; a missing name or cells, an unknown key, a bad name, title, layout and every bad cell are faults at once by path; no atom is made from a name

@@ -7,7 +7,7 @@ defmodule Macaw.State.Apply do
   alias Macaw.Data.Event
   alias Macaw.Layers.Fault
   alias Macaw.State
-  alias Macaw.State.{Bound, Source}
+  alias Macaw.State.{Bound, Selection, Source}
 
   @scopes [:surface, :shared]
 
@@ -188,9 +188,19 @@ defmodule Macaw.State.Apply do
   def judge(state, name, value) do
     case Map.fetch(state.declared, name) do
       {:ok, source} -> Source.judge(source, value)
-      :error -> standard_value(name, value)
+      :error -> linked(state, name, standard_value(name, value))
     end
   end
+
+  # A selection is held in canonical names, through the surface's links (spec/03 §7).
+  defp linked(state, "selection", {:ok, identity}) do
+    case Selection.canonical(state.links, identity) do
+      {:ok, canonical} -> {:ok, canonical}
+      :error -> {:error, {:type, :identity}}
+    end
+  end
+
+  defp linked(_state, _name, judged), do: judged
 
   defp standard_value(_name, nil), do: {:ok, nil}
 

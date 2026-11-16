@@ -23,14 +23,17 @@ defmodule Macaw.Surface do
       `to_json/1` writes it, refusing at its path a value JSON can't hold, and `from_json/2`
       reads it back through every gate (the version, the limits, the migration), then
       `new/1`;
-    * as a fragment type, `cells` and `state` are each a `:union` by name and every other
-      key an `:override`, so a layer adds or replaces cells and state sources by name and
-      overrides the title.
+    * as a fragment type, `cells`, `state` and `links` are each a `:union` by name and
+      every other key an `:override`, so a layer adds or replaces cells, state sources and
+      links by name and overrides the title.
 
   A surface may declare state sources (`state:`, each a `Macaw.State.Source`), and its
   cells bind settings, request params and slots to them (`{:state, name}`) and set them
-  from their components' events (`actions:`) (spec/03 §1.1, §1.3, §1.4). A surface with
-  no state is the value, and writes the document, it always did.
+  from their components' events (`actions:`) (spec/03 §1.1, §1.3, §1.4). Its `links:` say
+  which differently named identity fields are one identity, each field to its canonical
+  name, so a `selection` written in one source's field is read in another's (spec/03 §7).
+  A surface with no state and no links is the value, and writes the document, it always
+  did.
 
   Names are strings, an atom read as its spelling; no atom is made from a document.
   """
@@ -49,17 +52,18 @@ defmodule Macaw.Surface do
   alias Macaw.Surface.{Cell, Words}
 
   @enforce_keys [:name, :cells]
-  defstruct name: nil, title: nil, layout: :grid, cells: %{}, state: %{}
+  defstruct name: nil, title: nil, layout: :grid, cells: %{}, state: %{}, links: %{}
 
   @type t :: %__MODULE__{
           name: String.t(),
           title: String.t() | nil,
           layout: Macaw.Layout.spec(),
           cells: %{String.t() => Cell.t()},
-          state: %{String.t() => StateSource.t()}
+          state: %{String.t() => StateSource.t()},
+          links: %{String.t() => String.t()}
         }
 
-  @keys [:name, :title, :layout, :cells, :state]
+  @keys [:name, :title, :layout, :cells, :state, :links]
   @name ~r/\A[a-z][a-z0-9_]*\z/
 
   @doc """
@@ -135,10 +139,19 @@ defmodule Macaw.Surface do
     {layout, module, l} = layout(layout_given)
     {cells, c} = if unnamed?, do: {%{}, []}, else: cells(given, if(d == [], do: module))
     {state, st} = state(Map.get(attrs, :state, %{}), Map.keys(cells))
+    {links, k} = Macaw.Surface.Links.new(Map.get(attrs, :links, %{}))
 
-    case Fault.sort(unknown ++ n ++ t ++ o ++ d ++ l ++ c ++ st) do
+    case Fault.sort(unknown ++ n ++ t ++ o ++ d ++ l ++ c ++ st ++ k) do
       [] ->
-        {:ok, %__MODULE__{name: name, title: title, layout: layout, cells: cells, state: state}}
+        {:ok,
+         %__MODULE__{
+           name: name,
+           title: title,
+           layout: layout,
+           cells: cells,
+           state: state,
+           links: links
+         }}
 
       faults ->
         {:error, faults}
@@ -750,6 +763,10 @@ defmodule Macaw.Surface do
         else:
           Map.put(node, :state, Map.new(surface.state, fn {n, s} -> {n, StateSource.node(s)} end))
     end)
+    |> then(fn node ->
+      # Written only when not empty, as `state` is.
+      if surface.links == %{}, do: node, else: Map.put(node, :links, surface.links)
+    end)
   end
 
   defp cell_node({name, %Cell{} = cell}) do
@@ -899,6 +916,7 @@ defmodule Macaw.Surface do
   @impl Form
   def name_map?([:surface, :cells]), do: true
   def name_map?([:surface, :state]), do: true
+  def name_map?([:surface, :links]), do: true
   def name_map?([:surface, :cells, _cell, :slots]), do: true
   def name_map?([:surface, :cells, _cell, :slots, _slot, :fields]), do: true
   def name_map?([:surface, :cells, _cell, :slots, _slot, :params | _]), do: true
@@ -972,7 +990,7 @@ defmodule Macaw.Surface do
   @impl Macaw.Layers.Fragment
   def key(:surface_document, :surface), do: %{merge: :override, node: :surface}
   def key(:surface_document, :version), do: %{merge: :override}
-  def key(:surface, key) when key in [:cells, :state], do: %{merge: :union}
+  def key(:surface, key) when key in [:cells, :state, :links], do: %{merge: :union}
   def key(:surface, key) when key in [:name, :title, :layout], do: %{merge: :override}
   def key(_kind, _key), do: nil
 
