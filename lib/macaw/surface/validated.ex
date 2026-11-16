@@ -16,6 +16,10 @@ defmodule Macaw.Surface.Validated do
   action setting it, so a cell's `bound` and `actions` are its explicit wiring. `state` is
   every state source of the surface, its declared ones and the per-cell ones, by name.
 
+  `readers` is each state's readers by its name, built here once (spec/03 §1.5): the
+  slots a change of it fetches again and the cells it renders again, in reading order, so
+  `Macaw.State.affected/2` reads the changed names' entries and walks nothing.
+
   Rendering takes only a validated surface, so nothing renders that hasn't passed.
   """
 
@@ -30,8 +34,8 @@ defmodule Macaw.Surface.Validated do
 
   @standard Macaw.State.standard()
 
-  @enforce_keys [:surface, :cells, :layout, :order, :state]
-  defstruct [:surface, :cells, :layout, :order, :state]
+  @enforce_keys [:surface, :cells, :layout, :order, :state, :readers]
+  defstruct [:surface, :cells, :layout, :order, :state, :readers]
 
   @type slot :: %{
           source: String.t() | {:state, String.t()},
@@ -55,7 +59,8 @@ defmodule Macaw.Surface.Validated do
           cells: %{String.t() => cell()},
           layout: {module(), term()},
           order: [String.t()],
-          state: %{String.t() => Macaw.State.Source.t()}
+          state: %{String.t() => Macaw.State.Source.t()},
+          readers: %{String.t() => map()}
         }
 
   @doc false
@@ -81,14 +86,16 @@ defmodule Macaw.Surface.Validated do
     case Fault.sort(placement ++ faults) do
       [] ->
         {module, options} = layout
+        order = module.order(surface.cells, options)
 
         {:ok,
          %__MODULE__{
            surface: surface,
            cells: cells,
            layout: layout,
-           order: module.order(surface.cells, options),
-           state: Map.merge(surface.state, per_cell)
+           order: order,
+           state: Map.merge(surface.state, per_cell),
+           readers: Macaw.State.Bound.readers(order, cells)
          }}
 
       all ->

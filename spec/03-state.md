@@ -234,6 +234,7 @@ It holds no process, no clock and no reference to a host, so two states built fr
   - **`fetch`:** the slots whose request params are bound to a changed state; the slots of a cell with a setting bound to a changed state, since the order and budget its component asks for read its settings; the slots bound to a changed state, delivered again from it rather than fetched; and, when `window` changed, the slots whose source has a `:time` window field;
   - **`render`:** the cells with a setting bound to a changed state, and every cell with a slot in `fetch`.
   - A name the state has no source by is ignored, and so `affected(state, [])` is `%{fetch: [], render: []}`.
+  - **It costs the readers of the changed names, never a walk of every reader.** Validation builds, once, each state name's readers: the slots and cells above, in reading order. `affected/2` reads the changed names' entries only, so a host's per-event work doesn't grow with the cells a change leaves alone ([macaw_live 07 §6](https://github.com/dcoai/macaw_live/blob/main/spec/07-performance.md#live-perf-event-cost)).
 - **Rendering at the state:** `Macaw.Surface.show/2`, `fetch/2` and `render/3` take `state:`, a `%Macaw.State{}` built from the same validated surface ([06 §3.7](06-pages.md#pages-surface-show)). One built from another surface is `{:surface_mismatch, name}` at `[:state]`.
 
 ```test:state-new
@@ -246,6 +247,10 @@ apply/2 applies the standard writes and then the cell's set actions in order, se
 
 ```test:state-affected
 affected/2 lists the slots to fetch and the cells to render for the changed names in reading order: params and slots bound to them, window to slots with a time window field only, and a fetched slot's cell rendered; an unknown name and no change give empty lists
+```
+
+```test:state-affected-indexed
+affected/2 answers as the walk of every reader over generated surfaces and changes; one changed name costs the same reductions on a surface of 10 cells and of 1,000, the larger at most 1.1 times the smaller
 ```
 
 ### 1.6 How an event reaches the host {#state-wire}

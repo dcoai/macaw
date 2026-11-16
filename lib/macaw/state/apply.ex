@@ -152,27 +152,34 @@ defmodule Macaw.State.Apply do
   defp utc?(_other), do: false
 
   @doc false
+  # What a change makes stale, read from the reader index the validated surface carries
+  # (`Bound.readers/2`): only the changed names' entries are read, so the cost is their
+  # readers', never a walk of every reader. One name's entry is the answer as it stands;
+  # several are merged in reading order, each reader once.
   @spec affected(State.t(), [String.t()]) :: %{
           fetch: [{String.t(), String.t()}],
           render: [String.t()]
         }
-  def affected(%State{} = state, names) do
-    names = Enum.filter(names, &Map.has_key?(state.values, &1))
-    window? = "window" in names
+  def affected(%State{readers: readers}, names) do
+    entries =
+      for name <- Enum.uniq(names), {:ok, entry} <- [Map.fetch(readers, name)], do: entry
 
-    # A cell's slots read its settings too: its order and budget do (spec/03 §1.4).
-    fetch =
-      for %{cell: cell, settings: settings, slots: slots} <- state.reads,
-          slot <- slots,
-          Enum.any?(slot.params ++ settings, &(&1 in names)) or slot.state in names or
-            (window? and slot.windowed),
-          do: {cell, slot.slot}
+    case entries do
+      [] ->
+        %{fetch: [], render: []}
 
-    render =
-      for %{cell: cell, settings: settings} <- state.reads,
-          Enum.any?(settings, &(&1 in names)) or List.keymember?(fetch, cell, 0),
-          do: cell
+      [entry] ->
+        %{fetch: unplaced(entry.fetch), render: unplaced(entry.render)}
 
-    %{fetch: fetch, render: render}
+      several ->
+        %{
+          fetch: several |> Enum.flat_map(& &1.fetch) |> merged(),
+          render: several |> Enum.flat_map(& &1.render) |> merged()
+        }
+    end
   end
+
+  defp merged(placed), do: placed |> Enum.sort() |> Enum.dedup() |> unplaced()
+
+  defp unplaced(placed), do: Enum.map(placed, &elem(&1, 1))
 end

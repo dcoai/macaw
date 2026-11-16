@@ -28,8 +28,8 @@ defmodule Macaw.State do
 
   @standard ~w(selection window)
 
-  @enforce_keys [:surface, :declared, :values, :initial, :cells, :params, :reads, :selection]
-  defstruct [:surface, :declared, :values, :initial, :cells, :params, :reads, :selection]
+  @enforce_keys [:surface, :declared, :values, :initial, :cells, :params, :readers, :selection]
+  defstruct [:surface, :declared, :values, :initial, :cells, :params, :readers, :selection]
 
   @typedoc """
   A surface's state: `surface` its surface's name, `declared` its state sources by name,
@@ -37,7 +37,8 @@ defmodule Macaw.State do
   every state source's value by name, and what applying an event needs,
   copied from the validated surface: `cells`, each cell's declared events, standard writes
   and actions by its instance id; `params`, each slot with request params bound to state,
-  by its params' path; `reads`, where each state is read, in reading order; `initial`,
+  by its params' path; `readers`, each state's readers by its name, the validated
+  surface's index, which `affected/2` reads; `initial`,
   every value as `new/2` built it, which persistence leaves unwritten; `selection`, the
   type of each identity field the cells writing `selection` agree on, which a restored
   selection is read by.
@@ -49,7 +50,7 @@ defmodule Macaw.State do
           initial: %{String.t() => term()},
           cells: %{String.t() => map()},
           params: [{[term(), ...], map()}],
-          reads: [map()],
+          readers: %{String.t() => map()},
           selection: %{String.t() => atom()}
         }
 
@@ -115,7 +116,7 @@ defmodule Macaw.State do
            initial: values,
            cells: cells,
            params: bound,
-           reads: Bound.reads(validated),
+           readers: validated.readers,
            selection: selection_fields(cells)
          }}
 
@@ -263,6 +264,10 @@ defmodule Macaw.State do
   it), and, when `window` changed, the slots whose source has a `:time` window field; `render`
   is the cells with a setting bound to a changed state and every cell with a slot in
   `fetch`. A name the state has no source by is ignored.
+
+  It costs the readers of the changed names, never a walk of every reader: it reads their
+  entries in the index the validated surface built once, `Macaw.Surface.Validated`'s
+  `readers`.
   """
   @spec affected(t(), [String.t()]) :: %{fetch: [{String.t(), String.t()}], render: [String.t()]}
   def affected(%__MODULE__{} = state, names) when is_list(names), do: Apply.affected(state, names)

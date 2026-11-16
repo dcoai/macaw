@@ -74,29 +74,51 @@ defmodule Macaw.State.Bound do
   end
 
   @doc false
-  # Where each state is read, cell by cell in reading order (spec/03 §1.5): the states its
-  # settings are bound to, and each slot's, in name order: the states its request params
-  # are bound to, the state it is bound to, and whether its source has a `:time` window
-  # field, which reads `window`.
-  @spec reads(Validated.t()) :: [map()]
-  def reads(validated) do
-    for cell <- validated.order do
-      built = Map.fetch!(validated.cells, cell)
+  # Each state's readers, by its name, built once at validation (spec/03 §1.5), so what a
+  # change makes stale is read from the changed names' entries and never from a walk of
+  # every reader. A name's entry is `%{fetch: [{at, {cell, slot}}], render: [{at, cell}]}`,
+  # each list in reading order and once each, `at` a reader's place in it: the slots whose
+  # request params bind the name, the slots of a cell whose settings bind it (its order and
+  # budget read its settings), the slot bound to it, and for `window` every slot whose
+  # source has a `:time` window field; the cells whose settings bind it, and the cell of
+  # every slot in `fetch`. A name nothing reads has no entry.
+  @spec readers([String.t()], %{String.t() => Validated.cell()}) :: %{String.t() => map()}
+  def readers(order, cells) do
+    order
+    |> Enum.with_index()
+    |> Enum.flat_map(fn {cell, i} ->
+      built = Map.fetch!(cells, cell)
+      settings = Map.values(built.bound)
 
       slots =
-        for {slot, binding} <- Enum.sort(built.slots) do
-          {state, windowed} =
-            case binding.source do
-              {:state, name} -> {name, false}
-              _source -> {nil, time_window?(binding.description)}
-            end
+        built.slots
+        |> Enum.sort()
+        |> Enum.with_index()
+        |> Enum.flat_map(fn {{slot, binding}, j} ->
+          names = Map.values(binding.bound) ++ settings ++ slot_reads(binding)
 
-          %{slot: slot, params: Map.values(binding.bound), state: state, windowed: windowed}
-        end
+          for name <- names,
+              entry <- [{:fetch, {{i, j}, {cell, slot}}}, {:render, {i, cell}}],
+              do: {name, entry}
+        end)
 
-      %{cell: cell, settings: Map.values(built.bound), slots: slots}
-    end
+      for(name <- settings, do: {name, {:render, {i, cell}}}) ++ slots
+    end)
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Map.new(fn {name, entries} ->
+      {fetch, render} = Enum.split_with(entries, &(elem(&1, 0) == :fetch))
+      {name, %{fetch: placed(fetch), render: placed(render)}}
+    end)
   end
+
+  # What a slot reads besides its params and its cell's settings: the state it is bound to,
+  # or `window` when its source has a `:time` window field.
+  defp slot_reads(%{source: {:state, name}}), do: [name]
+
+  defp slot_reads(binding),
+    do: if(time_window?(binding.description), do: ["window"], else: [])
+
+  defp placed(entries), do: entries |> Enum.map(&elem(&1, 1)) |> Enum.sort() |> Enum.dedup()
 
   defp time_window?(description) do
     case Schema.window_field(description.schema) do
