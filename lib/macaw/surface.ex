@@ -620,6 +620,19 @@ defmodule Macaw.Surface do
   defdelegate cells(validated, fetched, env), to: Macaw.Surface.Cells
 
   @doc """
+  One cell as `cells/3` builds it (spec/06 §3.6): `{:ok, cell}`, the entry of `cells/3`
+  named `name`, at the cost of that cell alone, whatever the surface's other cells, so a
+  runtime re-renders one cell without building the rest. `fetched` and `env` are as for
+  `cells/3`, and only `name`'s entry of `fetched` is read. `cells/3` is defined over it.
+
+  Its faults are `cells/3`'s, and a name no cell of the surface has,
+  `{[:name], {:unknown_cell, name}}`, never a raise.
+  """
+  @spec cell(Macaw.Surface.Validated.t(), String.t(), map(), keyword()) ::
+          {:ok, cell_spec()} | {:error, [Fault.t(), ...]}
+  defdelegate cell(validated, name, fetched, env), to: Macaw.Surface.Cells
+
+  @doc """
   The surface's markup around its cells (spec/06 §3.6): `{:ok, %{open:, close:}}`, two
   safe values, the surface's `div`, its title at `heading_level:` (`2`) and its layout's
   container, then their closing tags. `render/3` is `open`, each of `cells/3`'s cells in

@@ -9,6 +9,9 @@ defmodule Macaw.Surface.Cells do
   # `links:` and rendering `:socketless`, each cell's context carries a link builder: the
   # href of the state an event would give, written into the URL (spec/03 §3.3). The chrome
   # is the surface's `div`, its title at its level and its layout's container.
+  #
+  # `cell/4` builds one cell at that cell's cost, and `cells/3` is defined over it: what
+  # every cell is built from is judged once, and each cell is the one `cell/4` builds.
 
   alias Macaw.Component
   alias Macaw.Component.{Assigns, Context, Drawn}
@@ -23,20 +26,48 @@ defmodule Macaw.Surface.Cells do
   @doc false
   @spec cells(Validated.t(), map(), keyword()) ::
           {:ok, [Macaw.Surface.cell_spec()]} | {:error, [Macaw.Layers.Fault.t(), ...]}
-  def cells(%Validated{} = validated, fetched, env) when is_map(fetched) and is_list(env) do
+  def cells(validated, fetched, env) do
+    with {:ok, given} <- given(validated, fetched, env) do
+      built = Enum.map(validated.order, &one(given, &1))
+
+      case for({:error, faults} <- built, fault <- faults, do: fault) do
+        [] -> {:ok, for({:ok, cell} <- built, do: cell)}
+        faults -> {:error, faults}
+      end
+    end
+  end
+
+  @doc false
+  @spec cell(Validated.t(), String.t(), map(), keyword()) ::
+          {:ok, Macaw.Surface.cell_spec()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def cell(validated, name, fetched, env) do
+    with {:ok, given} <- given(validated, fetched, env),
+         :ok <- known(validated, name) do
+      one(given, name)
+    end
+  end
+
+  defp known(validated, name) do
+    if is_map_key(validated.cells, name),
+      do: :ok,
+      else: {:error, [{[:name], {:unknown_cell, name}}]}
+  end
+
+  # What every cell is built from, judged once, at a cost independent of the surface's
+  # cells: the arguments' types, the env's values as a cell's context would refuse them,
+  # every fault at once, then the state resolved, the link builder and the cells' level.
+  defp given(%Validated{} = validated, fetched, env) when is_map(fetched) and is_list(env) do
     if Keyword.keyword?(env),
       do: judged(validated, fetched, Keyword.merge(@defaults, env)),
       else: {:error, [{[], {:type, :keyword}}]}
   end
 
-  def cells(%Validated{}, fetched, _env) when is_map(fetched),
+  defp given(%Validated{}, fetched, _env) when is_map(fetched),
     do: {:error, [{[], {:type, :keyword}}]}
 
-  def cells(%Validated{}, _fetched, _env), do: {:error, [{[:fetched], {:type, :map}}]}
-  def cells(_validated, _fetched, _env), do: {:error, [{[:validated], {:type, :validated}}]}
+  defp given(%Validated{}, _fetched, _env), do: {:error, [{[:fetched], {:type, :map}}]}
+  defp given(_validated, _fetched, _env), do: {:error, [{[:validated], {:type, :validated}}]}
 
-  # The env's values judged as a cell's context would refuse them, every fault at once,
-  # then the state resolved and each cell built.
   defp judged(validated, fetched, env) do
     faults =
       required(env, :now) ++
@@ -51,17 +82,23 @@ defmodule Macaw.Surface.Cells do
       level =
         if validated.surface.title, do: min(env[:heading_level] + 1, 6), else: env[:heading_level]
 
-      built = Enum.map(validated.order, &cell(validated, &1, fetched, level, env, state.values))
-
-      case for({:error, faults} <- built, fault <- faults, do: fault) do
-        [] -> {:ok, for({:ok, cell} <- built, do: cell)}
-        faults -> {:error, faults}
-      end
+      {:ok,
+       %{
+         validated: validated,
+         fetched: fetched,
+         level: level,
+         env: env,
+         values: state.values
+       }}
     else
       {:error, faults} -> {:error, faults}
       faults -> {:error, faults}
     end
   end
+
+  # One cell of a known name, built from what was judged: its cost is its own.
+  defp one(%{validated: validated, fetched: fetched} = given, name),
+    do: entry(validated, name, fetched, given.level, given.env, given.values)
 
   defp required(env, key),
     do: if(Keyword.has_key?(env, key), do: [], else: [{[key], :required}])
@@ -106,7 +143,7 @@ defmodule Macaw.Surface.Cells do
     end
   end
 
-  defp cell(validated, name, fetched, level, env, values) do
+  defp entry(validated, name, fetched, level, env, values) do
     case Map.fetch(fetched, name) do
       {:ok, %{deliveries: %{} = deliveries, drawn: drawn}} when not is_struct(deliveries) ->
         if drawn in Drawn.all(),
@@ -144,7 +181,7 @@ defmodule Macaw.Surface.Cells do
 
     with {:ok, context} <- context,
          handed = handed(validated, name, values),
-         {deliveries, value} = given(cell, name, context, deliveries, settings, handed, env),
+         {deliveries, value} = delivered(cell, name, context, deliveries, settings, handed, env),
          {:ok, assigns} <-
            Assigns.new(
              context: context,
@@ -180,7 +217,7 @@ defmodule Macaw.Surface.Cells do
 
   # A pure cell's deliveries; a contained cell's value, the one `values:` gives for it, or
   # built from its transitions.
-  defp given(cell, name, context, deliveries, settings, handed, env) do
+  defp delivered(cell, name, context, deliveries, settings, handed, env) do
     case {cell.declarations.isolation, Map.fetch(Keyword.get(env, :values, %{}), name)} do
       {:pure, _given} -> {deliveries, nil}
       {:contained, {:ok, value}} -> {%{}, value}

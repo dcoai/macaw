@@ -357,6 +357,8 @@ a source error, a crashed fetch, a hung fetch, a capped or reduced delivery and 
 
 **`Macaw.Surface.cells/3`** of a validated surface, `fetch/2`'s answer and `render/3`'s `env` answers each cell as `render/3` renders it, in reading order: `{:ok, [%{name:, module:, kind:, classes:, instance:, assigns:}]}`, each with its component's module and kind, its layout's classes, its instance id and its six assigns ([macaw_component 02 §1](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-assigns)) by the rules above. **A contained cell's value is taken from `values:` when given**, a map of cell name to value, as it is and with no transition run, so a runtime renders the value its cell holds; without it the value is built by the transitions above, and a pure cell has none. Unlike `render/3` it has faults to answer, never a raise: `{[:now], :required}`, a value a cell's context refuses by its key (`now:`, `width:`, `row_height:`, `mode:`, `theme:`, `heading_level:`, `links:`), `{[:values], {:type, :map}}`, a state it can't render at, a cell `fetched` lacks or holds in no shape at `[:fetched, name]`, and `{[], {:type, :keyword}}` for an `env` that isn't a keyword list.
 
+**`Macaw.Surface.cell/4`** of a validated surface, a cell's name, `fetch/2`'s answer and `render/3`'s `env` answers that one cell as `cells/3` builds it: `{:ok, %{name:, module:, kind:, classes:, instance:, assigns:}}`, `cells/3`'s entry of that name. **It costs that cell alone:** only the name's entry of `fetched` is read, and what every cell is built from (the env judged, the state resolved, the link builder, the cells' heading level) costs the same whatever the surface's other cells, so a runtime re-rendering the cells an event affects spends nothing on the ones it doesn't ([macaw_live 07 §6](https://github.com/dcoai/macaw_live/blob/main/spec/07-performance.md#live-perf-event-cost)). Its faults are `cells/3`'s, and a name no cell of the surface has is `{[:name], {:unknown_cell, name}}`, never a raise. **`cells/3` is defined over it:** the env judged once, then each cell in reading order the one `cell/4` builds, so the two agree by construction.
+
 **`Macaw.Surface.chrome/2`** of a validated surface and an `env` is the surface's markup around its cells: `{:ok, %{open:, close:}}`, two safe values, the surface's `div`, its title at `heading_level:` and its layout's container, then their closing tags; a `heading_level:` that isn't one is its fault. **`render/3` is defined over the two:** `open`, then each cell's `div` with its classes and its id around `module.render(kind, assigns)`, then `close`, so a runtime rendering each cell on its own writes `render/3`'s markup by construction ([macaw_live 01 §3](https://github.com/dcoai/macaw_live/blob/main/spec/01-processes.md#live-proc-render)).
 
 ```test:render-markup
@@ -377,6 +379,10 @@ over generated surfaces under the grid, stack and flow, with a title or none, in
 
 ```test:render-values
 a contained cell's value given in values: is its value as given, with no transition run, and render/3 renders it; a pure cell has no value whatever values: says; without it the value is built by its transitions
+```
+
+```test:render-cell
+over generated surfaces under the grid, stack and flow, in each mode, with links, values or none, cell/4 is cells/3's entry of its name, reading only its own entry of fetched; an unknown name and cells/3's faults are values, never a raise; one cell costs the same reductions on a 10-cell surface as on a 400-cell one
 ```
 
 ```test:render-cells-faults
