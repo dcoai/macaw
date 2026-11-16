@@ -1,0 +1,245 @@
+defmodule Macaw.Surface.Cells do
+  @moduledoc false
+  # A validated surface's cells and its chrome (spec/06 §3.6): what `render/3` renders,
+  # split so a runtime renders each cell on its own and the whole still equals `render/3`.
+  #
+  # Each cell renders with its context, its drawn state, and its deliveries or its value.
+  # Each setting bound to a state renders at the state's value (spec/03 §1.4): a pure
+  # component renders with it, and a contained one receives it through its `bound/3`. Given
+  # `links:` and rendering `:socketless`, each cell's context carries a link builder: the
+  # href of the state an event would give, written into the URL (spec/03 §3.3). The chrome
+  # is the surface's `div`, its title at its level and its layout's container.
+
+  alias Macaw.Component
+  alias Macaw.Component.{Assigns, Context, Drawn}
+  alias Macaw.Data.Event
+  alias Macaw.State
+  alias Macaw.State.Bound
+  alias Macaw.State.Persistence.Url
+  alias Macaw.Surface.{Env, Validated}
+
+  @defaults [mode: :socketless, heading_level: 2, width: 1200, row_height: 64]
+
+  @doc false
+  @spec cells(Validated.t(), map(), keyword()) ::
+          {:ok, [Macaw.Surface.cell_spec()]} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def cells(%Validated{} = validated, fetched, env) when is_map(fetched) and is_list(env) do
+    if Keyword.keyword?(env),
+      do: judged(validated, fetched, Keyword.merge(@defaults, env)),
+      else: {:error, [{[], {:type, :keyword}}]}
+  end
+
+  def cells(%Validated{}, fetched, _env) when is_map(fetched),
+    do: {:error, [{[], {:type, :keyword}}]}
+
+  def cells(%Validated{}, _fetched, _env), do: {:error, [{[:fetched], {:type, :map}}]}
+  def cells(_validated, _fetched, _env), do: {:error, [{[:validated], {:type, :validated}}]}
+
+  # The env's values judged as a cell's context would refuse them, every fault at once,
+  # then the state resolved and each cell built.
+  defp judged(validated, fetched, env) do
+    faults =
+      required(env, :now) ++
+        Env.render_faults(env) ++
+        Env.fetch_faults(Keyword.take(env, [:now, :width, :row_height])) ++
+        values_faults(Keyword.get(env, :values, %{}))
+
+    with [] <- faults |> Enum.uniq() |> Enum.sort(),
+         {:ok, state} <- State.resolve(validated, Keyword.get(env, :state)) do
+      env = Keyword.put(env, :link, link(state, env))
+
+      level =
+        if validated.surface.title, do: min(env[:heading_level] + 1, 6), else: env[:heading_level]
+
+      built = Enum.map(validated.order, &cell(validated, &1, fetched, level, env, state.values))
+
+      case for({:error, faults} <- built, fault <- faults, do: fault) do
+        [] -> {:ok, for({:ok, cell} <- built, do: cell)}
+        faults -> {:error, faults}
+      end
+    else
+      {:error, faults} -> {:error, faults}
+      faults -> {:error, faults}
+    end
+  end
+
+  defp required(env, key),
+    do: if(Keyword.has_key?(env, key), do: [], else: [{[key], :required}])
+
+  defp values_faults(%{} = values) when not is_struct(values), do: []
+  defp values_faults(_values), do: [{[:values], {:type, :map}}]
+
+  # The cells' link builder (spec/03 §3.3): with `links:` and in `:socketless`, an event's
+  # href is the host's `to` of the params a visit arrived with, the state the event would
+  # give written into them, as a click would apply it. An event the state refuses has no
+  # link, as its click would change nothing.
+  defp link(state, env) do
+    case Keyword.get(env, :links) do
+      nil ->
+        nil
+
+      links ->
+        if env[:mode] == :socketless do
+          params = Keyword.get(links, :params, %{})
+          to = Keyword.fetch!(links, :to)
+          now = Keyword.fetch!(env, :now)
+          &href(state, &1, params, to, now)
+        end
+    end
+  end
+
+  defp href(state, event, params, to, now) do
+    attrs = [
+      name: event.name,
+      instance: event.instance,
+      value: event.value,
+      identity: event.identity,
+      initiator: :visitor,
+      time: now
+    ]
+
+    with {:ok, event} <- Event.new(attrs),
+         {:ok, next, _changed} <- State.apply(state, event) do
+      to.(State.persist(next, Url, params))
+    else
+      {:error, _faults} -> nil
+    end
+  end
+
+  defp cell(validated, name, fetched, level, env, values) do
+    case Map.fetch(fetched, name) do
+      {:ok, %{deliveries: %{} = deliveries, drawn: drawn}} when not is_struct(deliveries) ->
+        if drawn in Drawn.all(),
+          do: built(validated, name, deliveries, drawn, level, env, values),
+          else: {:error, [{[:fetched, name, :drawn], {:type, :drawn}}]}
+
+      {:ok, _other} ->
+        {:error, [{[:fetched, name], {:type, :fetched}}]}
+
+      :error ->
+        {:error, [{[:fetched, name], :required}]}
+    end
+  end
+
+  defp built(validated, name, deliveries, drawn, level, env, values) do
+    cell = Map.fetch!(validated.cells, name)
+    surface_cell = Map.fetch!(validated.surface.cells, name)
+    settings = Bound.settings(cell, values)
+    {layout, options} = validated.layout
+    place = surface_cell.place
+    instance = "#{validated.surface.name}-#{name}"
+
+    context =
+      Context.new(
+        mode: env[:mode],
+        instance: instance,
+        size: layout.size(place, options, env[:width], env[:row_height]),
+        heading_level: level,
+        theme: Keyword.get_lazy(env, :theme, &Macaw.Layers.Theme.default/0),
+        now: Keyword.fetch!(env, :now),
+        bindings: Map.new(cell.slots, fn {slot, %{fields: fields}} -> {slot, fields} end),
+        schemas: Map.new(cell.slots, fn {slot, %{description: d}} -> {slot, d.schema} end),
+        link: env[:link]
+      )
+
+    with {:ok, context} <- context,
+         {deliveries, value} = given(cell, name, context, deliveries, settings, env),
+         {:ok, assigns} <-
+           Assigns.new(
+             context: context,
+             settings: settings,
+             declarations: cell.declarations,
+             drawn: drawn,
+             deliveries: deliveries,
+             value: value
+           ) do
+      {:ok,
+       %{
+         name: name,
+         module: cell.module,
+         kind: surface_cell.kind,
+         classes: layout.classes(place, options),
+         instance: instance,
+         assigns: assigns
+       }}
+    else
+      {:error, faults} ->
+        {:error, for({path, reason} <- faults, do: {[:cells, name | path], reason})}
+    end
+  end
+
+  # A pure cell's deliveries; a contained cell's value, the one `values:` gives for it, or
+  # built from its transitions.
+  defp given(cell, name, context, deliveries, settings, env) do
+    case {cell.declarations.isolation, Map.fetch(Keyword.get(env, :values, %{}), name)} do
+      {:pure, _given} -> {deliveries, nil}
+      {:contained, {:ok, value}} -> {%{}, value}
+      {:contained, :error} -> {%{}, value(cell, context, deliveries, settings)}
+    end
+  end
+
+  # A contained component's value: init at its settings with each bound parameter at its
+  # default, each delivered slot in name order, each bound setting through `bound/3` in
+  # name order, then its size.
+  defp value(cell, context, deliveries, settings) do
+    value = Component.init(cell.module, cell.settings, context)
+
+    value =
+      deliveries
+      |> Enum.sort_by(&elem(&1, 0))
+      |> Enum.reduce(value, fn {slot, delivery}, v ->
+        Component.delivery(cell.module, v, slot, delivery)
+      end)
+
+    value =
+      cell.bound
+      |> Enum.sort()
+      |> Enum.reduce(value, fn {param, _state}, v ->
+        Component.bound(cell.module, v, param, Map.fetch!(settings, param))
+      end)
+
+    Component.size(cell.module, value, context.size)
+  end
+
+  @doc false
+  @spec chrome(Validated.t(), keyword()) ::
+          {:ok, Macaw.Surface.chrome()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def chrome(%Validated{} = validated, env) when is_list(env) do
+    if Keyword.keyword?(env),
+      do: chromed(validated, Keyword.merge(@defaults, env)),
+      else: {:error, [{[], {:type, :keyword}}]}
+  end
+
+  def chrome(%Validated{}, _env), do: {:error, [{[], {:type, :keyword}}]}
+  def chrome(_validated, _env), do: {:error, [{[:validated], {:type, :validated}}]}
+
+  defp chromed(validated, env) do
+    case Env.render_faults(Keyword.take(env, [:heading_level])) do
+      [] ->
+        surface = validated.surface
+        {layout, options} = validated.layout
+        level = env[:heading_level]
+        title = if surface.title, do: title(surface.title, level), else: []
+
+        {:ok,
+         %{
+           open:
+             {:safe,
+              [
+                ~s(<div class="mw-surface" id="#{surface.name}">),
+                title,
+                ~s(<div class="#{layout.container(options)}">)
+              ]},
+           close: {:safe, "</div></div>"}
+         }}
+
+      faults ->
+        {:error, faults}
+    end
+  end
+
+  defp title(text, level),
+    do: [~s(<h#{level} class="mw-surface-title">), escape(text), "</h#{level}>"]
+
+  defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+end

@@ -486,6 +486,19 @@ defmodule Macaw.Surface do
           clamped: boolean()
         }
 
+  @typedoc "One cell as `cells/3` gives it: what its component renders, and where."
+  @type cell_spec :: %{
+          name: String.t(),
+          module: module(),
+          kind: atom(),
+          classes: String.t(),
+          instance: String.t(),
+          assigns: map()
+        }
+
+  @typedoc "The surface's markup around its cells, as `chrome/2` gives it."
+  @type chrome :: %{open: Phoenix.HTML.safe(), close: Phoenix.HTML.safe()}
+
   @typedoc "A reader's status, as `drawn/2` reads it."
   @type reader_status :: :live | :loading | :stale | {:down, term()} | {:invalid, [Fault.t()]}
 
@@ -569,6 +582,38 @@ defmodule Macaw.Surface do
   """
   @spec render(Macaw.Surface.Validated.t(), map(), keyword()) :: Phoenix.HTML.safe()
   defdelegate render(validated, fetched, env), to: Macaw.Surface.Render
+
+  @doc """
+  Each cell as `render/3` renders it (spec/06 §3.6), in reading order: `{:ok, cells}`, or
+  `{:error, faults}` for an `env` or `fetched` it can't render, never a raise. `fetched` is
+  `fetch/2`'s answer and `env` is `render/3`'s, with `values:`, a map of cell name to a
+  `:contained` cell's value: given, it is the cell's value as it is, and otherwise its
+  value is built by its transitions (`init/2`, each delivery in slot order, each bound
+  setting through `bound/3` in name order, then `size/2`). Each cell is `%{name:, module:,
+  kind:, classes:, instance:, assigns:}`: its component renders `module.render(kind,
+  assigns)` with the six assigns (its context, settings, declarations, drawn state, and
+  deliveries or value) inside `<div class="classes" id="instance">`.
+
+  Its faults: `{[:now], :required}`, a value a cell's context refuses by its key (`[:now]`,
+  `[:width]`, `[:row_height]`, `[:mode]`, `[:theme]`, `[:heading_level]`, `[:links]`),
+  `{[:values], {:type, :map}}`, a state it can't render at (`{[:state], …}` or
+  `Macaw.State.new/2`'s), and a cell `fetched` lacks or holds in no shape, at `[:fetched,
+  name]`; an `env` that isn't a keyword list is `{[], {:type, :keyword}}`.
+  """
+  @spec cells(Macaw.Surface.Validated.t(), map(), keyword()) ::
+          {:ok, [cell_spec()]} | {:error, [Fault.t(), ...]}
+  defdelegate cells(validated, fetched, env), to: Macaw.Surface.Cells
+
+  @doc """
+  The surface's markup around its cells (spec/06 §3.6): `{:ok, %{open:, close:}}`, two
+  safe values, the surface's `div`, its title at `heading_level:` (`2`) and its layout's
+  container, then their closing tags. `render/3` is `open`, each of `cells/3`'s cells in
+  its `div`, then `close`. A `heading_level:` that isn't one is its fault; an `env` that
+  isn't a keyword list is `{[], {:type, :keyword}}`.
+  """
+  @spec chrome(Macaw.Surface.Validated.t(), keyword()) ::
+          {:ok, chrome()} | {:error, [Fault.t(), ...]}
+  defdelegate chrome(validated, env), to: Macaw.Surface.Cells
 
   @doc "Fetches and renders in one call: `render(validated, fetch(validated, env), env)`."
   @spec render(Macaw.Surface.Validated.t(), keyword()) :: Phoenix.HTML.safe()

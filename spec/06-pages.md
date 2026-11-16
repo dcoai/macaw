@@ -350,6 +350,10 @@ a source error, a crashed fetch, a hung fetch, a capped or reduced delivery and 
 - **A component's raise is the caller's to take**, as the contract says ([macaw_component 01 §1](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-behavior)): a host isolates a component by process (`macaw_live`'s contained cell); this render does not catch it.
 - `Macaw.Surface.render/2` fetches and renders in one call.
 
+**`Macaw.Surface.cells/3`** of a validated surface, `fetch/2`'s answer and `render/3`'s `env` answers each cell as `render/3` renders it, in reading order: `{:ok, [%{name:, module:, kind:, classes:, instance:, assigns:}]}`, each with its component's module and kind, its layout's classes, its instance id and its six assigns ([macaw_component 02 §1](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-assigns)) by the rules above. **A contained cell's value is taken from `values:` when given**, a map of cell name to value, as it is and with no transition run, so a runtime renders the value its cell holds; without it the value is built by the transitions above, and a pure cell has none. Unlike `render/3` it has faults to answer, never a raise: `{[:now], :required}`, a value a cell's context refuses by its key (`now:`, `width:`, `row_height:`, `mode:`, `theme:`, `heading_level:`, `links:`), `{[:values], {:type, :map}}`, a state it can't render at, a cell `fetched` lacks or holds in no shape at `[:fetched, name]`, and `{[], {:type, :keyword}}` for an `env` that isn't a keyword list.
+
+**`Macaw.Surface.chrome/2`** of a validated surface and an `env` is the surface's markup around its cells: `{:ok, %{open:, close:}}`, two safe values, the surface's `div`, its title at `heading_level:` and its layout's container, then their closing tags; a `heading_level:` that isn't one is its fault. **`render/3` is defined over the two:** `open`, then each cell's `div` with its classes and its id around `module.render(kind, assigns)`, then `close`, so a runtime rendering each cell on its own writes `render/3`'s markup by construction ([macaw_live 01 §3](https://github.com/dcoai/macaw_live/blob/main/spec/01-processes.md#live-proc-render)).
+
 ```test:render-markup
 a surface renders its title at its level and its cells in reading order, each with its grid classes and instance id, nothing inline, in every mode
 ```
@@ -360,6 +364,18 @@ each cell's context carries its slots' resolved bindings, the window field for a
 
 ```test:render-cells
 each cell renders with its context: its instance, declared size, heading level below the title, theme and now; its drawn state and deliveries, or a contained component's value through its transitions
+```
+
+```test:render-cells-chrome
+over generated surfaces under the grid, stack and flow, with a title or none, in each mode and heading level, with links or none, render/3's markup is chrome/2's open, each of cells/3's cells rendered in its div in reading order, and its close, byte for byte; each cell carries its component's module and kind, its instance and its six assigns
+```
+
+```test:render-values
+a contained cell's value given in values: is its value as given, with no transition run, and render/3 renders it; a pure cell has no value whatever values: says; without it the value is built by its transitions
+```
+
+```test:render-cells-faults
+cells/3 and chrome/2 answer a missing now, a bad env value, values that aren't a map, a state they can't render at and a cell fetched lacks or holds in no shape as faults by key, never a raise
 ```
 
 ### 3.7 One call {#pages-surface-show}
