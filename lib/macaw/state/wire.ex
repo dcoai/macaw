@@ -28,14 +28,15 @@ defmodule Macaw.State.Wire do
   @doc false
   # Each cell by its instance id, with what an event needs of it: its declared events, the
   # standard states it writes, its actions, and the type of each field its slots' schemas
-  # agree on, which an identity's field is read by.
-  @spec cells(Validated.t()) :: %{String.t() => map()}
-  def cells(%Validated{} = validated) do
-    for {name, cell} <- validated.cells, into: %{} do
+  # agree on, which an identity's field is read by. Built once, by the static pass, into
+  # the validated surface's `events`, so reading an event costs its cell alone.
+  @spec cells(String.t(), %{String.t() => Validated.cell()}) :: %{String.t() => map()}
+  def cells(surface, cells) do
+    for {name, cell} <- cells, into: %{} do
       writes =
         for {state, _type} <- cell.declarations.writes, state in Macaw.State.standard(), do: state
 
-      {instance(validated, name),
+      {"#{surface}-#{name}",
        %{
          cell: name,
          events: cell.declarations.events,
@@ -61,10 +62,6 @@ defmodule Macaw.State.Wire do
     end)
     |> Map.new()
   end
-
-  @doc false
-  @spec instance(Validated.t(), String.t()) :: String.t()
-  def instance(validated, cell), do: "#{validated.surface.name}-#{cell}"
 
   @doc false
   @spec event(Validated.t(), term(), DateTime.t()) :: {:ok, Event.t()} | {:error, [term(), ...]}
@@ -102,7 +99,7 @@ defmodule Macaw.State.Wire do
 
   defp payload(validated, payload, now) do
     unknown = for key <- Map.keys(payload), key not in @keys, do: {[key], :unknown_key}
-    cells = cells(validated)
+    cells = validated.events
 
     {cell, instance} =
       case Map.fetch(payload, "instance") do

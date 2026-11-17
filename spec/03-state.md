@@ -323,6 +323,7 @@ end
     - **an identity's field** is read by the field's type in the schemas of the sources the cell's slots read, when they agree; a field none of them has, or that two give different types, is left as it arrived;
     - **the value an action sets,** at `:value`, `[:value, key]` or `[:identity, field]` (an identity field no schema typed), is read by the type of the state it sets. Where actions of one event set states of different such types from one place, it is read by the first in type order, and `apply/2` refuses the other.
   - **A value that isn't its wire form** is a fault at its path, at once with every other: `{:type, type}` at `[:value | keys]` or `[:identity, field]`. No event is built then.
+- **Reading an event costs its cell,** never the surface's others: the static pass builds each cell's entry once, by its instance id, into the validated surface (its declared events, the standard states it writes, its actions and its slots' field types), and `event/3` reads the one the payload names. One event costs the same on 10 cells as on 400, and a runtime hands `event/3` the whole validated surface, routing nothing itself.
 - **A socketless visit** has no wire: a click with no socket does nothing, and the page shows the initial values (§1). Controls that work with no socket, through a URL, are persistence's (§3.3).
 
 ```test:state-event
@@ -335,6 +336,10 @@ event/3 reads every value into its term at the edge: a window write's keys throu
 
 ```test:state-instance
 instance/1 reads the instance a payload names, the one event/3 reads; params without mw, a payload over 8 KiB, text that isn't JSON, a value that isn't an object and an instance missing or not a string are :error, never a raise, over generated payloads
+```
+
+```test:state-event-indexed
+event/3 answers as on a surface of the event's cell alone, over generated surfaces and events, and one event costs the same reductions on 10 cells as on 400 and as its cell alone, through the public event/3 on the whole validated surface
 ```
 
 ```test:state-live

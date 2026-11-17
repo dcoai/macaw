@@ -58,7 +58,7 @@ defmodule Macaw.State do
   the declared and the per-cell ones (`Macaw.Surface.Validated`'s `state`), `values`
   every state source's value by name, and what applying an event needs,
   copied from the validated surface: `cells`, each cell's declared events, standard writes
-  and actions by its instance id; `params`, each slot with request params bound to state,
+  and actions by its instance id, the validated surface's `events` index; `params`, each slot with request params bound to state,
   by its params' path; `readers`, each state's readers by its name, the validated
   surface's index, which `affected/2` reads; `initial`,
   every value as `new/2` built it, which persistence leaves unwritten; `selection`, the
@@ -132,7 +132,7 @@ defmodule Macaw.State do
 
     case Fault.sort(unknown ++ h ++ initial ++ params) do
       [] ->
-        cells = Wire.cells(validated)
+        cells = validated.events
 
         {:ok,
          %__MODULE__{
@@ -409,6 +409,10 @@ defmodule Macaw.State do
   from CSS color text, and `null` is `nil` for each; a value not in its type's form is
   `{:type, type}` at its path. Strings, numbers, booleans, and lists and objects of them
   are terms as they are.
+
+  It costs the event's cell, never the surface's others: it reads that cell's entry in the
+  index the validated surface built once, `Macaw.Surface.Validated`'s `events`, so a runtime
+  hands it the whole validated surface.
   """
   @spec event(Validated.t(), term(), DateTime.t()) ::
           {:ok, Event.t()} | {:error, [Fault.t(), ...]}

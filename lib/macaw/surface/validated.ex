@@ -25,6 +25,12 @@ defmodule Macaw.Surface.Validated do
   canonical names through the surface's `links` (spec/03 §7), `%{cell => %{canonical =>
   [field]}}`, each list in name order.
 
+  `events` is each cell by its instance id with what reading and applying its events
+  needs (spec/03 §1.6), built here once: its declared events, the standard states it
+  writes, its actions, and the type of each field its slots' schemas agree on. So
+  `Macaw.State.event/3` reads the one cell an event names, at the same cost on any number
+  of cells.
+
   Rendering takes only a validated surface, so nothing renders that hasn't passed.
   """
 
@@ -39,8 +45,8 @@ defmodule Macaw.Surface.Validated do
 
   @standard Macaw.State.standard()
 
-  @enforce_keys [:surface, :cells, :layout, :order, :state, :readers, :identities]
-  defstruct [:surface, :cells, :layout, :order, :state, :readers, :identities]
+  @enforce_keys [:surface, :cells, :layout, :order, :state, :readers, :identities, :events]
+  defstruct [:surface, :cells, :layout, :order, :state, :readers, :identities, :events]
 
   @type slot :: %{
           source: String.t() | {:state, String.t()},
@@ -66,7 +72,8 @@ defmodule Macaw.Surface.Validated do
           order: [String.t()],
           state: %{String.t() => Macaw.State.Source.t()},
           readers: %{String.t() => map()},
-          identities: %{String.t() => %{String.t() => [String.t(), ...]}}
+          identities: %{String.t() => %{String.t() => [String.t(), ...]}},
+          events: %{String.t() => map()}
         }
 
   @doc false
@@ -104,7 +111,8 @@ defmodule Macaw.Surface.Validated do
            order: order,
            state: Map.merge(surface.state, per_cell),
            readers: Macaw.State.Bound.readers(order, cells, identities),
-           identities: identities
+           identities: identities,
+           events: Macaw.State.Wire.cells(surface.name, cells)
          }}
 
       all ->
