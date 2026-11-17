@@ -50,6 +50,7 @@
 - **Spec: the four rules for tests and state** (#280, #311, spec/00 §4.4): time is proved by counting, a guard states its whole range and generators keep to it, a library reads no global state, and shared state sits behind a behavior at its component's edge. `ci/rules.exs` enforces the first and third.
 - **Tests: the surface-document no-raise property costs about 1% of what it did** (#283, #310). The layout generator's option lists had no length bound, so in late runs a case built terms of up to 850,000 words, and the property spent about 950 million reductions, mostly generating them. Bounded to four items each, with empty lists and junk at every level still drawn, it spends about 10 million, and a budget of 60 million fails it by itself if a generator grows again. The readers were never the cost: `from_json/2` is linear in a document's bytes and stops at its limits.
 - **Tooling: surfex 0.12.0** (#291, #309). The dev and test dependency moves to `~> 0.12.0`. `mix surfex.status` gives the same counts and is about three times faster. surfex keeps its caches in `.surfex/cache/`, which ignores itself in git. Nothing in the package changes.
+- Only the socketless and live renders carry a contained value's stream element (spec/05 §9.1): a neutral or print render is static, so it carries neither the element nor a drawing token, as macaw_component 02 §3 requires; the reference canvas renders its own stream in `:socketless` alone (macaw_live#45).
 
 ## v0.5.0 (2026-11-11)
 

@@ -36,6 +36,7 @@
     "Macaw.Data.Source.Finish.ceiling/2" => "macaw_data's ceiling rule",
     "Macaw.Data.Source.Finish.finish/4" => "macaw_data's finishing",
     "Macaw.Data.Source.Request" => "macaw_data's request, what a reader asks its source",
+    "Macaw.Data.Native.Kernels" => "macaw_data's native kernels, a rule 3 exception",
     "Macaw.Component" => "macaw_component, a library this one depends on",
     "Macaw.Component.budget/4" => "macaw_component's budget dispatch",
     "Macaw.Component.declarations/2" => "macaw_component's declarations dispatch",
