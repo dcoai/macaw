@@ -13,7 +13,7 @@ defmodule Macaw.Builtin.Reading do
   """
 
   alias Macaw.Component.Context
-  alias Macaw.Data.{Delivery, Ops, Table}
+  alias Macaw.Data.{Delivery, Format, Ops, Schema, Table}
 
   @reduces ~w(latest delta sum mean min max median count)
   @ordered ~w(latest delta)
@@ -87,14 +87,87 @@ defmodule Macaw.Builtin.Reading do
   end
 
   @doc """
-  A number as text: at `digits` decimal places when given, else as it is.
+  The parameters that say how the reading is written, the stat's and the meter's alike:
+  `digits`, its decimals (`precision:` of `Macaw.Data.Format.for_measure/2`), `""` for the
+  measure's own; and `format`, a d3-format specifier that overrides the number, `""` for
+  none.
   """
-  @spec format(number(), non_neg_integer() | nil) :: String.t()
-  def format(number, nil) when is_integer(number), do: Integer.to_string(number)
-  def format(number, nil) when is_float(number), do: :erlang.float_to_binary(number, [:short])
+  @spec writing_parameters() :: %{String.t() => map()}
+  def writing_parameters do
+    %{
+      "digits" => %{
+        type: :category,
+        values: ["", "0", "1", "2", "3", "4", "5", "6"],
+        default: "",
+        doc: "decimal places; empty for the measure's own"
+      },
+      "format" => %{
+        type: :text,
+        default: "",
+        doc: "a d3-format specifier for the number, over digits; empty for none"
+      }
+    }
+  end
 
-  def format(number, digits) when is_integer(digits) and digits > 0,
-    do: :erlang.float_to_binary(number * 1.0, decimals: digits)
+  @doc """
+  The faults of a design's `format`, at its name: none for `""`, else the faults
+  `Macaw.Data.Format.parse/2` answers for it. A specifier that is no format is the design's
+  fault, found when its surface is validated, never by a render.
+  """
+  @spec format_faults(map()) :: [{[String.t() | atom(), ...], term()}]
+  def format_faults(%{"format" => specifier}) when specifier not in [nil, ""] do
+    case Format.parse(specifier) do
+      {:ok, _format} -> []
+      {:error, faults} -> for {path, reason} <- faults, do: {["format" | path], reason}
+    end
+  end
 
-  def format(number, 0), do: number |> round() |> Integer.to_string()
+  def format_faults(_settings), do: []
+
+  @doc """
+  How the reading of `field` of the `rows` slot is written (macaw_data spec/05 §6): its
+  measure's default format, the unit and quantity from the slot's schema, under the
+  viewer's unit system, at the design's `digits` and `format`. A `count` counts rows, so
+  its measure is `:count` whatever the field's. The locale is English, macaw_data's
+  default, until a component's context carries the viewer's (macaw_component#64).
+  `{:ok, format}`, or the faults `Macaw.Data.Format.for_measure/2` answers.
+  """
+  @spec writer(Context.t(), String.t(), map()) ::
+          {:ok, Format.Measure.t()} | {:error, [Format.fault(), ...]}
+  def writer(%Context{} = context, field, settings) do
+    Format.for_measure(measure(context, field, settings["reduce"]),
+      precision: precision(settings["digits"]),
+      format: specifier(settings["format"]),
+      system: context.preferences.units
+    )
+  end
+
+  @doc "A reading as `writer/3`'s format writes it, its unit's suffix included."
+  @spec write(Format.Measure.t(), number()) :: String.t()
+  def write(%Format.Measure{} = format, number), do: Format.measure(format, number)
+
+  defp measure(_context, _field, "count"), do: %{unit: nil, quantity: :count}
+
+  defp measure(%Context{schemas: schemas}, field, _reduce) do
+    case Map.fetch(schemas, "rows") do
+      {:ok, schema} ->
+        %{unit: attribute(schema, field, :unit), quantity: attribute(schema, field, :quantity)}
+
+      :error ->
+        %{unit: nil, quantity: nil}
+    end
+  end
+
+  defp attribute(schema, field, key) do
+    case Schema.fetch(schema, field, key) do
+      {:ok, value} -> value
+      :error -> nil
+    end
+  end
+
+  defp precision(digits) when digits in [nil, ""], do: nil
+  defp precision(digits), do: String.to_integer(digits)
+
+  defp specifier(""), do: nil
+  defp specifier(specifier), do: specifier
 end

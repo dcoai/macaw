@@ -4,7 +4,7 @@ defmodule Macaw.Builtin.Meter do
   native `<meter>`, of kind `:content`, `:pure`.
 
     * **parameters:** `label` (text, `""`, the field's label from the schema when empty);
-      `reduce` (`Macaw.Builtin.Reading.reduces/0`, `"latest"`, bindable); `min` (`0`); `max`
+      `reduce` (`Macaw.Builtin.Reading.reduces/0`, `"latest"`, bindable); `digits` and `format` as the stat's; `min` (`0`); `max`
       (required), above `min` or a fault at its name; `low`, `high` and `optimum` (optional
       numbers, not bindable), each in the range and `low` not above `high`, or a fault at
       its name;
@@ -12,7 +12,7 @@ defmodule Macaw.Builtin.Meter do
       field, optional, which `latest` and `delta` read by); reading load `:glance`;
     * **order and budget:** as the stat's;
     * **markup:** the label as a heading, naming a `<meter>` through `aria-labelledby`, and the
-      value with its unit's symbol beside it, and the word `low` or `high` when it's past
+      value written by its field's measure beside it (`Macaw.Builtin.Reading.writer/3`), and the word `low` or `high` when it's past
       that threshold, so neither color nor length is the only cue. `<meter>` clamps its bar
       to the range; the text shows the true value. A slot with no readings shows an en dash
       and no bar, never zero;
@@ -21,7 +21,7 @@ defmodule Macaw.Builtin.Meter do
 
   use Macaw.Component, name: "macaw.meter", kinds: [:content]
 
-  alias Macaw.Builtin.{Reading, Text}
+  alias Macaw.Builtin.Reading
   alias Macaw.Component.{Context, Drawn}
   alias Macaw.Data.Delivery
 
@@ -44,6 +44,7 @@ defmodule Macaw.Builtin.Meter do
       "high" => %{type: :number, default: nil, doc: "above this, the value is in the high band"},
       "optimum" => %{type: :number, default: nil, doc: "the best value, which band is good"}
     }
+    |> Map.merge(Reading.writing_parameters())
   end
 
   @impl true
@@ -51,7 +52,7 @@ defmodule Macaw.Builtin.Meter do
     do: {:error, [{["max"], {:not_above, min, max}}]}
 
   def declarations(settings) do
-    case thresholds(settings) do
+    case thresholds(settings) ++ Reading.format_faults(settings) do
       [] ->
         {:ok,
          slots: %{
@@ -136,8 +137,13 @@ defmodule Macaw.Builtin.Meter do
   end
 
   def render(:content, %{drawn: :live, deliveries: %{"rows" => %Delivery{} = delivery}} = assigns) do
-    case Reading.value(delivery, assigns.context, assigns.settings["reduce"]) do
-      {:ok, number} -> render_meter(number, assigns)
+    field = Context.field(assigns.context, "rows", "value") || "value"
+
+    with {:ok, format} <- Reading.writer(assigns.context, field, assigns.settings),
+         {:ok, number} <- Reading.value(delivery, assigns.context, assigns.settings["reduce"]) do
+      render_meter(number, Reading.write(format, number), assigns)
+    else
+      {:error, _faults} -> Drawn.render(:invalid, assigns.context)
       :needs_time -> Drawn.render(:invalid, assigns.context)
       :no_rows -> Drawn.render(:no_data, assigns.context)
     end
@@ -146,7 +152,7 @@ defmodule Macaw.Builtin.Meter do
   def render(:content, %{drawn: :live, context: context}), do: Drawn.render(:no_data, context)
   def render(:content, %{drawn: drawn, context: context}), do: Drawn.render(drawn, context)
 
-  defp render_meter(number, %{context: context, settings: settings}) do
+  defp render_meter(number, written, %{context: context, settings: settings}) do
     field = Context.field(context, "rows", "value") || "value"
     heading = Context.heading(context, 0)
     id = Context.id(context, "label")
@@ -167,17 +173,17 @@ defmodule Macaw.Builtin.Meter do
        "</",
        heading,
        ">",
-       bar(number, id, settings),
+       bar(number, written, id, settings),
        ~s(<p class="mw-meter-value">),
-       words(number, Text.unit(context, "rows", field)),
+       words(number, written),
        band(number, settings),
        "</p></div>"
      ]}
   end
 
-  defp bar(nil, _id, _settings), do: []
+  defp bar(nil, _written, _id, _settings), do: []
 
-  defp bar(number, id, settings) do
+  defp bar(number, written, id, settings) do
     [
       ~s(<meter aria-labelledby="),
       id,
@@ -190,7 +196,7 @@ defmodule Macaw.Builtin.Meter do
       ~s("),
       for(name <- @thresholds, settings[name] != nil, do: threshold(name, settings[name])),
       ">",
-      Reading.format(number, nil),
+      escape(written),
       "</meter>"
     ]
   end
@@ -208,9 +214,8 @@ defmodule Macaw.Builtin.Meter do
 
   defp band(_number, _settings), do: []
 
-  defp words(nil, _unit), do: "–"
-  defp words(number, nil), do: Reading.format(number, nil)
-  defp words(number, unit), do: escape("#{Reading.format(number, nil)} #{unit}")
+  defp words(nil, _written), do: "–"
+  defp words(_number, written), do: escape(written)
 
   defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
 end

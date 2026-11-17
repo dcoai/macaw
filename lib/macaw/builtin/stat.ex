@@ -5,13 +5,15 @@ defmodule Macaw.Builtin.Stat do
 
     * **parameters:** `label` (text, `""`, the field's label from the schema when empty);
       `reduce` (`Macaw.Builtin.Reading.reduces/0`, `"latest"`, bindable); `digits` (`""`, or
-      `"0"` to `"6"` decimal places; `""` for the number as it is);
+      `"0"` to `"6"` decimal places; `""` for the measure's own) and `format` (`""`, or a
+      d3-format specifier over the number, a fault at its name when it's none), as
+      `Macaw.Builtin.Reading.writing_parameters/0` gives them;
     * **declarations:** one slot, `rows`, with roles `value` (a `:number`) and `t` (the window
       field, optional, which `latest` and `delta` read by); reading load `:glance`;
     * **order and budget:** `latest` and `delta` ask for the rows newest first, `latest` for
       one row;
-    * **markup:** the label as a heading, then the number in a `<data>` with its unit's
-      symbol. A slot with no readings shows an en dash, never zero. `latest` or `delta` with
+    * **markup:** the label as a heading, then the number in a `<data>`, written by its
+      field's measure (`Macaw.Builtin.Reading.writer/3`), its unit included. A slot with no readings shows an en dash, never zero. `latest` or `delta` with
       no time field draws `invalid`. A capped or stale number draws its notice above it,
       but for a `latest` that is the whole answer (`Macaw.Builtin.Reading.notice/4`);
     * **stylesheet:** `stylesheet/0`, served at `stylesheet_path/0`, its content address.
@@ -19,7 +21,7 @@ defmodule Macaw.Builtin.Stat do
 
   use Macaw.Component, name: "macaw.stat", kinds: [:content]
 
-  alias Macaw.Builtin.{Reading, Text}
+  alias Macaw.Builtin.Reading
   alias Macaw.Component.{Context, Drawn}
   alias Macaw.Data.Delivery
 
@@ -33,18 +35,20 @@ defmodule Macaw.Builtin.Stat do
         default: "latest",
         bindable: true,
         doc: "the statistic of the value role's readings"
-      },
-      "digits" => %{
-        type: :category,
-        values: ["", "0", "1", "2", "3", "4", "5", "6"],
-        default: "",
-        doc: "decimal places; empty for the number as it is"
       }
     }
+    |> Map.merge(Reading.writing_parameters())
   end
 
   @impl true
-  def declarations(_settings) do
+  def declarations(settings) do
+    case Reading.format_faults(settings) do
+      [] -> declared()
+      faults -> {:error, faults}
+    end
+  end
+
+  defp declared do
     {:ok,
      slots: %{
        "rows" => %{
@@ -79,7 +83,6 @@ defmodule Macaw.Builtin.Stat do
     .mw-stat{font-family:var(--mw-font-family,sans-serif);color:var(--mw-text,#333333)}
     .mw-stat-label{margin:0;font-size:0.875rem;font-weight:600}
     .mw-stat-value{margin:0;font-size:2rem;line-height:1.2}
-    .mw-stat-unit{margin-inline-start:0.25em;font-size:1rem;color:var(--mw-neutral,#6f7480)}
     """
   end
 
@@ -103,8 +106,13 @@ defmodule Macaw.Builtin.Stat do
   end
 
   def render(:content, %{drawn: :live, deliveries: %{"rows" => %Delivery{} = delivery}} = assigns) do
-    case Reading.value(delivery, assigns.context, assigns.settings["reduce"]) do
-      {:ok, number} -> render_stat(number, assigns)
+    field = Context.field(assigns.context, "rows", "value") || "value"
+
+    with {:ok, format} <- Reading.writer(assigns.context, field, assigns.settings),
+         {:ok, number} <- Reading.value(delivery, assigns.context, assigns.settings["reduce"]) do
+      render_stat(number, field, format, assigns)
+    else
+      {:error, _faults} -> Drawn.render(:invalid, assigns.context)
       :needs_time -> Drawn.render(:invalid, assigns.context)
       :no_rows -> Drawn.render(:no_data, assigns.context)
     end
@@ -113,8 +121,7 @@ defmodule Macaw.Builtin.Stat do
   def render(:content, %{drawn: :live, context: context}), do: Drawn.render(:no_data, context)
   def render(:content, %{drawn: drawn, context: context}), do: Drawn.render(drawn, context)
 
-  defp render_stat(number, %{context: context, settings: settings}) do
-    field = Context.field(context, "rows", "value") || "value"
+  defp render_stat(number, field, format, %{context: context, settings: settings}) do
     heading = Context.heading(context, 0)
 
     label =
@@ -131,34 +138,22 @@ defmodule Macaw.Builtin.Stat do
        "</",
        heading,
        ~s(><p class="mw-stat-value">),
-       shown(number, settings["digits"]),
-       unit(Text.unit(context, "rows", field), number, settings["reduce"]),
+       shown(number, format),
        "</p></div>"
      ]}
   end
 
-  defp shown(nil, _digits), do: "–"
+  defp shown(nil, _format), do: "–"
 
-  defp shown(number, digits) do
+  defp shown(number, format) do
     [
       ~s(<data value="),
       to_string(number),
       ~s(">),
-      Reading.format(number, places(digits)),
+      escape(Reading.write(format, number)),
       "</data>"
     ]
   end
-
-  # A count counts rows, in no unit; nothing has no unit to show.
-  defp unit(_unit, nil, _reduce), do: []
-  defp unit(_unit, _number, "count"), do: []
-  defp unit(nil, _number, _reduce), do: []
-
-  defp unit(unit, _number, _reduce),
-    do: [~s(<span class="mw-stat-unit">), escape(unit), "</span>"]
-
-  defp places(""), do: nil
-  defp places(digits), do: String.to_integer(digits)
 
   defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
 end

@@ -79,7 +79,14 @@ defmodule Macaw.StatMeterTest do
       ]
   end
 
-  defp html(module, settings, drawn \\ :live, rows \\ @rows, bindings \\ @bindings) do
+  defp html(
+         module,
+         settings,
+         drawn \\ :live,
+         rows \\ @rows,
+         bindings \\ @bindings,
+         schema \\ @schema
+       ) do
     {:ok, settings} = Component.settings(module, settings)
     {:ok, declarations} = Component.declarations(module, settings)
 
@@ -91,7 +98,7 @@ defmodule Macaw.StatMeterTest do
         now: @now,
         heading_level: 3,
         bindings: bindings,
-        schemas: %{"rows" => @schema}
+        schemas: %{"rows" => schema}
       )
 
     {:ok, assigns} =
@@ -172,21 +179,108 @@ defmodule Macaw.StatMeterTest do
 
     # Newest first, so the last reading in time minus the first: 30 - 20.
     assert html(Stat, %{"reduce" => "delta"}) =~ ~s(<data value="10">)
-    assert html(Stat, %{"reduce" => "latest"}) =~ ~s(<data value="30">30</data>)
+    assert html(Stat, %{"reduce" => "latest"}) =~ ~s(<data value="30">30ms</data>)
   end
 
   @tag verifies: "stat-markup"
-  test "the heading, the unit's symbol, the digits; a count has no unit" do
+  test "the heading, the reading in its field's measure, the digits; a count has no unit" do
     html = html(Stat, %{})
 
     assert html ==
-             ~s(<div class="mw-stat"><h3 class="mw-stat-label">Median</h3><p class="mw-stat-value"><data value="30">30</data><span class="mw-stat-unit">ms</span></p></div>)
+             ~s(<div class="mw-stat"><h3 class="mw-stat-label">Median</h3><p class="mw-stat-value"><data value="30">30ms</data></p></div>)
 
     assert html(Stat, %{"label" => "Slow <p50>"}) =~ "Slow &lt;p50&gt;</h3>"
-    assert html(Stat, %{"reduce" => "mean", "digits" => "2"}) =~ ~s(>20.00</data>)
-    assert html(Stat, %{"reduce" => "mean", "digits" => "0"}) =~ ~s(>20</data>)
-    refute html(Stat, %{"reduce" => "count"}) =~ "mw-stat-unit"
+    plain = Schema.new!(%{"at" => %{type: :time, window: true}, "p50" => %{type: :number}})
+    stat = fn settings -> html(Stat, settings, :live, @rows, @bindings, plain) end
+    assert stat.(%{"reduce" => "mean", "digits" => "2"}) =~ ~s(>20.00</data>)
+    assert stat.(%{"reduce" => "mean", "digits" => "0"}) =~ ~s(>20</data>)
+    assert stat.(%{"reduce" => "mean"}) =~ ~s(<data value="20.0">20</data>)
+    assert html(Stat, %{"reduce" => "count"}) =~ ~s(<data value="3">3</data></p>)
     refute html =~ "style="
+  end
+
+  @tag verifies: "stat-reading"
+  test "a reading is written by its field's measure, the axis's way" do
+    measured = fn field, rows, settings ->
+      schema =
+        Schema.new!(%{
+          "at" => %{type: :time, window: true},
+          "v" => Map.put(field, :type, :number)
+        })
+
+      rows = for {v, i} <- Enum.with_index(rows), do: %{"at" => DateTime.add(@now, -i), "v" => v}
+      bindings = %{"rows" => %{"value" => "v", "t" => "at"}}
+
+      {html(Stat, settings, :live, rows, bindings, schema),
+       html(Meter, Map.put(settings, "max", 10.0e9), :live, rows, bindings, schema)}
+    end
+
+    for {field, value, written} <- [
+          {%{unit: "By"}, 1_500_000, "1.50 MB"},
+          {%{unit: "1", quantity: :ratio}, 0.914, "91.40%"},
+          {%{unit: "s"}, 5040.0, "1h 24m"},
+          {%{unit: "{iso4217:USD}"}, 1240, "$1,240.00"},
+          {%{unit: "Cel"}, 21.5, "21.50 °C"},
+          {%{}, 1_500_000, "1.5M"},
+          {%{}, 45_000, "45,000"}
+        ] do
+      {stat, meter} = measured.(field, [value], %{})
+      assert stat =~ ~s(<data value="#{value}">#{written}</data>), stat
+      assert meter =~ ~s(">#{written}</meter>), meter
+      assert meter =~ ~s(<p class="mw-meter-value">#{written}</p>), meter
+    end
+
+    # A count counts rows, grouped, in no unit.
+    {stat, meter} = measured.(%{unit: "By"}, List.duplicate(1, 1_200), %{"reduce" => "count"})
+    assert stat =~ ~s(<data value="1200">1,200</data>)
+    assert meter =~ ~s(<p class="mw-meter-value">1,200</p>)
+
+    # The viewer's unit system rescales within the family it chooses.
+    {:ok, context} =
+      Context.new(
+        mode: :socketless,
+        instance: "c1",
+        size: {1, 1},
+        now: @now,
+        preferences: %{zone: "Etc/UTC", units: :us, shortcuts: %{}},
+        schemas: %{"rows" => Schema.new!(%{"v" => %{type: :number, unit: "kg"}})}
+      )
+
+    {:ok, format} =
+      Reading.writer(context, "v", %{"reduce" => "latest", "digits" => "", "format" => ""})
+
+    assert Reading.write(format, 80) == "176.37 lb"
+  end
+
+  @tag verifies: "stat-reading"
+  test "a design's format overrides the number, and one that is no format is its fault" do
+    assert html(Stat, %{"format" => ",.1f"}) =~ ~s(<data value="30">30.0 ms</data>)
+    assert html(Stat, %{"format" => ",.1f", "digits" => "3"}) =~ ">30.0 ms</data>"
+    meter = html(Meter, %{"max" => 100, "format" => ".0f"})
+    assert meter =~ ">30 ms</meter>"
+    assert meter =~ ~s(<p class="mw-meter-value">30 ms</p>)
+
+    assert {:error, [{["format"], {:specifier, "q!"}}]} =
+             Component.declarations(Stat, %{"format" => "q!"})
+
+    assert {:error, [{["format"], {:specifier, "..2f"}}]} =
+             Component.declarations(Meter, %{"max" => 10, "format" => "..2f"})
+
+    assert {:ok, _} = Component.declarations(Stat, %{"format" => ""})
+
+    # Found when the surface is validated, at the design's path.
+    sources = %{"lat" => {%Macaw.Test.Rows{schema: @schema, rows: @rows}, nil}}
+
+    surface =
+      Surface.build!("s",
+        cells: [
+          {"macaw.stat",
+           source: "lat", settings: %{"format" => "q!"}, fields: %{"value" => "p50"}}
+        ]
+      )
+
+    assert {:error, faults} = Surface.validate(surface, Registry.new!([Macaw.Builtin]), sources)
+    assert Enum.any?(faults, &match?({[:cells, _ | _], {:specifier, "q!"}}, &1)), inspect(faults)
   end
 
   @tag verifies: "stat-markup"
@@ -248,12 +342,12 @@ defmodule Macaw.StatMeterTest do
     html = html(Meter, %{"max" => 100})
 
     assert html ==
-             ~s(<div class="mw-meter"><h3 class="mw-meter-label" id="c1-label">Median</h3><meter aria-labelledby="c1-label" value="30" min="0" max="100">30</meter><p class="mw-meter-value">30 ms</p></div>)
+             ~s(<div class="mw-meter"><h3 class="mw-meter-label" id="c1-label">Median</h3><meter aria-labelledby="c1-label" value="30" min="0" max="100">30ms</meter><p class="mw-meter-value">30ms</p></div>)
 
     # Out of range: <meter> clamps the bar; the text tells the truth.
     over = html(Meter, %{"max" => 10})
     assert over =~ ~s(value="30" min="0" max="10")
-    assert over =~ ~s(<p class="mw-meter-value">30 ms</p>)
+    assert over =~ ~s(<p class="mw-meter-value">30ms</p>)
 
     gaps = [%{"at" => ~U[2026-11-04 11:00:00Z], "p50" => nil}]
     absent = html(Meter, %{"max" => 10}, :live, gaps)
@@ -318,10 +412,10 @@ defmodule Macaw.StatMeterTest do
     words = ~s(<span class="mw-meter-band">)
 
     assert html(Meter, %{"max" => 100, "high" => 20}) =~
-             ~s(<p class="mw-meter-value">30 ms #{words}high</span></p>)
+             ~s(<p class="mw-meter-value">30ms #{words}high</span></p>)
 
     assert html(Meter, %{"max" => 100, "low" => 40}) =~
-             ~s(<p class="mw-meter-value">30 ms #{words}low</span></p>)
+             ~s(<p class="mw-meter-value">30ms #{words}low</span></p>)
 
     # On a threshold is in the middle, as <meter> reads it.
     for settings <- [%{"low" => 30}, %{"high" => 30}, %{"low" => 10, "high" => 50}, %{}] do
@@ -421,19 +515,10 @@ defmodule Macaw.StatMeterTest do
     assert Enum.any?(faults, &match?({[:cells, _, :fields, "value" | _], _}, &1))
   end
 
-  @tag verifies: "stat-reduce"
-  test "a number is written as given or at its digits" do
-    assert Reading.format(3, nil) == "3"
-    assert Reading.format(1.5, nil) == "1.5"
-    assert Reading.format(1.005, 2) =~ ~r/^1\.0[01]$/
-    assert Reading.format(2, 1) == "2.0"
-    assert Reading.format(2.6, 0) == "3"
-  end
-
   @tag verifies: ["stat-stylesheet", "components-meter"]
   test "the stylesheets style what they emit, in the theme's colors only, at their addresses" do
     for {module, selectors} <- [
-          {Stat, [".mw-stat{", ".mw-stat-label{", ".mw-stat-value{", ".mw-stat-unit{"]},
+          {Stat, [".mw-stat{", ".mw-stat-label{", ".mw-stat-value{"]},
           {Meter,
            [
              ".mw-meter{",

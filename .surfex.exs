@@ -30,6 +30,8 @@
     "Macaw.Data.Bounded" => "macaw_data's bounded runner",
     "Macaw.Data.Derived.Engine" => "macaw_data's derived-source engine, a pure value",
     "Macaw.Data.Parameter.validate/2" => "macaw_data's parameter validation",
+    "Macaw.Data.Format.parse/2" => "macaw_data's d3-format reader, which checks a design's format",
+    "Macaw.Data.Format.for_measure/2" => "macaw_data's default format of a measure",
     "Macaw.Data.Source.describer/1" => "macaw_data's describe function",
     "Macaw.Data.Source.Finish.ceiling/2" => "macaw_data's ceiling rule",
     "Macaw.Data.Source.Finish.finish/4" => "macaw_data's finishing",
