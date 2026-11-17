@@ -489,8 +489,18 @@ defmodule MyApp.Ticker do
   @impl true
   def describe(%__MODULE__{}, _context), do: Description.new(schema: @schema, supports: [:push])
 
+  # It keeps no rows. A snapshot fetched for a subscription states the number of the last
+  # increment it reflects, 0 before any; every other answer states none.
   @impl true
-  def fetch(%__MODULE__{}, _request), do: Delivery.new([], schema: Schema.version(@schema))
+  def fetch(%__MODULE__{subscribers: agent}, request) do
+    position =
+      case request.subscription do
+        nil -> nil
+        ref -> Agent.get(agent, &(&1 |> Map.get(ref, {nil, 1}) |> elem(1))) - 1
+      end
+
+    Delivery.new([], schema: Schema.version(@schema), served: [position: position])
+  end
 
   @impl true
   def subscribe(%__MODULE__{subscribers: agent}, pid) do

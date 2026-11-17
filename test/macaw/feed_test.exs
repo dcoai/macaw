@@ -125,7 +125,9 @@ defmodule Macaw.FeedTest do
     assert Feed in Macaw.Builtin.__members__()
 
     assert Component.resolve_order(Feed, "rows", %{}, @fields) == {:ok, [{"at", :desc}]}
-    assert {:ok, 3} = Component.budget(Feed, "rows", %{"limit" => 3}, {300, 128})
+
+    assert {:ok, 3} =
+             Component.budget(Feed, "rows", %{"limit" => 3}, Macaw.Test.Contexts.at({300, 128}))
 
     for bad <- [0, -1, 2.5] do
       assert {:error, [{["limit"], {:type, :pos_integer}}]} =

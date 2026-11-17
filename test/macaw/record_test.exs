@@ -116,8 +116,22 @@ defmodule Macaw.RecordTest do
              {:ok, [{"at", :asc}]}
 
     assert Component.resolve_order(Record, "rows", %{"identity" => "b"}, bound) == {:ok, []}
-    assert {:ok, 1} = Component.budget(Record, "rows", %{"identity" => ""}, {300, 128})
-    assert {:ok, nil} = Component.budget(Record, "rows", %{"identity" => "b"}, {300, 128})
+
+    assert {:ok, 1} =
+             Component.budget(
+               Record,
+               "rows",
+               %{"identity" => ""},
+               Macaw.Test.Contexts.at({300, 128})
+             )
+
+    assert {:ok, nil} =
+             Component.budget(
+               Record,
+               "rows",
+               %{"identity" => "b"},
+               Macaw.Test.Contexts.at({300, 128})
+             )
   end
 
   @tag verifies: "record-declares"

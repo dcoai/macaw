@@ -184,6 +184,7 @@ at its default, so a binding can never change what a component declares.
 | `events` | the names of the events it emits | `[]` |
 | `actions` | default actions: each `%{on: event, set: parameter, value: {:event, path}}` sets one of its own bindable parameters from an event | `[]` |
 | `announces` | the names of announcements it may request | `[]` |
+| `requests` | the names of the requests its hook may ask the value, each answered by its `request/2` | `[]` |
 | `observes` | what it can observe, from `Macaw.Component.observations/0` | `[]` |
 | `shortcuts` | page shortcuts, each `%{key, action, description}` | `[]` |
 | `reading` | `:glance`, `:scan` or `:read` | `:glance` |
@@ -202,8 +203,8 @@ fault is reported at once:
 alias Macaw.Component.Declarations
 
 Declarations.keys()
-#=> [:slots, :writes, :local, :events, :actions, :announces, :observes, :shortcuts,
-#    :reading, :words, :stylesheets, :proxy_routes, :isolation, :access]
+#=> [:slots, :writes, :local, :events, :actions, :announces, :requests, :observes,
+#    :shortcuts, :reading, :words, :stylesheets, :proxy_routes, :isolation, :access]
 
 Declarations.new(
   [
@@ -439,14 +440,21 @@ how the table writes its headers.
 `budget(slot, settings, {width, height})` answers how many rows a slot wants at the cell's
 declared size, or `nil` for every row (up to the host's ceiling). `my_app.readings` wants
 one reading per 4 px of width. Without `budget/3`, a slot reads at the ceiling.
-`Macaw.Component.budget/4` calls it and checks the answer:
+`Macaw.Component.budget/4` asks it in the context the cell renders in (below), whose
+`size` is the cell's declared size, and checks the answer:
 
 ```elixir
 alias MyApp.Components.Readings
 
-{Macaw.Component.budget(Readings, "series", %{}, {600, 128}), Macaw.Component.budget(Stat, "rows", %{}, {600, 128})}
+{:ok, cell} = Macaw.Component.Context.new(mode: :socketless, instance: "ops-latency", size: {600, 128}, now: ~U[2026-10-29 12:00:00Z])
+
+{Macaw.Component.budget(Readings, "series", %{}, cell), Macaw.Component.budget(Stat, "rows", %{}, cell)}
 #=> {{:ok, 150}, {:ok, nil}}
 ```
+
+A component that counts device pixels defines `budget(slot, settings, size, context)`
+instead, which is called in place of `budget/3`, and reads `context.ratio`, the display's
+pixel ratio, so it asks twice the points on a 2× display.
 
 An answer that isn't a positive integer or `nil` is `{:error, {:bad_budget, answer}}`,
 and the surface draws that cell `invalid` without fetching.
@@ -487,9 +495,9 @@ else: not the viewer, not other components, not the page.
 | `deliveries` | a pure component's latest delivery per slot; a slot not delivered yet is absent |
 | `value` | a contained component's value; `nil` for a pure one |
 
-The **context** carries the mode, the instance id, the declared size, the root font
-size, the heading level, the theme, the viewer's display preferences, `now` and the
-cell's resolved bindings. The surface builds it for each cell; you build one yourself
+The **context** carries the mode, the instance id, the declared size, the display's
+pixel ratio, the root font size, the heading level, the theme, the viewer's display
+preferences and motion preference, `now` and the cell's resolved bindings. The surface builds it for each cell; you build one yourself
 in tests and standalone use:
 
 ```elixir
@@ -709,8 +717,19 @@ Enable it in the registry next to `Macaw.Builtin`. Two components with one name 
 packages fail at boot, naming both.
 
 **Client hooks.** `my_app.readings` declared a hook, `"Readings"`, a static JS file in its
-package. Macaw adds no build step; the host imports enabled packages' hooks into its own
-`LiveSocket`. `Macaw.Registry.hooks/1` (or `Package.hooks/1` for a list of packages) collects
+package, its hook object the file's default export:
+
+```js
+// priv/static/readings.js
+export default {
+  mounted() {}
+}
+```
+
+`use Macaw.Component` reads each declared hook file when the module compiles, and refuses
+one it can't read or that exports its hook by name only, so every host imports a hook one
+way: `import Readings from "…/readings.js"`. Macaw adds no build step; the host imports
+enabled packages' hooks into its own `LiveSocket`. `Macaw.Registry.hooks/1` (or `Package.hooks/1` for a list of packages) collects
 them, by name, refusing two hooks of one name:
 
 ```elixir
@@ -748,7 +767,7 @@ Everything a component loads comes from your own origin.
   route = %{name: "tiles", url: "https://tiles.example/{z}/{x}/{y}.png", types: ["image/png"]}
 
   Proxy.path("my_app.map", route, %{"z" => "1", "x" => "0", "y" => "0"})
-  #=> {:ok, "/macaw/proxy/my_app.map/tiles?x=0&y=0&z=1"}
+  #=> {:ok, "/macaw/proxy/my_app.map/tiles/70e9f6fee834d6d9?x=0&y=0&z=1"}
 
   Proxy.path("my_app.map", route, %{"z" => "1"})
   #=> {:error, {:placeholders, ["x", "y"]}}
@@ -757,7 +776,10 @@ Everything a component loads comes from your own origin.
   #=> ["z", "x", "y"]
   ```
 
-  Mounting the proxy itself is the host's, and comes with the host libraries.
+  The path carries the route's digest, `Proxy.digest/1` of its `{url, types}`, so two
+  routes of one name with different templates never collide; a host serves each route
+  under its digest. Mounting the proxy itself is the host's, and comes with the host
+  libraries.
 
 ## Announcements and the client
 

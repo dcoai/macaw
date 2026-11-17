@@ -56,7 +56,7 @@ defmodule MyApp.Components.StatTest do
 end
 ```
 
-`mix test` then runs fourteen tests for the component, `Macaw.Component.Conformance.checks/0`:
+`mix test` then runs fifteen tests for the component, `Macaw.Component.Conformance.checks/0`:
 
 | Check | Holds |
 |---|---|
@@ -70,10 +70,11 @@ end
 | `:colors` | literal colors only with a non-color cue (`data-mw-cue`) |
 | `:ids` | ids unique, stable across renders, prefixed by the instance |
 | `:drawn` | every drawn state renders readable text in every mode |
-| `:budget` | `budget/3` answers well for every slot at three sizes |
+| `:budget` | `budget/3` (or `budget/4`) and `reducer/3` answer well for every slot at three sizes, at pixel ratio 1 and 2, never asking less as the ratio rises |
 | `:order` | `order/2`, where declared, answers a row order of the right shape for every slot |
 | `:contained` | a contained component's transitions answer values that render, purely |
 | `:bindings` | the render follows the fields bound in the context: renamed to fresh names, they draw the same |
+| `:context` | every fixture renders, the same twice, at pixel ratio 2 and under reduced motion; a contained value initialized again into either renders |
 
 A **fixture** is a map of `name` (how findings name it), `settings`, `deliveries` (one per
 slot), `bindings` (each slot's resolved binding, `%{slot => %{role => field}}`, carried by
@@ -181,7 +182,7 @@ defmodule MyApp.Components.FindingsTest do
   end
 
   test "the checks and the check sets" do
-    assert length(Conformance.checks()) == 14
+    assert length(Conformance.checks()) == 15
     assert Conformance.check_sets() == [:visual]
   end
 end
@@ -194,7 +195,7 @@ live mode. Add it with `check_sets: [:visual]`.
 
 ## The source kit
 
-`use Macaw.Data.Source.Conformance` does the same for a source, eight checks
+`use Macaw.Data.Source.Conformance` does the same for a source, nine checks
 (`Macaw.Data.Source.Conformance.checks/0`):
 
 | Check | Holds |
@@ -202,11 +203,12 @@ live mode. Add it with `check_sets: [:visual]`.
 | `:describe` | the description and schema are valid, measures known, capabilities backed by the schema, describe stable |
 | `:deliveries` | every delivery is well formed: fields described, identity present, rows within the served window, honest `capped` and `reduced_by` |
 | `:supports` | each declared capability is really honored |
-| `:push` | a pushing source sends its schema first, and increments numbered from 1 and well formed |
+| `:push` | a pushing source sends its schema first, increments numbered from 1, well formed and at its subscribed fetch's resolution, and that fetch states the subscription's position |
 | `:errors` | unreadable requests answer values, never crash; undeclared params never reach the source |
 | `:unsubscribe` | after unsubscribing, nothing more arrives |
 | `:determinism` | one request at one `now` gives one answer |
 | `:viewers` | a source declaring `viewer_independent` answers two viewers alike |
+| `:monitor` | each request, read through a `Macaw.Data.Monitor` as one reader, is live and delivers the source's answer finished for it |
 
 ```elixir
 defmodule MyApp.LatencyTest do

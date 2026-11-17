@@ -246,10 +246,17 @@ name any delivered field, shown or not.
 ## Budget and notices
 
 The table's row budget is the rows its declared height shows at 32 px a row, times four
-for scrolling, at least 10:
+for scrolling, at least 10. A host asks it in the context the cell renders in, whose size
+is the cell's declared size (chapter 6):
 
 ```elixir
-for h <- [1, 2, 4, 8], do: Macaw.Component.budget(Table, "rows", %{}, Macaw.Grid.size(%{x: 0, y: 0, w: 12, h: h}, 1200, 64))
+at = fn h ->
+  size = Macaw.Grid.size(%{x: 0, y: 0, w: 12, h: h}, 1200, 64)
+  {:ok, context} = Macaw.Component.Context.new(mode: :socketless, instance: "t", size: size, now: ~U[2026-10-29 12:00:00Z])
+  context
+end
+
+for h <- [1, 2, 4, 8], do: Macaw.Component.budget(Table, "rows", %{}, at.(h))
 #=> [{:ok, 10}, {:ok, 16}, {:ok, 32}, {:ok, 64}]
 ```
 

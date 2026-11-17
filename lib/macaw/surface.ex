@@ -520,7 +520,9 @@ defmodule Macaw.Surface do
   `env`: `sources:` (as given to `validate/3`), `now:` and `ceiling:` (required),
   `viewer:` (`nil`), `width:` (`1200`), `row_height:` (`64`), `timeout:` (`5_000` ms), and
   `state:`, a `%Macaw.State{}` of this surface (without it, every state source at its
-  initial value). Bound values are resolved first (spec/03 §1.4): each request param bound
+  initial value), and `mode:`, `theme:`, `heading_level:` and `links:` as `render/3` reads
+  them: each slot's budget is asked in the context its cell renders in, its size the
+  cell's declared size. Bound values are resolved first (spec/03 §1.4): each request param bound
   to a state takes its value, a slot bound to a state is delivered from it, and a slot
   whose source has a window field of the window's kind carries the `window` (a time
   window over a `:time` field, a numeric range over a `:number` one, both as the request's
@@ -529,7 +531,8 @@ defmodule Macaw.Surface do
   A source gone or malformed since validation draws its cell `invalid`, and so does a value
   of `env` that can't fetch: a `ceiling:` that isn't a positive integer, a `now:` that isn't
   a `DateTime`, a `width:` or `row_height:` that isn't a positive number, a `timeout:` that
-  isn't a non-negative integer, a `state:` that isn't one of this surface, or no `state:`
+  isn't a non-negative integer, a `mode:`, `theme:`, `heading_level:` or `links:` a cell's
+  context refuses, a `state:` that isn't one of this surface, or no `state:`
   for a surface whose initial values need the host's. A bound param the source refuses
   draws its cell `invalid`. Leaving out `now:` or `ceiling:` is a wrong call, and raises.
   """
@@ -544,8 +547,8 @@ defmodule Macaw.Surface do
 
     * `{:source, name, request}`: the host source `name`, asked `request`, a
       `Macaw.Data.Source.Request` with its params (bound values resolved), window, box
-      and `as_of`, order (resolved through the slot's binding), budget (at the cell's declared
-      size, clamped to the ceiling), viewer and now;
+      and `as_of`, order (resolved through the slot's binding), budget (in the cell's
+      context, at its declared size, clamped to the ceiling), viewer and now;
     * `{:derived, name, request}`: the same, of a source whose entry is a derived source's
       output (`Macaw.Data.Derived.Output`);
     * `{:state, name}`: a slot bound to the state source `name`, delivered from the state
@@ -557,7 +560,8 @@ defmodule Macaw.Surface do
   `clamped` is whether the ceiling cut the budget, so the delivery says `reduced_by:
   :runtime`. `fetch/2` pools the source readers whose requests are equal but for their
   budgets, at the largest. The faults of an `env` are by key: `{[:ceiling], :required}`,
-  `{[:now], :required}`, `fetch/2`'s bad values, and the state's
+  `{[:now], :required}`, `fetch/2`'s bad values (a context's at `[:mode]`, `[:theme]`,
+  `[:heading_level]` and `[:links]` among them), and the state's
   (`{[:state], {:type, :state}}`, `{:surface_mismatch, name}`, or `Macaw.State.new/2`'s);
   an `env` that isn't a keyword list is `{[], {:type, :keyword}}`.
   """

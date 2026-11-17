@@ -8,8 +8,9 @@ defmodule Macaw.Surface.Readers do
   # `state:` or the initial values (spec/03 §1.4): params bound to a state take its value,
   # a slot bound to a state is delivered from it, and a slot whose source has a window
   # field of the window's kind carries it (a box as `box`). Its budget is its component's
-  # at its cell's declared size, clamped to the ceiling, and its order its component's,
-  # resolved through the slot's binding.
+  # in the context its cell renders in (`Cells.context/4`, its size the cell's declared
+  # one), clamped to the ceiling, and its order its component's, resolved through the
+  # slot's binding.
 
   alias Macaw.Component
   alias Macaw.Component.Drawn
@@ -17,7 +18,7 @@ defmodule Macaw.Surface.Readers do
   alias Macaw.Data.Derived.Output
   alias Macaw.Data.Source.{Finish, Order, Request}
   alias Macaw.State.Bound
-  alias Macaw.Surface.{Env, Sources, Validated}
+  alias Macaw.Surface.{Cells, Env, Sources, Validated}
 
   @defaults [viewer: nil, width: 1200, row_height: 64, timeout: 5_000]
 
@@ -33,15 +34,18 @@ defmodule Macaw.Surface.Readers do
   def readers(%Validated{}, _env), do: {:error, [{[], {:type, :keyword}}]}
   def readers(_validated, _env), do: {:error, [{[:validated], {:type, :validated}}]}
 
-  # The env's values judged as fetching judges them, then the state resolved: a value that
-  # can't fetch is a fault, never a reader.
+  # The env's values judged as fetching judges them, and those a cell's context reads as
+  # rendering judges them, then the state resolved: a value that can't fetch is a fault,
+  # never a reader.
   defp judged(validated, env) do
     env = Keyword.merge(@defaults, env)
     required = for key <- [:ceiling, :now], not Keyword.has_key?(env, key), do: {[key], :required}
+    faults = required ++ Env.fetch_faults(env) ++ Env.render_faults(env)
 
-    with [] <- Enum.sort(required ++ Env.fetch_faults(env)),
+    with [] <- faults |> Enum.uniq() |> Enum.sort(),
          {:ok, state} <- Macaw.State.resolve(validated, Keyword.get(env, :state)) do
-      {:ok, entries(validated, env, state.values)}
+      {env, level} = Cells.context_env(validated, env, state)
+      {:ok, entries(validated, env, level, state.values)}
     else
       {:error, faults} -> {:error, faults}
       faults -> {:error, faults}
@@ -50,22 +54,19 @@ defmodule Macaw.Surface.Readers do
 
   # One reader per bound slot, in reading order: each cell in the surface's order, its
   # slots by name.
-  defp entries(validated, env, values) do
-    {layout, options} = validated.layout
+  defp entries(validated, env, level, values) do
     sources = Keyword.get(env, :sources)
 
-    # The place is read in the body: a comprehension's `place = …` is a filter, which drops
-    # a cell whose place is `nil`, a stack's or a flow's (#232).
+    # The context is built in the body: a comprehension's `context = …` is a filter.
     for name <- validated.order,
         cell = Map.fetch!(validated.cells, name),
         {slot, binding} <- Enum.sort(cell.slots) do
-      place = Map.fetch!(validated.surface.cells, name).place
-      size = layout.size(place, options, env[:width], env[:row_height])
+      context = Cells.context(validated, name, env, level)
       # The settings bound values resolved: the budget and the order read them (spec/03 §1.4).
       settings = Bound.settings(cell, values)
       path = [:cells, name, :slots, slot]
 
-      budget = budget(cell.module, slot, settings, size, env[:ceiling], path)
+      budget = budget(cell.module, slot, settings, context, env[:ceiling], path)
       order = order(cell.module, settings, slot, binding, path)
 
       params =
@@ -97,9 +98,11 @@ defmodule Macaw.Surface.Readers do
 
   defp faults(answers), do: for({:error, faults} <- answers, fault <- faults, do: fault)
 
-  # The slot's budget at its cell's size, clamped to the ceiling: `{rows, clamped}`.
-  defp budget(module, slot, settings, size, ceiling, path) do
-    with {:ok, rows} <- Component.budget(module, slot, settings, size),
+  # The slot's budget in its cell's context, clamped to the ceiling: `{rows, clamped}`. A
+  # context the env can't build was judged a fault of the env already.
+  defp budget(module, slot, settings, context, ceiling, path) do
+    with {:ok, context} <- context,
+         {:ok, rows} <- Component.budget(module, slot, settings, context),
          {:ok, pair} <- Finish.ceiling(rows, host: ceiling) do
       {:ok, pair}
     else

@@ -143,8 +143,21 @@ defmodule Macaw.StatMeterTest do
                "value" => "p50"
              })
 
-    assert {:ok, 1} = Component.budget(Stat, "rows", %{"reduce" => "latest"}, {300, 128})
-    assert {:ok, nil} = Component.budget(Stat, "rows", %{"reduce" => "sum"}, {300, 128})
+    assert {:ok, 1} =
+             Component.budget(
+               Stat,
+               "rows",
+               %{"reduce" => "latest"},
+               Macaw.Test.Contexts.at({300, 128})
+             )
+
+    assert {:ok, nil} =
+             Component.budget(
+               Stat,
+               "rows",
+               %{"reduce" => "sum"},
+               Macaw.Test.Contexts.at({300, 128})
+             )
   end
 
   @tag verifies: "stat-reduce"

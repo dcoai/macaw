@@ -30,6 +30,8 @@ defmodule Tutorial do
 
   @chapters "guides/tutorial/*.md"
   @fence ~r/^([ ]*)```elixir\n(.*?)^[ ]*```/ms
+  # A file the reader writes, shown whole: a `js` block whose first line names its path.
+  @file_fence ~r/^([ ]*)```js\n[ ]*\/\/ (\S+)\n(.*?)^[ ]*```/ms
   # A block blocked this long in `receive` with no work done is hung.
   @idle_ms 30_000
   # No snippet comes near this; one in a loop is stopped by it.
@@ -166,12 +168,18 @@ defmodule Tutorial do
     )
 
     # Files a chapter writes (tmp/preview, priv/static) land in the build, never the repo.
+    # The directory is the reader's app: a `mix.exs` at its root, so a component's hook
+    # paths resolve from it (`use Macaw.Component` reads each hook file from the root of
+    # the package it is compiled in), every file this chapter and the ones before it show,
+    # and the chapter evaluated as a file of it.
     dir = Path.join(Mix.Project.build_path(), "tutorial")
     File.rm_rf!(dir)
     File.mkdir_p!(dir)
     File.cd!(dir)
+    File.write!("mix.exs", "# The reader's app (ci/tutorial.exs).\n")
+    shown_files(file)
     Code.put_compiler_option(:ignore_module_conflict, true)
-    env = Code.env_for_eval(file: file)
+    env = Code.env_for_eval(file: Path.join(dir, Path.basename(file)))
     {:ok, _, _, _} = eval(@my_app_web, [], env)
     {:ok, _} = Module.concat(MyAppWeb, Endpoint).start_link(@endpoint_settings)
 
@@ -192,6 +200,19 @@ defmodule Tutorial do
     )
 
     Map.put(tally, :exunit, exunit)
+  end
+
+  # Every file this chapter and the ones before it show, written where the reader would.
+  defp shown_files(file) do
+    base = Path.basename(file)
+
+    for earlier <- Enum.sort(Path.wildcard(Path.join(Path.dirname(file), "*.md"))),
+        Path.basename(earlier) <= base,
+        [indent, path, body] <-
+          Regex.scan(@file_fence, File.read!(earlier), capture: :all_but_first) do
+      File.mkdir_p!(Path.dirname(path))
+      File.write!(path, String.replace(body, ~r/^#{indent}/m, ""))
+    end
   end
 
   defp blocks(file) do

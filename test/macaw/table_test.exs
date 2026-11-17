@@ -86,8 +86,8 @@ defmodule Macaw.TableTest do
     assert {d.events, d.writes, d.observes, d.reading} ==
              {["sort", "select"], %{"selection" => :identity}, [:activate, :select], :scan}
 
-    assert Component.budget(Table, "rows", %{}, {600, 320}) == {:ok, 40}
-    assert Component.budget(Table, "rows", %{}, {600, 32}) == {:ok, 10}
+    assert Component.budget(Table, "rows", %{}, Macaw.Test.Contexts.at({600, 320})) == {:ok, 40}
+    assert Component.budget(Table, "rows", %{}, Macaw.Test.Contexts.at({600, 32})) == {:ok, 10}
     assert {:ok, %{name: "macaw.table", kinds: [:content]}} = Component.info(Table)
     assert Table in Macaw.Builtin.__members__()
   end

@@ -64,7 +64,10 @@ defmodule Macaw.FetchLayoutsTest do
       assert fetched["t"].drawn in [:live, :capped], inspect(layout)
 
       size = layout.size(s.cells["t"].place, options, 1200, 64)
-      {:ok, budget} = Component.budget(Table, "rows", v.cells["t"].settings, size)
+
+      {:ok, budget} =
+        Component.budget(Table, "rows", v.cells["t"].settings, Macaw.Test.Contexts.at(size))
+
       assert_received {:fetched, "lat", ^budget, _params}
     end
   end

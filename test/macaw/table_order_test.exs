@@ -28,7 +28,13 @@ defmodule Macaw.TableOrderTest do
     Surface.fetch(v, sources: sources, now: @now, ceiling: 1_000)
   end
 
-  defp budget, do: elem(Component.budget(Table, "rows", %{"sort" => "v"}, {1200, 256}), 1)
+  defp budget,
+    do:
+      elem(
+        Component.budget(Table, "rows", %{"sort" => "v"}, Macaw.Test.Contexts.at({1200, 256})),
+        1
+      )
+
   defp vs(delivery), do: delivery |> Delivery.rows!() |> Enum.map(& &1["v"])
 
   @tag verifies: "table-order"

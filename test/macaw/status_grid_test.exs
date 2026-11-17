@@ -90,7 +90,10 @@ defmodule Macaw.StatusGridTest do
     {:ok, d} = Component.declarations(StatusGrid, %{})
     assert d.reading == :glance
     assert Map.keys(d.slots) == ["rows"]
-    assert {:ok, nil} = Component.budget(StatusGrid, "rows", %{}, {600, 256})
+
+    assert {:ok, nil} =
+             Component.budget(StatusGrid, "rows", %{}, Macaw.Test.Contexts.at({600, 256}))
+
     assert Macaw.Builtin.StatusGrid in Macaw.Builtin.__members__()
   end
 

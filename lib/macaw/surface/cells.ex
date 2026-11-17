@@ -77,10 +77,7 @@ defmodule Macaw.Surface.Cells do
 
     with [] <- faults |> Enum.uniq() |> Enum.sort(),
          {:ok, state} <- State.resolve(validated, Keyword.get(env, :state)) do
-      env = Keyword.put(env, :link, link(state, env))
-
-      level =
-        if validated.surface.title, do: min(env[:heading_level] + 1, 6), else: env[:heading_level]
+      {env, level} = context_env(validated, env, state)
 
       {:ok,
        %{
@@ -158,28 +155,57 @@ defmodule Macaw.Surface.Cells do
     end
   end
 
+  @doc false
+  # The context a cell renders in (spec/06 §3.6), the one its budget is asked in too
+  # (§3.5): its mode, instance, declared size, the cells' heading level, the theme, now,
+  # its bindings and schemas, and the link builder. `env` holds the defaults filled in and
+  # `:link`, as `context_env/2` gives them.
+  @spec context(Validated.t(), String.t(), keyword(), pos_integer()) ::
+          {:ok, Context.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def context(validated, name, env, level) do
+    cell = Map.fetch!(validated.cells, name)
+    {layout, options} = validated.layout
+    place = Map.fetch!(validated.surface.cells, name).place
+
+    Context.new(
+      mode: env[:mode],
+      instance: instance(validated, name),
+      size: layout.size(place, options, env[:width], env[:row_height]),
+      heading_level: level,
+      theme: Keyword.get_lazy(env, :theme, &Macaw.Layers.Theme.default/0),
+      now: Keyword.fetch!(env, :now),
+      bindings: Map.new(cell.slots, fn {slot, %{fields: fields}} -> {slot, fields} end),
+      schemas: Map.new(cell.slots, fn {slot, %{description: d}} -> {slot, d.schema} end),
+      link: env[:link]
+    )
+  end
+
+  @doc false
+  # The env every cell's context is built from, its defaults filled in and the link
+  # builder of the resolved state put in, and the cells' heading level: one below the
+  # surface's title when it has one.
+  @spec context_env(Validated.t(), keyword(), State.t()) :: {keyword(), pos_integer()}
+  def context_env(validated, env, state) do
+    env = Keyword.merge(@defaults, env)
+    env = Keyword.put(env, :link, link(state, env))
+
+    level =
+      if validated.surface.title, do: min(env[:heading_level] + 1, 6), else: env[:heading_level]
+
+    {env, level}
+  end
+
+  defp instance(validated, name), do: "#{validated.surface.name}-#{name}"
+
   defp built(validated, name, deliveries, drawn, level, env, values) do
     cell = Map.fetch!(validated.cells, name)
     surface_cell = Map.fetch!(validated.surface.cells, name)
     settings = Bound.settings(cell, values)
     {layout, options} = validated.layout
     place = surface_cell.place
-    instance = "#{validated.surface.name}-#{name}"
+    instance = instance(validated, name)
 
-    context =
-      Context.new(
-        mode: env[:mode],
-        instance: instance,
-        size: layout.size(place, options, env[:width], env[:row_height]),
-        heading_level: level,
-        theme: Keyword.get_lazy(env, :theme, &Macaw.Layers.Theme.default/0),
-        now: Keyword.fetch!(env, :now),
-        bindings: Map.new(cell.slots, fn {slot, %{fields: fields}} -> {slot, fields} end),
-        schemas: Map.new(cell.slots, fn {slot, %{description: d}} -> {slot, d.schema} end),
-        link: env[:link]
-      )
-
-    with {:ok, context} <- context,
+    with {:ok, context} <- context(validated, name, env, level),
          handed = handed(validated, name, values),
          {deliveries, value} = delivered(cell, name, context, deliveries, settings, handed, env),
          {:ok, assigns} <-

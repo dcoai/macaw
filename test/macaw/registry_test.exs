@@ -52,7 +52,7 @@ defmodule Macaw.RegistryTest do
     assert %Registry{} = Registry.new!([Package])
 
     assert Registry.hooks(Registry.new!([Package])) ==
-             {:ok, %{"Note" => {Package, "priv/static/note.js"}}}
+             {:ok, %{"Note" => {Package, "test/support/hooks/note.js"}}}
 
     assert {:error, [{[], {:duplicate_hook, "Note", _}}]} =
              Registry.hooks(Registry.new!([Package, HookedPackage]))

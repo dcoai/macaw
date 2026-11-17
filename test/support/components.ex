@@ -4,7 +4,7 @@ defmodule Macaw.Test.Note do
   use Macaw.Component,
     name: "test.note",
     kinds: [:content, :navigation],
-    hooks: %{"Note" => "priv/static/note.js"}
+    hooks: %{"Note" => "test/support/hooks/note.js"}
 
   @impl true
   def parameters, do: %{"text" => %{type: :text, default: "Hello"}}
@@ -44,7 +44,7 @@ defmodule Macaw.Test.Hooked do
   use Macaw.Component,
     name: "test.hooked",
     kinds: [:content],
-    hooks: %{"Note" => "priv/static/other.js"}
+    hooks: %{"Note" => "test/support/hooks/other.js"}
 
   @impl true
   def render(:content, _assigns), do: {:safe, "<p>hooked</p>"}
@@ -262,4 +262,21 @@ end
 defmodule Macaw.Test.StatePackage do
   @moduledoc false
   def __members__, do: [Macaw.Test.Dial, Macaw.Test.Brush]
+end
+
+defmodule Macaw.Test.Contexts do
+  @moduledoc false
+  # A cell's context at a size, the one a host asks a slot's budget in
+  # (`Macaw.Component.budget/4`), every other field its default.
+  def at(size) do
+    {:ok, context} =
+      Macaw.Component.Context.new(
+        mode: :socketless,
+        instance: "test-cell",
+        size: size,
+        now: ~U[2026-01-01 00:00:00Z]
+      )
+
+    context
+  end
 end
