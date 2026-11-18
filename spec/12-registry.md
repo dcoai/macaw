@@ -26,6 +26,11 @@ A host enables what pages may name, by package. **The package side is `macaw_com
   ```
 - **Lookup by spelling:** `component(registry, name)` answers `{:ok, module}` or `:error`, a name a string or an atom read as its spelling; no atom is made from a document's name. `components/1` lists `{name, module}` in name order, and `packages/1` the packages as given, each once.
 - **Layouts** ([06 §3.3](06-pages.md#pages-layouts)): `new/2` and `new!/2` take `layouts:`, the modules implementing `Macaw.Layout` the host adds. The registry holds the built-in layouts (`Macaw.Layout.builtins/0`) and those, and nothing else: closed by default, so a surface naming a layout the host didn't add fails validation. A module that isn't a layout is `:not_a_layout` at `[:layouts, module]`, and a name two layouts share, a built-in's among them, `{:duplicate_layout, name, [module, module]}` at `[:layouts]`. `layout(registry, name)` answers `{:ok, module}` or `:error` by spelling, no atom made, and `layouts/1` lists `{name, module}` in name order.
+- **Templates and layers** ([06 §2.4](06-pages.md#pages-stacking)): a package's members whose module answers `__template__/0` are its templates and those answering `__layer__/0` its layers, each built by `Macaw.Template.new/1` or `Macaw.Template.Layer.new/1` as the registry is built. A member that doesn't build has its faults at `[package, module | path]`; a name two templates or layers share, across packages, is `{:duplicate_template, name, [{module, package}, …]}`; a layer `on:` a template no listed package provides is `{:unknown_template, name}` at `[package, module, :on]`, and a template's `print:` naming no layer on it `{:unknown_layer, name}` at `[package, module, :print]`. `template(registry, name)` and `layer(registry, name)` answer `{:ok, value}` or `:error` by spelling, no atom made, and `templates/1` and `layers/1` list `{name, value}` in name order. Closed by default: a template whose package isn't listed is unknown.
+
+  ```test:registry-templates
+  a registry holds its packages' templates and layers by name, closed to unlisted packages, looked up by either spelling; a member that doesn't build, a name two share, a layer on an unknown template and a print naming no layer on its template are faults at once
+  ```
 - **Hooks:** `hooks/1` is `Macaw.Component.Package.hooks/1` over the registry's packages, from which a host or `macaw_live` generates the module that registers them.
 
 ```test:registry-build
@@ -38,10 +43,23 @@ a package's faults and a name two packages share are faults at once; new!/1 rais
 
 ## 2. The conformance kit {#registry-kit}
 
-<!-- surfex: deferred #367: the template and layer kit -->
-
 Shipped in `lib/`, so any component or source author runs it, the way visualize's feed conformance kit works today. There is **one kit per contract** (the source kit in `macaw_data`, the component kit in `macaw_component`, the template and layer checks in `macaw`); adopters add checks to a kit as **check sets**, never a kit of their own (macaw_compose#22, R19).
 - **Sources** are checked on the describe and fetch shapes, honest `served` facts, errors as values, the push handshake, and liveness.
 - **Components** are checked by `macaw_component`'s kit, its twelve checks and its check sets, the **visual** check set among them, over a component's **fixture documents** ([macaw_component 04](https://github.com/dcoai/macaw_component/blob/main/spec/04-conformance.md#components-kit)).
 - **Templates and layers:** the stacked-result rules ([06](06-pages.md#pages-templates)).
 - **Adopters run it** in their own CI whenever `macaw_component` is present (visualize#946).
+
+### 2.1 The template kit {#registry-template-kit}
+
+<!-- surfex: deferred #379: the template kit -->
+
+**`Macaw.Template.Kit` checks a template and its registered layers** against the stacked-result rules ([06 §2.6](06-pages.md#pages-stack-validate)), so an author proves in a test that every page that may stack them gets a valid page. It is shipped in `lib/`, and it never raises: a template that fails is a value.
+
+- **`Macaw.Template.Kit.check/3`**, of a registry, a template's name and options, stacks, each with `Macaw.Template.stack/3`:
+  - the template alone;
+  - the template with each registered layer on it alone, in name order;
+  - each stack `stacks:` lists, a list of lists of layer names, the combinations a site uses;
+
+  and each of them again with print. It answers `:ok`, or `{:error, failures}`, one `%{stack: names, print: boolean, faults: faults}` per stack that fails, in that order, its faults `stack/3`'s, each naming the layer at fault. A template the registry doesn't hold is the one failure of the stack `[template]`.
+- **Check sets:** `sets:`, a list of modules implementing `Macaw.Template.Kit.Set`, whose `check(stacked)` answers the faults of a stacked result by the adopter's own rule, each naming its layer as `stack/3`'s do. A set runs on every stack that passes, so a check set adds rules and never a kit of its own. A set's faults are that stack's failure.
+- `check/2` is `check/3` with no options; an option the kit doesn't take is `{[:opts, key], :unknown_key}`, a failure of no stack (`stack: []`).

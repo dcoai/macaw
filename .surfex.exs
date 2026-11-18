@@ -21,6 +21,9 @@
   known_external: %{
     "Macaw.Layers" => "macaw_layers, a library this one depends on",
     "Macaw.Layers.Theme.default/0" => "macaw_layers' default theme",
+    "Macaw.Layers.Fragment.stack/2" => "macaw_layers' cascade, which a template stack runs",
+    "Macaw.Layers.Fragment.explain/2" => "macaw_layers' provenance of a stack",
+    "Macaw.Layers.Use.mask/2" => "macaw_layers' mask, which a layer's mask applies",
     "Macaw.Layers.Url.Policy" =>
       "macaw_layers' URL policy, the host's to give a document's readers",
     "Macaw.Layers.Color.parse/1" => "macaw_layers' CSS color reader, the wire's color form",
@@ -67,10 +70,12 @@
   documented_absences: %{
     {"Macaw.Edit", "spec/13-writes.md"} => "macaw_edit, a later library (spec/13)",
     {"Macaw.Edit", "spec/00-overview.md"} => "macaw_edit, a later library (spec/13)",
-    {"Macaw.Template.stack/2", "spec/06-pages.md"} =>
-      "the template stack step, a page validation calls it once it lands (#367)",
-    {"Macaw.Template", "spec/06-pages.md"} =>
-      "templates and layers, the page's stack step until it lands (#367)"
+    {"Macaw.Surface.validate/4", "spec/06-pages.md"} => "the kind placement's validation, #378",
+    {"Macaw.Template.placement/2", "spec/06-pages.md"} => "a region's placement, #378",
+    {"Macaw.Template.Kit", "spec/12-registry.md"} => "the template kit, #379",
+    {"Macaw.Template.Kit.check/3", "spec/12-registry.md"} => "the template kit, #379",
+    {"Macaw.Template.stack/3", "spec/12-registry.md"} => "the page's own layer and print, #378",
+    {"Macaw.Template.Kit.Set", "spec/12-registry.md"} => "the template kit's check sets, #379"
   },
   spec_classes: [
     {"orientation",

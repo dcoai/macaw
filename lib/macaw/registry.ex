@@ -12,18 +12,24 @@ defmodule Macaw.Registry do
 
   Layouts (`Macaw.Layout`) are closed the same way: a registry holds the built-in layouts
   (`Macaw.Layout.builtins/0`) and the ones `layouts:` lists, and nothing else.
+
+  Templates and layers (spec/06 §2.4) are its packages' members too: a member answering
+  `__template__/0` is a template and one answering `__layer__/0` a layer, each built as
+  the registry is, so a template that doesn't build fails the boot.
   """
 
   alias Macaw.Component.Package
   alias Macaw.Layers.{Fault, Names}
 
   @enforce_keys [:packages, :components, :layouts]
-  defstruct [:packages, :components, :layouts]
+  defstruct [:packages, :components, :layouts, templates: %{}, layers: %{}]
 
   @type t :: %__MODULE__{
           packages: [module()],
           components: %{String.t() => module()},
-          layouts: %{String.t() => module()}
+          layouts: %{String.t() => module()},
+          templates: %{String.t() => Macaw.Template.t()},
+          layers: %{String.t() => Macaw.Template.Layer.t()}
         }
 
   @doc """
@@ -35,6 +41,13 @@ defmodule Macaw.Registry do
   `Macaw.Layout`: one that doesn't is `:not_a_layout` at `[:layouts, module]`, and a
   layout name two of them share, or one shares with a built-in, is
   `{:duplicate_layout, name, [module, module]}` at `[:layouts]`.
+
+  A package's templates and layers are built from its members: one that doesn't build has
+  its faults at `[package, module | path]`; a name two templates or layers share is
+  `{:duplicate_template, name, [{module, package}, …]}`; a layer on a template no listed
+  package provides is `{:unknown_template, name}` at `[package, module, :on]`, and a
+  template's `print:` naming no layer on it `{:unknown_layer, name}` at
+  `[package, module, :print]`.
   """
   @spec new([module()], keyword()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
   def new(packages, opts \\ []) when is_list(packages) and is_list(opts) do
@@ -57,13 +70,17 @@ defmodule Macaw.Registry do
             Enum.group_by(entries, &elem(&1, 0), &{elem(&1, 1), elem(&1, 2)}),
           do: {[], {:duplicate, name, same}}
 
-    case Fault.sort(faults ++ duplicates ++ layout_faults) do
+    {templates, layers, template_faults} = Macaw.Registry.Templates.build(packages)
+
+    case Fault.sort(faults ++ duplicates ++ layout_faults ++ template_faults) do
       [] ->
         {:ok,
          %__MODULE__{
            packages: packages,
            components: Map.new(entries, fn {name, module, _package} -> {name, module} end),
-           layouts: layouts
+           layouts: layouts,
+           templates: templates,
+           layers: layers
          }}
 
       all ->
@@ -150,6 +167,29 @@ defmodule Macaw.Registry do
       _ -> :error
     end
   end
+
+  @doc "A template by name, a string or an atom read as its spelling: `{:ok, template}` or `:error`."
+  @spec template(t(), String.t() | atom()) :: {:ok, Macaw.Template.t()} | :error
+  def template(%__MODULE__{templates: templates}, name), do: by_name(templates, name)
+
+  @doc "A layer by name, a string or an atom read as its spelling: `{:ok, layer}` or `:error`."
+  @spec layer(t(), String.t() | atom()) :: {:ok, Macaw.Template.Layer.t()} | :error
+  def layer(%__MODULE__{layers: layers}, name), do: by_name(layers, name)
+
+  defp by_name(map, name) do
+    case Names.name(name) do
+      spelled when is_binary(spelled) -> Map.fetch(map, spelled)
+      _ -> :error
+    end
+  end
+
+  @doc "Every template, `{name, template}`, in name order."
+  @spec templates(t()) :: [{String.t(), Macaw.Template.t()}]
+  def templates(%__MODULE__{templates: templates}), do: Enum.sort(templates)
+
+  @doc "Every layer, `{name, layer}`, in name order."
+  @spec layers(t()) :: [{String.t(), Macaw.Template.Layer.t()}]
+  def layers(%__MODULE__{layers: layers}), do: Enum.sort(layers)
 
   @doc "Every layout, `{name, module}`, in name order."
   @spec layouts(t()) :: [{String.t(), module()}]

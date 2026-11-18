@@ -7,7 +7,7 @@ defmodule Macaw.PageNavigateTest do
   alias Macaw.Data.Event
   alias Macaw.Test.Rows
 
-  @registry Registry.new!([Macaw.Builtin])
+  @registry Registry.new!([Macaw.Builtin, Macaw.Test.TemplatePackage])
   @now ~U[2026-11-18 00:00:00Z]
   @instance "overview-table_services"
   @agg %{"agg" => %{type: :category, values: ["max", "mean"], default: "mean"}}

@@ -4,9 +4,8 @@ defmodule Macaw.Page.Validated do
   regions, plan, targets, navigations}`.
 
     * `page`, the page;
-    * `stack`, its stacked template (spec/06 §2), or, until the template stack lands
-      (#367), the stand-in its stack step answers: each region the page fills, `fillable`,
-      its role the landmark its name spells when it spells one, else `:region`;
+    * `stack`, its stacked template, `Macaw.Template.stack/2`'s `%Macaw.Template.Stacked{}`
+      (spec/06 §2);
     * `regions`, each filled region's validated surfaces in flow order,
       `%{region => [%Macaw.Surface.Validated{}]}`;
     * `plan`, the union of its components' declarations: `observes`, every observation
@@ -25,7 +24,7 @@ defmodule Macaw.Page.Validated do
 
   alias Macaw.Data.Parameter
   alias Macaw.Layers.Fault
-  alias Macaw.{Page, Registry, Surface}
+  alias Macaw.{Page, Registry, Surface, Template}
   alias Macaw.Page.Param
 
   @enforce_keys [:page, :stack, :regions, :plan, :targets, :navigations]
@@ -42,11 +41,6 @@ defmodule Macaw.Page.Validated do
           navigations: %{String.t() => [map()]}
         }
 
-  # The landmark roles a stand-in region takes from its name (spec/06 §1.2).
-  @roles Map.new(
-           ~w(main banner navigation complementary contentinfo search form)a,
-           &{Atom.to_string(&1), &1}
-         )
   @env [:surfaces, :sources, :pages]
 
   @doc false
@@ -130,33 +124,16 @@ defmodule Macaw.Page.Validated do
 
   # -- the stack ---------------------------------------------------------------------------
 
-  # The template step (spec/06 §2): `Macaw.Template.stack/2` (#367) answers the stack's
-  # template and layers validated whole, `{:ok, stacked}`, or every fault naming the layer
-  # at fault, by path from the stack. Until it lands, the stand-in below answers in its
-  # place, and nothing else changes when it does.
-  defp stack(%Page{} = page, registry) do
-    if Code.ensure_loaded?(Macaw.Template) and function_exported?(Macaw.Template, :stack, 2),
-      do: apply(Macaw.Template, :stack, [page.template, registry]),
-      else: {:ok, stand_in(page)}
-  end
-
-  defp stand_in(%Page{} = page) do
-    %{
-      template: page.template,
-      regions:
-        Map.new(page.regions, fn {name, _fill} ->
-          {name, %{name: name, role: role(name), fillable: true}}
-        end)
-    }
-  end
-
-  defp role(name), do: Map.get(@roles, name, :region)
+  # The template step (spec/06 §2): `Macaw.Template.stack/2` answers the stack's template
+  # and layers validated whole, `{:ok, stacked}`, or every fault naming the layer at fault,
+  # by path from the stack.
+  defp stack(%Page{} = page, registry), do: Template.stack(page.template, registry)
 
   # The stacked regions as the page reads them: by name, each with its role and whether
   # a page may fill it.
   defp regions(stack) do
-    Map.new(Map.get(stack, :regions, %{}), fn {name, region} ->
-      {name, %{role: Map.get(region, :role), fillable: Map.get(region, :fillable, false)}}
+    Map.new(stack.regions, fn {name, region} ->
+      {name, %{role: region.role, fillable: region.fillable}}
     end)
   end
 

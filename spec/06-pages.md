@@ -80,9 +80,7 @@ An `env` that isn't a keyword list is `{[], {:type, :keyword}}`; `surfaces:` or 
 - **Every surface valid:** each known surface's `Macaw.Surface.validate/3` faults with the registry and `sources:`, at `[:regions, region, i | path]` (`[:regions, "main", 0, :cells, "latency", :component]`), so a runtime mounting the page reads a surface's faults where the page holds it ([macaw_live 01 §8](https://github.com/dcoai/macaw_live/blob/main/spec/01-processes.md#live-proc-page)).
 - **Its params** are judged when it is built (§5); validation adds what needs its surfaces: each state that reads a param (§5, `initial: {:param, name}`) and each `navigate` action's target and params (§5).
 
-**Until the template stack lands (#367),** `Macaw.Template` doesn't exist, and the stack step answers a stand-in: each region the page fills, `fillable`, its role the landmark its name spells when it spells one (`main`, `banner`, `navigation`, `complementary`, `contentinfo`, `search`, `form`), else `:region`. The stack step is one function, so the template's `stack/2` replaces the stand-in with nothing else changed.
-
-**`%Macaw.Page.Validated{page, stack, regions, plan, targets, navigations}`** holds the page, the stacked template (or the stand-in), each filled region's validated surfaces in flow order (`%{region => [%Macaw.Surface.Validated{}]}`), the pages its actions navigate to by name, the page itself among them, each cell's `navigate` actions by its instance id (§5), and its **plan**, the union of its components' declarations:
+**`%Macaw.Page.Validated{page, stack, regions, plan, targets, navigations}`** holds the page, the stacked template (`%Macaw.Template.Stacked{}`), each filled region's validated surfaces in flow order (`%{region => [%Macaw.Surface.Validated{}]}`), the pages its actions navigate to by name, the page itself among them, each cell's `navigate` actions by its instance id (§5), and its **plan**, the union of its components' declarations:
 - **`plan.observes`,** every observation its components can emit ([10 §5](10-web.md#web-observation)), each once, in order: what a host may enable per page, and what its disclosure is generated from;
 - **`plan.stylesheets`,** every stylesheet path its surfaces' layouts and its components serve from `'self'`, each once, in order: what its CSP's `style-src 'self'` must serve ([10 §1](10-web.md#web-csp));
 - **`plan.proxy_routes`,** every route its components proxy media through ([10 §1.1](10-web.md#web-csp)).
@@ -99,62 +97,190 @@ two mains, no main, a missing h1, an unknown surface, a surface named twice, an 
 
 ## 2. Templates and layers {#pages-templates}
 
-<!-- surfex: deferred #367: templates and layers -->
-
-A **template** is a registered, named arrangement of regions, with its options declared as parameters ([05](05-components.md#components-parameters)), a landmark role per region and, per region, a default collapse behavior and a breakpoint. **Layers** stack on it, using visualize's fragment machinery (reused in Macaw, [macaw_layers 02](https://github.com/dcoai/macaw_layers/blob/main/spec/02-fragments.md#documents-fragments)):
+A **template** is a registered, named arrangement of regions, with its options declared as parameters ([05](05-components.md#components-parameters)), a landmark role per region and, per region, a default collapse behavior and a breakpoint. **Layers** stack on it, through macaw_layers' fragment kernel ([macaw_layers 02](https://github.com/dcoai/macaw_layers/blob/main/spec/02-fragments.md#documents-fragments)), never a second stacker:
 
 ```elixir
-template :site do
-  region :header,  role: :banner
-  region :sidebar, role: :navigation, persistent: true, fillable: true,
-                   collapse: :drawer, content: [surface: :site_menu]
-  region :main,    role: :main, fillable: true
-  region :footer,  role: :contentinfo
-  param :sidebar, values: [:shown, :collapsed, :hidden], default: :shown
+defmodule MyApp.Site do
+  use Macaw.Template
+
+  template :site do
+    region :header,  role: :banner
+    region :sidebar, role: :navigation, label: "Site", persistent: true, fillable: true,
+                     collapse: :drawer, content: [surface: :site_menu]
+    region :main,    role: :main, fillable: true
+    region :footer,  role: :contentinfo
+    param :sidebar, values: [:shown, :collapsed, :hidden], default: :shown
+  end
 end
 
-layer :full_width,  on: :site, do: hide(:sidebar)
-layer :project_toc, on: :site, do: fill(:sidebar, surface: :table_of_contents)
+defmodule MyApp.FullWidth do
+  use Macaw.Template
+  layer :full_width, on: :site, do: hide(:sidebar)
+end
+
+defmodule MyApp.ProjectToc do
+  use Macaw.Template
+
+  layer :project_toc, on: :site do
+    mask [:regions, :sidebar, :content]
+    fill :sidebar, surface: :table_of_contents
+  end
+end
 ```
 
-- **Merge rules per key:**
-  - regions: `:deep` by name;
-  - a region's content: `:override`;
-  - params: `:override`;
-  - responsive rules and collapse: `:deep` (a layer can override one region's collapse).
-- **Masks** explicitly drop keys from below. A masked override is intended, so it raises no error, and `explain` names the mask. An unmasked collision on a conflicting key is an error, or a warning when a later layer silently undoes an earlier one.
-- **The stacked result is validated as a whole,** never layer by layer. It must have:
-  - exactly one `main`;
-  - a landmark per region role, and labeled navs;
-  - DOM order equal to visual order;
-  - CSP-safe classes;
-  - every kind placed where it is allowed.
-    A cell names its `kind`, defaulting to:
-    - `:navigation` in a region whose role is navigation;
-    - the container's pane kind inside a container;
-    - `:content` elsewhere.
+**One stack per page** replaces nested page and site templates: a page names its stack, `template: [site, project_toc]`, and fills the regions it may (§1). (macaw_compose#8, question 2.)
 
-    Validation checks that the component offers the kind and that the region allows it.
+### 2.1 Regions {#pages-region}
 
-  A failing stack fails validation, naming the layer at fault. A mask can redesign a page but never bypasses validation.
-- **Where layers come from:**
-  - **registered layers**, authored with the template and tested, may be stacked by any page;
-  - **a page's own last layer** may only set declared params and fill regions declared fillable.
-- **Print** is an automatic layer, stacked by the print mode and for output: it hides every region but `main` and opens disclosures. A template may declare its own `print:` layer in its place.
-- **One stack per page** replaces nested page and site templates.
+**A template's regions are `%Macaw.Region{}`s** (§4), the struct holding, beside its `name` and `persistent` (§4's, their meaning and judgment unchanged), the keys a template gives it:
 
-(macaw_compose#8, question 2.)
+| Key | Value | Default |
+|---|---|---|
+| `role` | its landmark role, one of `Macaw.Region.roles/0`: `:banner`, `:navigation`, `:main`, `:complementary`, `:contentinfo`, `:search`, `:form`, `:region`; an atom or its spelling, no atom made | `:region` |
+| `label` | its accessible name, a non-empty string, or `nil` | `nil` |
+| `fillable` | whether a page's own layer may fill it (§2.5) | `false` |
+| `hidden` | whether the page leaves it out, a layer's `hide` | `false` |
+| `collapse` | what it does on a narrow screen, one of `Macaw.Region.collapses/0`: `:stack` (it takes its place in reading order, one column), `:drawer` (it closes behind a control), `:hide` or `:none` (it keeps its place) | `:stack` |
+| `breakpoint` | the width below which it collapses, one of `Macaw.Region.breakpoints/0`: `:sm`, `:md`, `:lg`, `:xl` | `:md` |
+| `content` | its default content, the surfaces it holds in a flow, by name, in order: a list whose entries are surface names, `{:surface, name}` (so `[surface: :site_menu]`) or `%{surface: name}`, each held as its string | `[]` |
+| `classes` | its own classes beside the library's, a list of class names, each **CSP-safe** by its grammar (`Macaw.Region.class?/1`): lower-case letters, digits, `-` and `_`, starting with a letter, never the library's prefix `mw-` | `[]` |
+| `kinds` | the kinds a cell placed in it may take (§2.6), a non-empty list of `Macaw.Component.kinds/0`; `nil` says its role decides | `nil` |
+
+- **Building one:** `Macaw.Region.new/1`, as §4 says, judges every key at once: a `role`, `collapse`, `breakpoint` or kind outside its set is `{:enum, set}` at its path (`[:kinds, i]` for a kind); a `label` that isn't a non-empty string or `nil` is `{:type, :label}`; `fillable` and `hidden` take booleans (`{:type, :boolean}`); `content` that isn't a list is `{:type, :content}`, an entry that is none of its forms `{:type, :surface}` at `[:content, i]`; `classes` that isn't a list is `{:type, :classes}`, an entry that isn't a CSP-safe class `{:type, :class}` at `[:classes, i]`; `kinds` that isn't a non-empty list `{:type, :kinds}`.
+- **`Macaw.Region.node/1`** writes every key that isn't its default, and `new/1` of it is the region again.
+- **`Macaw.Region.classes/1`** of a region is its element's classes: `"mw-region mw-region-<name> mw-collapse-<collapse> mw-below-<breakpoint>"`, then its own, in order. Placement and collapse are by classes only, never inline style ([10 §1](10-web.md#web-csp)).
+
+```test:region-keys
+a region builds with a template's keys defaulted, reads a role, a collapse, a breakpoint and kinds from an atom or its spelling and content from each of its forms, round-trips through node/1 and new/1, and refuses every bad key at once by path, an unsafe class among them; its classes are the library's then its own
+```
+
+### 2.2 The template {#pages-template}
+
+**`Macaw.Template` is a template:** `%Macaw.Template{name, regions, order, layout, params, print}`, built by `Macaw.Template.new/1` from a keyword list or a map with atom keys.
+
+| Key | Value | Default |
+|---|---|---|
+| `name` | its name, lower-case words joined by `_`, as a surface's is; an atom read as its spelling | required |
+| `regions` | its regions, a non-empty list, each a region's keys or a `%Macaw.Region{}`; held as a map by name, the list's order its `order` | required |
+| `layout` | where its regions sit on the screen: `:stack`, one column in their order, or `{:areas, template: rows}`, the areas layout's template ([§3.3](#pages-areas)) naming regions | `:stack` |
+| `params` | its options, a map or keyword list of name to parameter, each as `Macaw.Data.Parameter.check/1` judges one, `type` defaulting to `:category` | `%{}` |
+| `print` | the name of its own print layer (§2.7), a layer on it, or `nil` for the automatic one | `nil` |
+
+- **Its faults,** every one at once by path from the template: `:required` and `{:type, :name}` at `[:name]`; `regions` that isn't a non-empty list `{:type, :regions}`, a region's faults at `[:regions, i | path]` and a name given twice `{:duplicate, name}` at `[:regions, i, :name]`; a layout that is neither `{:type, :layout}` at `[:layout]`, and an areas template's faults as the areas layout gives them (`[:layout, :options, :template | path]`); a param's faults at `[:params, name | path]`; a `print` that isn't a name `{:type, :name}`; another key `:unknown_key`. What isn't a map or keyword list is `{[], {:type, :map}}`. Names are strings, matched by spelling.
+- **A template is written in code,** `use Macaw.Template` and `template name do … end`, whose `region name, keys`, `param name, keys`, `layout value` and `print name` declare it; the module's `__template__/0` answers the keys `new/1` takes. Whether they make a template is judged when the host's registry is built (§2.4).
+- How its regions and areas agree, and every other rule of the arrangement, is judged on the stack (§2.6): a template alone is a stack of one.
+
+```test:template-new
+a template builds from its regions in order with its layout, params and print defaulted, a param's type defaulting to category; a missing or bad name, no regions, a bad region, a name given twice, a bad layout or areas template, a bad param and an unknown key are faults at once by path; the DSL's __template__/0 builds the template written out
+```
+
+### 2.3 Layers {#pages-layers}
+
+**`Macaw.Template.Layer` is a layer:** `%Macaw.Template.Layer{name, on, regions, order, layout, params, disclosures, mask}`, built by `Macaw.Template.Layer.new/1`, a fragment of a template: only what it gives is held.
+
+| Key | Value | Default |
+|---|---|---|
+| `name` | its name, as a template's | required |
+| `on` | the name of the template it stacks on | required |
+| `regions` | what it changes of each region, by name: a map or keyword list of a region's keys (§2.1), but its `name`; a region it names the template lacks is added | `%{}` |
+| `order` | the regions' order restated, a list of names; a layer adding a region restates it | `nil`, the one below |
+| `layout` | the layout restated, as a template's | `nil` |
+| `params` | values of the template's params, by name | `%{}` |
+| `disclosures` | `:open`, so the page's disclosures render open, or `:default` | `nil` |
+| `mask` | the paths it drops from below (§2.4), a list, or `:all` | `[]` |
+
+- **A mask's path** is one of `[:regions]`, `[:regions, region]`, `[:regions, region, key]`, `[:params]`, `[:params, param]`, `[:order]`, `[:layout]` or `[:disclosures]`, a name an atom or a string read as its spelling; any other is `{:type, :mask}` at `[:mask, i]`, and a mask that is neither a list nor `:all` `{:type, :mask}` at `[:mask]`.
+- **Its faults,** at once by path: `name` and `on` `:required` or `{:type, :name}`; a region's key faults at `[:regions, region, key]` as `Macaw.Region.new/1` judges them, its `name` `:unknown_key`; a region name that isn't one `{:type, :name}` at `[:regions, region]`; an `order` that isn't a list of names `{:type, :order}`; a layout as a template's; a param name that isn't one `{:type, :name}` at `[:params, param]`; `disclosures` `{:enum, [:default, :open]}`; another key `:unknown_key`.
+- **A layer is written in code** too, `layer name, on: template do … end`, whose operations are `hide(region)`, `show(region)`, `fill(region, content)`, `region(region, keys)`, `set(param, value)`, `order(names)`, `layout(value)`, `open_disclosures()` and `mask(path)`; the module's `__layer__/0` answers the keys `new/1` takes.
+
+```test:layer-new
+a layer builds from its name and template with everything else absent, each DSL operation giving the keys written out; region keys are judged as a region's, a mask's paths read names by spelling, and every bad key is a fault at once by path
+```
+
+### 2.4 Registered templates and layers, and the stack {#pages-stacking}
+
+**Templates and layers are members of packages** ([12 §1.1](12-registry.md#registry-host)): `Macaw.Registry.new/2` builds each member whose module answers `__template__/0` or `__layer__/0`, and `Macaw.Registry.template/2` and `layer/2` look them up by spelling.
+
+**`Macaw.Template.stack(names, registry)`** stacks a page's template stack: `names` a non-empty list, the template first and then its layers, lowest first, each a string or an atom read as its spelling. It answers `{:ok, %Macaw.Template.Stacked{}}`, the template with its layers applied and **validated whole** (§2.6), or `{:error, faults}`, every fault at once, **each naming the layer at fault**: its path starts with the layer's name (the template's for the template), then the path in the stacked template (`["project_toc", :regions, "sidebar", :content]`). This is the seam with the page (§1): a page stores its stack's names and calls `stack/2`, and `stack/3` adds the page's own layer and print (§2.5, §2.7).
+
+- **The names first,** at `[:names, i]`: a first name no template has is `{:unknown_template, name}`, a later one no layer has `{:unknown_layer, name}`, a layer on another template `{:not_on, template}`, a layer named twice `{:duplicate, name}`; `names` that isn't a non-empty list is `{[:names], {:type, :names}}`, and a registry that isn't one `{[:registry], {:type, :registry}}`. Nothing is stacked past them.
+- **The stack is macaw_layers' cascade** (`Macaw.Layers.Fragment.stack/2`), the template as the lowest layer and each layer above, by the template's fragment type's merge rules:
+  - regions: `:deep` by name, so a layer changes one region's keys and leaves the rest;
+  - a region's content: `:override`, the higher list whole;
+  - params: `:override`, by name;
+  - responsive rules and collapse: a region's `collapse` and `breakpoint` merge by key within its region, so a layer can override one region's collapse;
+  - `order`, `layout` and `disclosures`: `:override`.
+- **Masks drop keys from below.** A layer's mask is applied (`Macaw.Layers.Use.mask/2`) to every layer below it before it stacks, so the masked keys are absent and the layer's own value, or none, is what stands. A masked override is intended, so it raises no fault.
+- **A collision is two layers setting one leaf.** Where a layer sets a value a lower layer (not the template) set to another, unmasked, it is `{:collision, lower}` at the higher layer's path, a fault. Where the higher value is the template's own, the higher layer silently undoes the lower one: `{:undoes, lower}` at its path, a **warning**, held in the stacked value's `warnings`, never a fault. Overriding the template is what a layer is for, and is neither.
+- **The result is judged:** each region by `Macaw.Region.new/1`, the order naming each region once (`{:unknown_region, name}` and `{:duplicate, name}` at `[:order, i]`, `{:missing, name}` at `[:order]`), and the params by `Macaw.Data.Parameter.validate/2` against the template's (at `[:params, name]`), each fault named by the highest layer that set something at or under its path, or masked it, and the template where none did.
+
+`%Macaw.Template.Stacked{template, layers, regions, order, layout, params, disclosures, own, print, warnings}` holds the template's name, the layers' names in order, the regions by name as `%Macaw.Region{}`s, their DOM order, the layout (`:stack` or `{:areas, options}`), the params with defaults filled, the disclosures (`:default` or `:open`), whether the page's own layer and print are stacked, and the warnings.
+
+**`Macaw.Template.explain(stacked)`** is the stack's provenance: `%{leaves: leaves, masks: masks}`, `leaves` `Macaw.Layers.Fragment.explain/2`'s entries over the masked layers (each leaf's `path`, `value`, the `layer` that set it and the layers it `overrode`), and `masks` one entry per mask path of each layer, `%{layer:, path:, dropped:}`, the layers below whose value at the path it dropped, lowest first. **So `explain` names the mask** that let a value through.
+
+```test:stack-merge-rules
+over generated templates and layers, stacking follows each merge rule: regions deep by name, a region's content and the params overridden whole by the higher layer, a region's collapse overridden alone; the stacked regions are each Region.new/1's, and explain's leaves are the stacked values with the layer that set each
+```
+
+```test:stack-masks
+a mask drops a lower layer's value so the higher one stands or none does, raises no collision, and explain names the masking layer and the layers it dropped
+```
+
+```test:stack-collisions
+two layers setting one leaf to different values is a collision at the higher layer, unless masked; a layer setting the template's value back is an undo warning, not a fault; overriding the template is neither
+```
+
+```test:stack-names
+an unknown template or layer, a layer on another template, a layer given twice, names that aren't a list and a registry that isn't one are faults by position; a result that fails, a bad region value, a bad param or an order missing an added region, names the layer at fault
+```
+
+### 2.5 The page's own layer {#pages-own-layer}
+
+<!-- surfex: deferred #378: whole-stack validation and print -->
+
+**A page's own last layer** may only set declared params and fill regions declared fillable: `Macaw.Template.stack(names, registry, own: own)` stacks `own`, a map or keyword list of `params:` (values by name) and `regions:` (each region's `content:` only), above the registered layers. Registered layers, authored with the template and tested, may be stacked by any page; a page's own layer is the page's, so its rights are narrow:
+- a key other than `params` and `regions` is `{[:own, key], :not_allowed}`;
+- a region not declared fillable in the stack below, or not there, is `{[:own, :regions, region], :not_fillable}`, and a region key other than `content` `{[:own, :regions, region, key], :not_allowed}`;
+- a param the template doesn't declare is `{[:own, :params, param], :unknown_param}`, and an illegal value `Parameter.validate/2`'s fault there.
+
+It is the page's last word: what it sets overrides the layers below it as a mask would, so it never collides. Its faults, and the stack's faults it causes, name it `:own`.
+
+### 2.6 The stack validated whole {#pages-stack-validate}
+
+<!-- surfex: deferred #378: whole-stack validation and print -->
+
+**The stacked result is validated as a whole,** never layer by layer, by `stack/2` and `stack/3` before they answer. It must have:
+- **exactly one `main`:** none is `{[:regions], :no_main}`, and each after the first in DOM order `{:duplicate_landmark, :main, first}` at `[:regions, region, :role]`; a hidden `main` is `{[:regions, region, :hidden], :hidden_main}`;
+- **a landmark per region role:** a `banner` or `contentinfo` after the first is `{:duplicate_landmark, role, first}` at its role; a `navigation` or `region` with no label is `{:label_required, role}` at `[:regions, region, :label]`; two regions of one role with one label (or none) are `{:duplicate_label, role, first}` at the later's label;
+- **DOM order equal to visual order:** with an areas layout, every area a region (`{:unknown_region, area}` at `[:layout, :options, :template]`), every region an area (`{:no_area, region}` at `[:regions, region]`), and the regions' order the areas' reading order, or `{:visual_order, visual}` at `[:order]`;
+- **CSP-safe classes:** every region's own classes are CSP-safe (§2.1), and nothing is placed by inline style;
+- **every kind placed where it is allowed** (below).
+
+A failing stack fails validation, every fault naming the layer at fault as §2.4 says: a fault at a region's role, label or classes is the layer that set it, a missing `main` the highest layer that changed or masked a region, and an order the highest layer that set the order or the layout. A mask can redesign a page but never bypasses validation.
+
+**Which kind a cell takes** is its placement's (moved from [05 §2](05-components.md#components-kinds)). A cell names its `kind`, or, with none named, takes:
+- `:navigation` in a region whose role is navigation;
+- the container's pane kind inside a container ([05 §5](05-components.md#components-containers), #369);
+- `:content` elsewhere, and on a surface validated on its own.
+
+The region allows the kinds its `kinds` lists, or by its role: `[:navigation, :control]` in a navigation region, every kind elsewhere. **`Macaw.Template.placement/2`**, of a stacked template and a region's name, answers `{:ok, [kind: kind, kinds: kinds]}`, the kind a cell in the region takes and the kinds it allows, or `{:error, [{[:region], {:unknown_region, name}}]}`; **`Macaw.Surface.validate/4`** takes them as its options, so a page validates each surface it places in a region with the region's placement: a cell with no kind takes `kind:`, and validation checks both that the component offers the kind (`{:kind_not_offered, kind, kinds}`) and that the region allows it (`{:kind_not_allowed, kind, kinds}` at `[:cells, name, :kind]`). A container passes its pane kind the same way. A region's default content is surface names, so its cells are judged where the page has the surfaces, by this rule.
+
+### 2.7 Print {#pages-print}
+
+<!-- surfex: deferred #378: whole-stack validation and print -->
+
+**Print is an automatic layer,** stacked last by the print mode and for output: `stack(names, registry, print: true)` stacks it above every layer and the page's own. It hides every region but `main` and opens disclosures (`disclosures: :open`). A template may declare its own `print:` layer (§2.2) in its place, a layer on it, which is stacked instead. Print is the stack's last word, so it never collides; its faults name it `:print`, or the declared layer by its name, and the result is validated whole like any stack, so a print layer that hides `main` fails.
 
 ## 3. Regions and surfaces {#pages-regions}
 
-<!-- surfex: deferred #367: templates, layers and their regions -->
+<!-- surfex: deferred #370: presets, a cell's referenced settings -->
 
-- **A region holds surfaces in a flow.** A surface lays out its cells by its layout (§3.3): a **flow** (sections, for prose), a **stack** or a **grid** of 12 columns (or 6 or 24), metresis's and visualize's grid. (visualize.md C4; metresis.md C4.)
+- **A region holds surfaces in a flow** (§2.1): its `content` is the surfaces' names in order, which a page fills, each surface rendered whole, one after another, in DOM and visual order. A surface lays out its cells by its layout (§3.3): a **flow** (sections, for prose), a **stack** or a **grid** of 12 columns (or 6 or 24), metresis's and visualize's grid. (visualize.md C4; metresis.md C4.)
 - **A surface is reusable:** the same surface can appear on several pages, in a tab or in a drawer.
 - **A cell's settings are inline or referenced** ([07](07-documents.md#documents-everything)): a preset by typed reference, with the cell's own settings stacked over it.
 - **Its title** takes the next heading level from context ([10](10-web.md#web-a11y)).
 
-`macaw` holds **surfaces**, with the grid, stack, flow and areas layouts, validated and rendered complete without a socket (§3.1–§3.6, #154). Regions, which hold surfaces in a flow, presets and the live runtime follow.
+`macaw` holds **surfaces**, with the grid, stack, flow and areas layouts, validated and rendered complete without a socket (§3.1–§3.6, #154). Regions are a template's (§2.1), placed by its layout and filled by a page; presets (#370) and the live runtime follow.
 
 ### 3.1 The surface document {#pages-surface-document}
 

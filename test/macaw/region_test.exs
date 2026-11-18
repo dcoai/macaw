@@ -76,12 +76,12 @@ defmodule Macaw.RegionTest do
 
     assert Region.node(%Region{name: "main"}) == %{name: "main"}
 
-    assert Region.new(%{persistent: 1, role: :main}) ==
+    assert Region.new(%{persistent: 1, shade: :main}) ==
              {:error,
               [
                 {[:name], :required},
                 {[:persistent], {:type, :boolean}},
-                {[:role], :unknown_key}
+                {[:shade], :unknown_key}
               ]}
 
     assert Region.new(name: "Side Bar") == {:error, [{[:name], {:type, :name}}]}

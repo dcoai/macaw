@@ -7,7 +7,7 @@ defmodule Macaw.PageTest do
 
   doctest Macaw.Page
 
-  @registry Registry.new!([Macaw.Builtin])
+  @registry Registry.new!([Macaw.Builtin, Macaw.Test.TemplatePackage])
 
   @attrs [
     name: "service",
@@ -15,7 +15,7 @@ defmodule Macaw.PageTest do
     title: "Service",
     h1: "Service status",
     template: ["site", "project_toc"],
-    regions: %{"main" => ["overview", %{surface: "detail"}], "banner" => [:masthead]},
+    regions: %{"main" => ["overview", %{surface: "detail"}], "sidebar" => [:masthead]},
     params: %{
       "service" => %{type: :category, values_from: "services.name"},
       "since" => %{type: :time, default: ~U[2026-01-01 00:00:00Z]},
@@ -42,7 +42,7 @@ defmodule Macaw.PageTest do
   test "a page builds from its keys with its defaults, a fill given as names or maps" do
     assert {:ok, page} = page()
     assert page.regions["main"] == [%{surface: "overview"}, %{surface: "detail"}]
-    assert page.regions["banner"] == [%{surface: "masthead"}]
+    assert page.regions["sidebar"] == [%{surface: "masthead"}]
     assert page.template == ["site", "project_toc"]
     assert page.params["service"] == %{type: :category, values_from: "services.name"}
     assert page.params["order"].values == [:asc, :desc]
@@ -163,9 +163,9 @@ defmodule Macaw.PageTest do
     assert {:ok, v} = Page.validate(page, @registry, env())
     assert is_struct(v, Page.Validated)
     assert Enum.map(v.regions["main"], & &1.surface.name) == ["overview", "detail"]
-    assert Enum.map(v.regions["banner"], & &1.surface.name) == ["masthead"]
+    assert Enum.map(v.regions["sidebar"], & &1.surface.name) == ["masthead"]
     assert v.stack.regions["main"].role == :main
-    assert v.stack.regions["banner"].role == :banner
+    assert v.stack.regions["sidebar"].role == :navigation
 
     {table_sheet, _css} = Surface.stylesheet(hd(v.regions["main"]))
     assert v.plan.observes == [:activate, :select]
