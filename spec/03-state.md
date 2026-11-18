@@ -1,6 +1,6 @@
 # 03 — State, exports and the page DAG {#state}
 
-<!-- surfex: deferred #365: state, its scopes and what waits on pages -->
+<!-- surfex: deferred #370: the state sources that wait, and what waits on pages -->
 
 Interaction is state, and state is a source. A selection, a time window, a variable, a set of chosen skills and an open menu branch are **state sources**: typed values held by the runtime, written by events, and read like any other source. State sources and exports satisfy the source contract ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-contract)), which is how slots and derived sources ([macaw_data 02](https://github.com/dcoai/macaw_data/blob/main/spec/02-derived.md#derived-inputs)) read them.
 

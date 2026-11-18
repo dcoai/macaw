@@ -21,7 +21,8 @@
   known_external: %{
     "Macaw.Layers" => "macaw_layers, a library this one depends on",
     "Macaw.Layers.Theme.default/0" => "macaw_layers' default theme",
-    "Macaw.Layers.Url.Policy" => "macaw_layers' URL policy, the host's to give a document's readers",
+    "Macaw.Layers.Url.Policy" =>
+      "macaw_layers' URL policy, the host's to give a document's readers",
     "Macaw.Layers.Color.parse/1" => "macaw_layers' CSS color reader, the wire's color form",
     "Macaw.Layers.Color.to_css/1" => "macaw_layers' CSS color writer, persistence's color text",
     "Macaw.Data" => "macaw_data, a library this one depends on",
@@ -29,8 +30,11 @@
     "Macaw.Data.Ops" => "macaw_data's operations reached by stored functions",
     "Macaw.Data.Bounded" => "macaw_data's bounded runner",
     "Macaw.Data.Derived.Engine" => "macaw_data's derived-source engine, a pure value",
+    "Macaw.Data.Parameter" => "macaw_data's parameter, the shape a page param takes",
+    "Macaw.Data.Parameter.check/1" => "macaw_data's parameter declaration check",
     "Macaw.Data.Parameter.validate/2" => "macaw_data's parameter validation",
-    "Macaw.Data.Format.parse/2" => "macaw_data's d3-format reader, which checks a design's format",
+    "Macaw.Data.Format.parse/2" =>
+      "macaw_data's d3-format reader, which checks a design's format",
     "Macaw.Data.Format.for_measure/2" => "macaw_data's default format of a measure",
     "Macaw.Data.Source.describer/1" => "macaw_data's describe function",
     "Macaw.Data.Source.Finish.ceiling/2" => "macaw_data's ceiling rule",
@@ -63,8 +67,10 @@
   documented_absences: %{
     {"Macaw.Edit", "spec/13-writes.md"} => "macaw_edit, a later library (spec/13)",
     {"Macaw.Edit", "spec/00-overview.md"} => "macaw_edit, a later library (spec/13)",
-    {"Macaw.Page", "spec/00-overview.md"} =>
-      "named as how the core names concepts; pages are #165"
+    {"Macaw.Template.stack/2", "spec/06-pages.md"} =>
+      "the template stack step, a page validation calls it once it lands (#367)",
+    {"Macaw.Template", "spec/06-pages.md"} =>
+      "templates and layers, the page's stack step until it lands (#367)"
   },
   spec_classes: [
     {"orientation",

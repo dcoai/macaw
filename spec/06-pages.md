@@ -13,8 +13,6 @@ page          the final browser document at one URL
 
 ## 1. The page {#pages-page}
 
-<!-- surfex: deferred #366: the page value -->
-
 The **page** owns what exists once per browser document:
 - the title and the one `<h1>`;
 - exactly one `main`;
@@ -32,6 +30,72 @@ regions:
   main:
     - surface: project_overview
     - surface: project_status
+```
+
+### 1.1 The page document {#pages-page-document}
+
+**`Macaw.Page` is a page:** `%Macaw.Page{name, path, title, h1, template, regions, params}`, a pure document value whose value is a term ([00 §4.2](00-overview.md#core-terms)), read from JSON through the kernel's gates as a surface is (§3.1). It holds no process and reads no clock.
+
+| Key | Value | Default |
+|---|---|---|
+| `name` | the page's name, lower-case words joined by `_`, a name in the kernel's sense; what a `navigate` action names it by (§5) | required |
+| `path` | its URL path, a string of `/`-separated segments from the root: each segment a literal (lower-case letters, digits, `_`, `-` and `.`) or `:param`, a **path param** naming one of its `params` (`"/service/:service"`); `"/"` is the root | required |
+| `title` | the document's title, a non-empty string | required |
+| `h1` | the page's one `<h1>`, a non-empty string | required |
+| `template` | its template stack's names, a non-empty list, the base template first and its layers after it, in stacking order (§2): `["site", "project_toc"]` | required |
+| `regions` | what it fills, a map of a region's name to a non-empty list of its surfaces in flow order, each `%{surface: name}`, or the name alone | `%{}` |
+| `params` | the params it accepts by name, each a parameter (§5, page params) | `%{}` |
+
+- **Building one:** `Macaw.Page.new/1`, of a keyword list or a map with atom keys, answers `{:ok, page}` or `{:error, faults}`, every fault at once by path from the page, in the kernel's order. Names are strings, an atom read as its spelling, and no atom is made.
+  - a key it doesn't have is `:unknown_key`, a missing one `:required`, and what isn't a map or keyword list `{[], {:type, :map}}`;
+  - a `name` that isn't a name is `{:type, :name}` at `[:name]`, and a `title` or `h1` that isn't a non-empty string `{:type, :string}` at its key;
+  - a `path` that isn't a path is `{:type, :path}` at `[:path]`; a path param its `params` don't declare `{:undeclared_param, name}` there, and one named twice `{:duplicate, name}`;
+  - a `template` that isn't a non-empty list is `{:type, {:list, :name}}` at `[:template]`, an entry that isn't a name `{:type, :name}` at `[:template, i]`, and a name given twice `{:duplicate, name}` there;
+  - `regions` that aren't a map are `{:type, :map}` at `[:regions]`, a region's name that isn't a name `{:type, :name}` at `[:regions, name]`, a fill that isn't a non-empty list `{:type, :list}` there, and an entry that is neither a name nor a map of `surface` `{:type, :entry}` at `[:regions, name, i]`, its `surface` missing `:required` and another key `:unknown_key`;
+  - each param's faults at `[:params, name | path]` (§5).
+- **The one `<h1>` is the page's.** Its `h1` is required, so a page has one; a missing `h1` is `:required` at `[:h1]`. Every surface on it renders its title at heading level 2 or below ([06 §3.6](#pages-surface-render), `heading_level:` 2 by default), so no other `<h1>` exists.
+- **The forms.** `to_map/1` is `%{version: v, page: node}`, the node the page's keys with each fill as a list of `%{surface: name}` and each param as its map, `regions` and `params` written only when not empty; `from_map/2` judges a value as terms, the version first, then the envelope (`page` and no other key), then `new/1`, every fault by path from the document (`[:page, :regions, "main", 0, :surface]`). `to_json/1` writes `{"$version": v, "page": {…}}` through macaw_layers' JSON adapter, `regions` and `params` as name maps, and `from_json/2` reads it through every gate (`limits:`, `vocabulary:`) then `new/1`. A param's `type` is the document's own word, and its default and values the terms they are: a time as `$time`, an atom as `$atom`, a point as `$point`. A page written by `to_map/1` reads back equal through `from_map/2`, and one written by `to_json/1` through `from_json/2`.
+- **The version line** starts at 1 (`current/0`), with no migration step yet.
+
+```test:page-new
+a page builds from its keys with regions and params defaulted, a fill given as names or maps; a missing or bad name, path, title, h1, template and regions, a path param the params don't declare or given twice, a template name given twice and a bad fill entry are faults at once by path; no atom is made from a name
+```
+
+```test:page-forms
+a page written to its map and JSON forms reads back equal through every gate, its params' defaults and values the terms they are; a document of a newer version, past a limit or with an unknown key is refused by the gate that catches it; every fault either reader gives is by path from the document
+```
+
+### 1.2 Validating a page {#pages-page-validate}
+
+**`Macaw.Page.validate/3`,** of a page, the host's registry ([12 §1.1](12-registry.md#registry-host)) and an `env`, is the page's static pass, as `Macaw.Surface.validate/3` is a surface's: no I/O but the sources' `describe`, and no viewer. It answers `{:ok, %Macaw.Page.Validated{}}` or `{:error, faults}`, every fault at once by path from the page. Its `env` is a keyword list:
+- `surfaces:`, the surfaces its regions may name, a map of name to `%Macaw.Surface{}`, required;
+- `sources:`, the host's sources as `Macaw.Surface.validate/3` takes them, required.
+
+An `env` that isn't a keyword list is `{[], {:type, :keyword}}`; `surfaces:` or `sources:` missing `{[key], :required}`, and one that isn't a map `{[key], {:type, :map}}`; an unknown key `:unknown_key`. With a bad `env`, nothing of the page is judged.
+
+**What it checks, every check run on what it needs:**
+- **The stack:** the page's `template` names stacked by `Macaw.Template.stack/2` of the names and the registry (§2), which answers the template and its layers validated whole, or every fault naming the layer at fault. Its faults are at `[:template | path]`, as it gives them.
+- **The fills,** against the stacked regions: a region the stack doesn't have is `{:unknown_region, name}` at `[:regions, name]`, and one it doesn't declare `fillable` `{:not_fillable, name}` there (§2: a page's own last layer fills only fillable regions).
+- **Exactly one `main` among its filled regions:** none is `:main_required` at `[:regions]`, and a second `{:duplicate_main, first}` at the later region, in name order.
+- **Every surface known:** a name `surfaces:` doesn't hold is `{:unknown_surface, name}` at `[:regions, region, i, :surface]`, and an entry that isn't a `%Macaw.Surface{}` `{:bad_surface, name}` there, never echoing it. A surface named twice on the page is `{:duplicate, name}` at the later entry, regions in name order: its cells' instance ids are the surface's (§3.6), so one page holds each surface once.
+- **Every surface valid:** each known surface's `Macaw.Surface.validate/3` faults with the registry and `sources:`, at `[:regions, region, i | path]` (`[:regions, "main", 0, :cells, "latency", :component]`), so a runtime mounting the page reads a surface's faults where the page holds it ([macaw_live 01 §8](https://github.com/dcoai/macaw_live/blob/main/spec/01-processes.md#live-proc-page)).
+- **Its params** are judged when it is built (§5).
+
+**Until the template stack lands (#367),** `Macaw.Template` doesn't exist, and the stack step answers a stand-in: each region the page fills, `fillable`, its role the landmark its name spells when it spells one (`main`, `banner`, `navigation`, `complementary`, `contentinfo`, `search`, `form`), else `:region`. The stack step is one function, so the template's `stack/2` replaces the stand-in with nothing else changed.
+
+**`%Macaw.Page.Validated{page, stack, regions, plan}`** holds the page, the stacked template (or the stand-in), each filled region's validated surfaces in flow order (`%{region => [%Macaw.Surface.Validated{}]}`), and its **plan**, the union of its components' declarations:
+- **`plan.observes`,** every observation its components can emit ([10 §5](10-web.md#web-observation)), each once, in order: what a host may enable per page, and what its disclosure is generated from;
+- **`plan.stylesheets`,** every stylesheet path its surfaces' layouts and its components serve from `'self'`, each once, in order: what its CSP's `style-src 'self'` must serve ([10 §1](10-web.md#web-csp));
+- **`plan.proxy_routes`,** every route its components proxy media through ([10 §1.1](10-web.md#web-csp)).
+
+How an observation reaches the host, and the policy header itself, are the web's (#167); the page gives the plans.
+
+```test:page-validate
+a page of a stack and known surfaces validates, each region's surfaces validated in flow order and its plan the union of its components' observations, stylesheets and proxy routes; a bad env is a fault by key with nothing judged
+```
+
+```test:page-validate-faults
+two mains, no main, a missing h1, an unknown surface, a surface named twice, an unknown or unfillable region and a surface's own faults are faults at their paths from the page, all at once
 ```
 
 ## 2. Templates and layers {#pages-templates}
@@ -502,9 +566,7 @@ visualize's `drill` is an action table: `{:datum, field}` becomes `{event: [row,
 
 ### Page params {#pages-params}
 
-<!-- surfex: deferred #366: page params -->
-
-A page declares the **params** it accepts, as parameters ([05](05-components.md#components-parameters)): typed, with a default and legal values, read from the URL path or query by the host's router.
+A page declares the **params** it accepts, as parameters ([05](05-components.md#components-parameters), `Macaw.Data.Parameter`): typed, with a default and legal values, read from the URL path or query by the host's router.
 
 ```yaml
 page: "/service/:service"
@@ -512,9 +574,30 @@ params:
   service: {type: category, values_from: "services.name"}
 ```
 
-- Params are validated before anything renders; an illegal value is a `404`-class refusal, never a fault inside a component. A `values_from` param is checked against the source's current values at that moment ([07](07-documents.md#documents-validation-time)).
-- State sources read them with `initial: {:param, "service"}`, and source requests bind them like state (`params: %{service: {:param, "service"}}`, [03](03-state.md#state-sources)).
+- **A param is a parameter,** `%{type, default, values, values_from, doc}`, each key as `Macaw.Data.Parameter.check/1` judges it, at `[:params, name | path]`:
+  - `type`, one of the six data-model types, required: a page param is a value of the URL, so `{:document, _}` and `:term` are `{:enum, types}` at `[..., :type]`;
+  - `default`, the value when none is given; a param with no `default` is required, and one whose `default` is `nil` optional with no value, as for any parameter;
+  - `values`, its closed list of legal values;
+  - `values_from`, its legal values from data: `"source.field"`, the values of a field of one of the host's sources, checked at request time (below); one that isn't a source's name and a field's joined by `.` is `{:type, :values_from}` at `[..., :values_from]`, and one beside `values` `:values_and_values_from` there;
+  - `doc`, a string;
+  - `bindable` and `legal_for` are a component's, so on a page param each is `:unknown_key`.
+- **A path param is always given,** since the path names it: one that declares a `default` is `:path_param` at `[:params, name, :default]`.
+- **Reading them from a request:**
+  - **`Macaw.Page.match/2`,** of a page and a request's path, answers `{:ok, path_params}`, each path param's segment by name, decoded from its URL encoding, or `:error` for a path the page's doesn't match. A host routing with its own router has its path params already and needn't call it.
+  - **`Macaw.Page.params/2`,** of a page and the given values, a map of name to value from the path and the query, answers `{:ok, params}`, every declared param by name, its default filled in when not given, or `{:not_found, faults}`. A string is read as the URL's text for the param's type, by state's text forms ([03 §3.2](03-state.md#state-persistence-restore)), the empty string not given; any other term is judged as the value it is. A name the page doesn't declare is left alone, since the query carries the state's own params ([03 §3.3](03-state.md#state-persistence-links)).
+  - **Its faults,** every one at once, at `[name]`: a required param not given, `:required`; a value not of the type, `{:type, type}`; one outside `values`, `{:enum, values}`, as `Macaw.Data.Parameter.validate/2` names them. Given values that aren't a map are `{[], {:type, :map}}`.
+- **Params are validated before anything renders.** An illegal value is a `404`-class refusal, `{:not_found, faults}`, never a fault inside a component: a host answers the request `404` and renders nothing of the page.
+- **`values_from` is checked at request time** ([07 §2](07-documents.md#documents-validation-time)), against the source's current values at that moment, which is I/O and so not `params/2`'s. **`Macaw.Page.values_from/1`** answers the hook, every param with legal values from data, `%{name => {source, field}}`: `params/2` judges such a param's type and nothing more, and checking the value against the source's values is #370's (documents and the sources that wait).
+- State sources read them with `initial: {:param, name}`, and a request param bound to such a state reads them too (§5, `initial: {:param, name}`).
 - A `navigate` action's params are validated against them (§5).
+
+```test:page-params
+a page's params build as parameters with defaults, values and values_from, every bad key a fault at its path, a path param's default and a component's keys refused; match/2 reads the path params of a matching path, decoded, and :error for another; params/2 reads text by type, fills defaults and ignores undeclared names
+```
+
+```test:page-params-refused
+a required param missing, a value not of its type and one outside its values are refused by params/2 as {:not_found, faults} by name, before anything renders; a values_from param is judged by type only and named by values_from/1
+```
 
 ## 6. A runtime page builder (out of scope for v1) {#pages-runtime}
 

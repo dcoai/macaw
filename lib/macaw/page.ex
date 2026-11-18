@@ -1,0 +1,437 @@
+defmodule Macaw.Page do
+  @moduledoc """
+  A page: the final browser document at one URL (spec/06 §1). It owns its title and its
+  one `<h1>`, its template stack, the regions it fills with surfaces, and the params it
+  accepts.
+
+      {:ok, page} =
+        Macaw.Page.new(
+          name: "service",
+          path: "/service/:service",
+          title: "Service",
+          h1: "Service",
+          template: ["site"],
+          regions: %{"main" => ["service_overview"]},
+          params: %{"service" => %{type: :category}}
+        )
+
+  A page is a document whose value is a term, read from JSON through the kernel's gates,
+  as a surface is: its value is `%{version: v, page: node}` (`to_map/1`), judged as terms
+  by `from_map/2`, and its JSON form `{"$version": v, "page": {…}}` is an adapter at the
+  edge (`to_json/1`, `from_json/2`).
+
+  `validate/3` is its static pass: its stack, its fills, its one `main`, each surface known
+  and valid, and its plans, the union of its components' declarations. Its params are read
+  from a request by `match/2` and `params/2`, before anything renders, an illegal value a
+  `404`-class refusal (spec/06 §5).
+
+  It holds no process and reads no clock. Names are strings, an atom read as its spelling;
+  no atom is made from a document.
+  """
+
+  @behaviour Macaw.Layers.Document
+  @behaviour Macaw.Layers.Version
+  @behaviour Macaw.Layers.Form
+
+  import Kernel, except: [node: 1]
+
+  alias Macaw.Layers.{Document, Fault, Form, Names, Version}
+  alias Macaw.Layers.Color.Form, as: ColorForm
+  alias Macaw.Page.{Param, Words}
+
+  @enforce_keys [:name, :path, :title, :h1, :template]
+  defstruct name: nil, path: nil, title: nil, h1: nil, template: [], regions: %{}, params: %{}
+
+  @typedoc "One surface a region holds, in its flow."
+  @type entry :: %{surface: String.t()}
+
+  @type t :: %__MODULE__{
+          name: String.t(),
+          path: String.t(),
+          title: String.t(),
+          h1: String.t(),
+          template: [String.t(), ...],
+          regions: %{String.t() => [entry(), ...]},
+          params: %{String.t() => map()}
+        }
+
+  @keys [:name, :path, :title, :h1, :template, :regions, :params]
+  @required [:name, :path, :title, :h1, :template]
+  @name ~r/\A[a-z][a-z0-9_]*\z/
+  @literal ~r/\A[a-z0-9_.\-]+\z/
+  @bad_escape ~r/%(?![0-9A-Fa-f]{2})/
+
+  @doc """
+  A page from a keyword list or a map with atom keys: `{:ok, page}` or every fault at
+  once, by path from the page, in the kernel's order (spec/06 §1.1).
+
+      iex> {:ok, page} = Macaw.Page.new(name: :home, path: "/", title: "Home", h1: "Home", template: [:site], regions: %{main: [:welcome]})
+      iex> page.regions
+      %{"main" => [%{surface: "welcome"}]}
+      iex> Macaw.Page.new(name: "home", path: "/p/:id", title: "", template: [])
+      {:error, [{[:h1], :required}, {[:path], {:undeclared_param, "id"}}, {[:template], {:type, {:list, :name}}}, {[:title], {:type, :string}}]}
+  """
+  @spec new(keyword() | map()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
+  def new(attrs) when is_list(attrs) do
+    if Keyword.keyword?(attrs), do: new(Map.new(attrs)), else: {:error, [{[], {:type, :map}}]}
+  end
+
+  def new(%{} = attrs) when not is_struct(attrs) do
+    unknown = for key <- Map.keys(attrs), key not in @keys, do: {[key], :unknown_key}
+    required = for key <- @required, not Map.has_key?(attrs, key), do: {[key], :required}
+
+    {name, n} = name(Map.get(attrs, :name), [:name])
+    {title, t} = text(Map.get(attrs, :title), [:title])
+    {h1, h} = text(Map.get(attrs, :h1), [:h1])
+    {path, path_params, p} = path(Map.get(attrs, :path))
+    {template, tm} = template(Map.get(attrs, :template))
+    {regions, r} = regions(Map.get(attrs, :regions, %{}))
+    {params, pa} = Param.build(Map.get(attrs, :params, %{}), path_params)
+
+    undeclared =
+      for param <- Enum.uniq(path_params),
+          is_map(Map.get(attrs, :params, %{})),
+          not declared?(Map.get(attrs, :params, %{}), param),
+          do: {[:path], {:undeclared_param, param}}
+
+    case Fault.sort(unknown ++ required ++ n ++ t ++ h ++ p ++ undeclared ++ tm ++ r ++ pa) do
+      [] ->
+        {:ok,
+         %__MODULE__{
+           name: name,
+           path: path,
+           title: title,
+           h1: h1,
+           template: template,
+           regions: regions,
+           params: params
+         }}
+
+      faults ->
+        {:error, faults}
+    end
+  end
+
+  def new(_other), do: {:error, [{[], {:type, :map}}]}
+
+  defp declared?(params, name),
+    do: Enum.any?(Map.keys(params), &(Names.name(&1) == name))
+
+  defp name(nil, _path), do: {nil, []}
+
+  defp name(given, path) do
+    spelled = Names.name(given)
+    if name?(spelled), do: {spelled, []}, else: {nil, [{path, {:type, :name}}]}
+  end
+
+  defp name?(name), do: is_binary(name) and Regex.match?(@name, name)
+
+  defp text(nil, _path), do: {nil, []}
+  defp text(text, _path) when is_binary(text) and text != "", do: {text, []}
+  defp text(_other, path), do: {nil, [{path, {:type, :string}}]}
+
+  # The path, its path params in order, and its faults: segments from the root, each a
+  # literal or `:param`, a param named once.
+  defp path(nil), do: {nil, [], []}
+  defp path("/"), do: {"/", [], []}
+
+  defp path("/" <> rest = path) do
+    segments = String.split(rest, "/")
+
+    if Enum.all?(segments, &segment?/1) do
+      params = for ":" <> name <- segments, do: name
+      twice = Enum.uniq(params -- Enum.uniq(params))
+      {path, params, for(name <- twice, do: {[:path], {:duplicate, name}})}
+    else
+      {nil, [], [{[:path], {:type, :path}}]}
+    end
+  end
+
+  defp path(_other), do: {nil, [], [{[:path], {:type, :path}}]}
+
+  defp segment?(":" <> name), do: name?(name)
+  defp segment?(literal), do: Regex.match?(@literal, literal)
+
+  defp template([_ | _] = names) do
+    {read, faults} =
+      names
+      |> Enum.with_index()
+      |> Enum.reduce({[], []}, fn {given, i}, {read, faults} ->
+        spelled = Names.name(given)
+
+        cond do
+          not name?(spelled) -> {read, faults ++ [{[:template, i], {:type, :name}}]}
+          spelled in read -> {read, faults ++ [{[:template, i], {:duplicate, spelled}}]}
+          true -> {read ++ [spelled], faults}
+        end
+      end)
+
+    {read, faults}
+  end
+
+  defp template(nil), do: {[], []}
+  defp template(_other), do: {[], [{[:template], {:type, {:list, :name}}}]}
+
+  defp regions(%{} = regions) when not is_struct(regions) do
+    Enum.reduce(regions, {%{}, []}, fn {given, fill}, {acc, faults} ->
+      spelled = Names.name(given)
+
+      cond do
+        not name?(spelled) -> {acc, faults ++ [{[:regions, given], {:type, :name}}]}
+        true -> fill(spelled, fill, acc, faults)
+      end
+    end)
+  end
+
+  defp regions(_other), do: {%{}, [{[:regions], {:type, :map}}]}
+
+  defp fill(region, [_ | _] = entries, acc, faults) do
+    {read, more} =
+      entries
+      |> Enum.with_index()
+      |> Enum.reduce({[], []}, fn {entry, i}, {read, more} ->
+        case entry(entry, [:regions, region, i]) do
+          {:ok, entry} -> {read ++ [entry], more}
+          {:error, f} -> {read, more ++ f}
+        end
+      end)
+
+    {Map.put(acc, region, read), faults ++ more}
+  end
+
+  defp fill(region, _other, acc, faults),
+    do: {acc, faults ++ [{[:regions, region], {:type, :list}}]}
+
+  defp entry(%{} = entry, path) when not is_struct(entry) do
+    unknown = for key <- Map.keys(entry), key != :surface, do: {path ++ [key], :unknown_key}
+
+    {surface, s} =
+      case Map.fetch(entry, :surface) do
+        :error -> {nil, [{path ++ [:surface], :required}]}
+        {:ok, nil} -> {nil, [{path ++ [:surface], {:type, :name}}]}
+        {:ok, given} -> name(given, path ++ [:surface])
+      end
+
+    case unknown ++ s do
+      [] -> {:ok, %{surface: surface}}
+      faults -> {:error, faults}
+    end
+  end
+
+  defp entry(given, path) do
+    spelled = Names.name(given)
+    if name?(spelled), do: {:ok, %{surface: spelled}}, else: {:error, [{path, {:type, :entry}}]}
+  end
+
+  # -- params ------------------------------------------------------------------------------
+
+  @doc """
+  The path params of a request's path, when the page's path matches it: `{:ok,
+  path_params}`, each segment decoded from its URL encoding by name, or `:error`
+  (spec/06 §5, page params).
+
+      iex> {:ok, page} = Macaw.Page.new(name: "service", path: "/service/:service", title: "S", h1: "S", template: ["site"], params: %{"service" => %{type: :category}})
+      iex> Macaw.Page.match(page, "/service/api%20gateway")
+      {:ok, %{"service" => "api gateway"}}
+      iex> Macaw.Page.match(page, "/services")
+      :error
+  """
+  @spec match(t(), String.t()) :: {:ok, %{String.t() => String.t()}} | :error
+  def match(%__MODULE__{path: "/"}, "/"), do: {:ok, %{}}
+  def match(%__MODULE__{path: "/"}, _other), do: :error
+
+  def match(%__MODULE__{path: "/" <> pattern}, "/" <> given) do
+    pattern = String.split(pattern, "/")
+    given = String.split(given, "/")
+
+    if length(pattern) == length(given) do
+      Enum.zip(pattern, given)
+      |> Enum.reduce_while({:ok, %{}}, fn
+        {":" <> name, segment}, {:ok, acc} ->
+          if segment != "" and not Regex.match?(@bad_escape, segment),
+            do: {:cont, {:ok, Map.put(acc, name, URI.decode(segment))}},
+            else: {:halt, :error}
+
+        {literal, literal}, acc ->
+          {:cont, acc}
+
+        _other, _acc ->
+          {:halt, :error}
+      end)
+    else
+      :error
+    end
+  end
+
+  def match(%__MODULE__{}, _other), do: :error
+
+  @doc """
+  The page's params from a request's values, before anything renders (spec/06 §5):
+  `{:ok, params}`, every declared param by name with its default filled in, or
+  `{:not_found, faults}`, a `404`-class refusal, never a component's fault. `given` is the
+  path's and the query's values by name: a string is read as the URL's text for the
+  param's type, the empty string not given; any other term is judged as the value it is.
+  A name the page doesn't declare is left alone.
+
+      iex> {:ok, page} = Macaw.Page.new(name: "list", path: "/list", title: "L", h1: "L", template: ["site"], params: %{"limit" => %{type: :number, default: 10}, "order" => %{type: :category, values: ["asc", "desc"]}})
+      iex> Macaw.Page.params(page, %{"order" => "desc", "limit" => "25", "sort" => "x"})
+      {:ok, %{"limit" => 25, "order" => "desc"}}
+      iex> Macaw.Page.params(page, %{"order" => "up", "limit" => "many"})
+      {:not_found, [{["limit"], {:type, :number}}, {["order"], {:enum, ["asc", "desc"]}}]}
+  """
+  @spec params(t(), map()) :: {:ok, map()} | {:not_found, [Fault.t(), ...]}
+  def params(%__MODULE__{params: params}, given), do: Param.read(params, given)
+
+  @doc """
+  The params whose legal values come from data, `%{name => {source, field}}`: the hook a
+  request-time check reads (spec/06 §5, #370). `params/2` judges such a param's type and
+  nothing more.
+
+      iex> {:ok, page} = Macaw.Page.new(name: "service", path: "/service/:service", title: "S", h1: "S", template: ["site"], params: %{"service" => %{type: :category, values_from: "services.name"}})
+      iex> Macaw.Page.values_from(page)
+      %{"service" => {"services", "name"}}
+  """
+  @spec values_from(t()) :: %{String.t() => {String.t(), String.t()}}
+  def values_from(%__MODULE__{params: params}) do
+    for {name, %{values_from: from}} <- params, into: %{} do
+      [source, field] = String.split(from, ".")
+      {name, {source, field}}
+    end
+  end
+
+  # -- validation --------------------------------------------------------------------------
+
+  @doc """
+  The page's static pass (spec/06 §1.2): `{:ok, %Macaw.Page.Validated{}}` or every fault
+  at once, by path from the page. `env` is a keyword list: `surfaces:` the surfaces its
+  regions may name, by name, and `sources:` the host's sources as
+  `Macaw.Surface.validate/3` takes them, both required.
+
+  It stacks the page's template, checks its fills against the stacked regions, its one
+  `main`, each surface known and valid with the registry (its faults at
+  `[:regions, region, i | path]`), and gathers its plans.
+  """
+  @spec validate(t(), Macaw.Registry.t(), keyword()) ::
+          {:ok, Macaw.Page.Validated.t()} | {:error, [Fault.t(), ...]}
+  def validate(%__MODULE__{} = page, %Macaw.Registry{} = registry, env),
+    do: Macaw.Page.Validated.validate(page, registry, env)
+
+  # -- the forms ---------------------------------------------------------------------------
+
+  @doc "The page as its node: its keys, every name a string, `regions` and `params` only when not empty."
+  @spec node(t()) :: map()
+  def node(%__MODULE__{} = page) do
+    %{name: page.name, path: page.path, title: page.title, h1: page.h1, template: page.template}
+    |> put_unless_empty(:regions, page.regions)
+    |> put_unless_empty(:params, page.params)
+  end
+
+  defp put_unless_empty(node, _key, empty) when map_size(empty) == 0, do: node
+  defp put_unless_empty(node, key, value), do: Map.put(node, key, value)
+
+  @doc "`%{version: current, page: node}`: the page's value as a document."
+  @spec to_map(t()) :: %{version: pos_integer(), page: map()}
+  def to_map(%__MODULE__{} = page), do: %{version: current(), page: node(page)}
+
+  @doc """
+  The JSON document, `{:ok, json}`, stamped `"$version"`, written by the JSON adapter: a
+  param's default and values as their tags (a time as `$time`, an atom as `$atom`, a
+  point as `$point`). A value JSON can't hold is refused at its path.
+  """
+  @spec to_json(t()) :: {:ok, String.t()} | {:error, [Fault.t(), ...]}
+  def to_json(%__MODULE__{} = page), do: Form.to_json(%{page: node(page)}, __MODULE__)
+
+  @doc """
+  The page a document value holds, judged as terms, or every fault by path from the
+  document: the version first, then the envelope (`page` and no other key), then `new/1`,
+  its faults under `:page`. No form is read, so no limit applies.
+  """
+  @spec from_map(term(), keyword()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
+  def from_map(document, opts \\ [])
+
+  def from_map(document, opts)
+      when is_map(document) and not is_struct(document) and is_list(opts) do
+    {version, value} = Map.pop(document, :version, current())
+
+    with {:ok, _version} <- Version.check(%{Version.stamp() => version}, __MODULE__),
+         {:ok, %{page: node}} <- Document.check(value, __MODULE__) do
+      page(node)
+    end
+  end
+
+  def from_map(_other, _opts), do: {:error, [{[], {:type, :map}}]}
+
+  @doc """
+  The page a JSON document holds: read through the JSON adapter (every gate, the version,
+  the limits and the migration, then the value, judged), then `new/1`, every fault by path
+  from the document. `limits:` as `Macaw.Layers.Form.gates/3` takes them; `vocabulary:`
+  the atoms a param's default or values may spell beyond the document's own words.
+  """
+  @spec from_json(String.t(), keyword()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
+  def from_json(json, opts \\ []) when is_binary(json) do
+    with {:ok, %{page: node}} <-
+           Form.read(json, __MODULE__, Keyword.take(opts, [:limits, :vocabulary])),
+         do: page(node)
+  end
+
+  defp page(node) do
+    case new(node) do
+      {:ok, page} -> {:ok, page}
+      {:error, faults} -> {:error, for({path, reason} <- faults, do: {[:page | path], reason})}
+    end
+  end
+
+  # -- the behaviors -----------------------------------------------------------------------
+
+  @impl Version
+  def current, do: 1
+
+  # The line is at its first version, so no step exists yet.
+  @impl Version
+  def step(document, _from), do: {:ok, document}
+
+  @doc false
+  # The envelope's value: a page node, and nothing else.
+  @impl Document
+  def validate(document) do
+    unknown = Document.unknown_keys(document, [:page])
+
+    page =
+      case Map.fetch(document, :page) do
+        :error -> [{[:page], :required}]
+        {:ok, node} when is_map(node) -> []
+        {:ok, _other} -> [{[:page], {:type, :map}}]
+      end
+
+    case unknown ++ page do
+      [] -> :ok
+      faults -> {:error, Fault.sort(faults)}
+    end
+  end
+
+  @impl Form
+  def tags, do: Macaw.Page.Tags
+  @impl Form
+  def keys, do: Words.keys()
+  @impl Form
+  def atoms, do: Words.atoms()
+
+  # Region and param names are strings, in name maps.
+  @impl Form
+  def name_map?([:page, :regions]), do: true
+  def name_map?([:page, :params]), do: true
+  def name_map?(_path), do: false
+
+  @impl Form
+  def encode_value({lon, lat}) when is_number(lon) and is_number(lat),
+    do: {:ok, %{"$point" => [lon, lat]}}
+
+  def encode_value(term), do: ColorForm.encode_value(term)
+
+  @impl Form
+  def decode_value("$point", [lon, lat]) when is_number(lon) and is_number(lat),
+    do: {:ok, {lon, lat}}
+
+  def decode_value("$point", _other), do: :default
+  def decode_value(tag, payload), do: ColorForm.decode_value(tag, payload)
+end
