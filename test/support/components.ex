@@ -282,3 +282,32 @@ defmodule Macaw.Test.Contexts do
     context
   end
 end
+
+defmodule Macaw.Test.Prepares do
+  @moduledoc false
+  # A pure component that prepares its text once for its placement (#411): upper-cased,
+  # its heading level beside it, or a fault at `text` for the text "bad".
+  use Macaw.Component, name: "test.prepares", kinds: [:content]
+
+  @impl true
+  def parameters, do: %{"text" => %{type: :text, default: "hello", bindable: true}}
+
+  @impl true
+  def prepare(%{"text" => "bad"}, _context), do: {:error, [{["text"], :not_prepared}]}
+
+  def prepare(settings, context),
+    do: {:ok, {String.upcase(settings["text"]), context.heading_level}}
+
+  @impl true
+  def render(:content, %{prepared: nil} = assigns),
+    do:
+      render(:content, %{assigns | prepared: elem(prepare(assigns.settings, assigns.context), 1)})
+
+  def render(:content, %{prepared: {text, _level}}),
+    do: {:safe, ["<p>", Phoenix.HTML.html_escape(text) |> Phoenix.HTML.safe_to_string(), "</p>"]}
+end
+
+defmodule Macaw.Test.PreparesPackage do
+  @moduledoc false
+  def __members__, do: [Macaw.Test.Prepares]
+end

@@ -692,8 +692,9 @@ defmodule Macaw.Surface do
   value is built by its transitions (`init/2`, each delivery in slot order, each bound
   setting through `bound/3` in name order, then `size/2`). Each cell is `%{name:, module:,
   kind:, classes:, instance:, assigns:}`: its component renders `module.render(kind,
-  assigns)` with the six assigns (its context, settings, declarations, drawn state, and
-  deliveries or value) inside `<div class="classes" id="instance">`.
+  assigns)` with the seven assigns (its context, settings, declarations, drawn state,
+  deliveries or value, and what its component prepared for the placement) inside `<div
+  class="classes" id="instance">`.
 
   Its faults: `{[:now], :required}`, a value a cell's context refuses by its key (`[:now]`,
   `[:width]`, `[:row_height]`, `[:mode]`, `[:theme]`, `[:heading_level]`, `[:links]`),

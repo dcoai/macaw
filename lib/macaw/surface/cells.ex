@@ -25,7 +25,7 @@ defmodule Macaw.Surface.Cells do
   alias Macaw.State
   alias Macaw.State.Bound
   alias Macaw.State.Persistence.Url
-  alias Macaw.Surface.{Judged, Validated}
+  alias Macaw.Surface.{Judged, Prepared, Validated}
 
   @doc false
   @spec cells(Validated.t(), map(), keyword()) ::
@@ -249,40 +249,54 @@ defmodule Macaw.Surface.Cells do
     # The viewer's preferences reach every cell's context (spec/03 §1.7.3).
     env = Keyword.put(env, :preferences, Macaw.State.Preferences.context(state.values))
 
-    level =
-      if validated.surface.title, do: min(env[:heading_level] + 1, 6), else: env[:heading_level]
+    {env, level(validated, env[:heading_level])}
+  end
 
-    {env, level}
+  @doc false
+  # The cells' heading level from the env's: one below the surface's title when it has one.
+  @spec level(Validated.t(), pos_integer()) :: pos_integer()
+  def level(validated, heading_level),
+    do: if(validated.surface.title, do: min(heading_level + 1, 6), else: heading_level)
+
+  @doc false
+  # The settings a cell renders with (spec/06 §3.6): each bound parameter at its state's
+  # value in `values`, and a container's panes from `env`.
+  @spec settings(Validated.t(), String.t(), keyword(), map()) :: map()
+  def settings(validated, name, env, values) do
+    cell = Map.fetch!(validated.cells, name)
+    cell |> Bound.settings(values) |> panes(cell, name, env)
   end
 
   defp built(validated, name, deliveries, drawn, level, env, values) do
     cell = Map.fetch!(validated.cells, name)
     rendering = Map.fetch!(validated.rendering, name)
-    settings = cell |> Bound.settings(values) |> panes(cell, name, env)
+    settings = settings(validated, name, env, values)
 
     handed = handed(validated, name, values)
     context = context(validated, name, env, level, selection(cell, handed))
     {deliveries, value} = delivered(cell, name, context, deliveries, settings, handed, env)
 
-    case Assigns.new(
-           context: context,
-           settings: settings,
-           declarations: cell.declarations,
-           drawn: drawn,
-           deliveries: deliveries,
-           value: value
-         ) do
-      {:ok, assigns} ->
-        {:ok,
-         %{
-           name: name,
-           module: cell.module,
-           kind: cell.kind,
-           classes: rendering.classes,
-           instance: rendering.instance,
-           assigns: assigns
-         }}
-
+    with {:ok, prepared} <- Prepared.fetch(rendering.prepared, cell.module, settings, context),
+         {:ok, assigns} <-
+           Assigns.new(
+             context: context,
+             settings: settings,
+             declarations: cell.declarations,
+             drawn: drawn,
+             deliveries: deliveries,
+             value: value,
+             prepared: prepared
+           ) do
+      {:ok,
+       %{
+         name: name,
+         module: cell.module,
+         kind: cell.kind,
+         classes: rendering.classes,
+         instance: rendering.instance,
+         assigns: assigns
+       }}
+    else
       {:error, faults} ->
         {:error, for({path, reason} <- faults, do: {[:cells, name | path], reason})}
     end

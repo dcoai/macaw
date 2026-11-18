@@ -58,8 +58,7 @@ defmodule Macaw.Builtin.Reading do
   def value(%Delivery{} = delivery, %Context{} = context, reduce) do
     case Delivery.table(delivery) do
       {:ok, table} ->
-        field = Context.field(context, "rows", "value") || "value"
-        read(reduce, table, field, Context.field(context, "rows", "t"))
+        read(reduce, table, field(context), Context.field(context, "rows", "t"))
 
       {:error, _faults} ->
         :no_rows
@@ -153,6 +152,32 @@ defmodule Macaw.Builtin.Reading do
       system: context.preferences.units
     )
   end
+
+  @doc """
+  What the stat and the meter prepare for their placement (macaw_component spec/02 §1.1,
+  #411): `writer/3`'s answer for the `value` role's field, the format built once from
+  what holds for the placement's life (the slot's schema and binding, the viewer's unit
+  system, `digits`, `format` and `reduce`), so no render builds it.
+  """
+  @spec prepare(map(), Context.t()) ::
+          {:ok, {:ok, Format.Measure.t()} | {:error, [Format.fault(), ...]}}
+  def prepare(settings, %Context{} = context),
+    do: {:ok, writer(context, field(context), settings)}
+
+  @doc """
+  The format a render writes its reading with: the one its placement prepared
+  (`prepare/2`), or built as `prepare/2` builds it when the render was handed none.
+  """
+  @spec format(map()) :: {:ok, Format.Measure.t()} | {:error, [Format.fault(), ...]}
+  def format(%{prepared: nil, context: context, settings: settings}),
+    do: writer(context, field(context), settings)
+
+  def format(%{prepared: {:ok, %Format.Measure{}} = prepared}), do: prepared
+  def format(%{prepared: {:error, [_ | _]} = prepared}), do: prepared
+
+  @doc "The field the `value` role of the `rows` slot reads: its binding, else `value`."
+  @spec field(Context.t()) :: String.t()
+  def field(%Context{} = context), do: Context.field(context, "rows", "value") || "value"
 
   @doc "A reading as `writer/3`'s format writes it, its unit's suffix included."
   @spec write(Format.Measure.t(), number()) :: String.t()

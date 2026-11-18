@@ -43,8 +43,9 @@ defmodule Macaw.Surface.Validated do
 
   `rendering` is what each cell's render reads that no env changes (spec/06 §3.6), by its
   name, built here once: its instance id, its layout's classes, and its context's
-  `bindings` and `schemas`, each slot's resolved binding and its source's schema. So a
-  render rebuilds none of them per call.
+  `bindings` and `schemas`, each slot's resolved binding and its source's schema, and
+  `prepared`, what its component's `prepare/2` built for the placement with what it was
+  built from. So a render rebuilds none of them per call.
 
   Rendering takes only a validated surface, so nothing renders that hasn't passed.
   """
@@ -55,7 +56,7 @@ defmodule Macaw.Surface.Validated do
   alias Macaw.Data.Source.Description
   alias Macaw.Layers.Fault
   alias Macaw.{Layout, Registry, Surface}
-  alias Macaw.Surface.{Defaults, Exports, Links, Sources}
+  alias Macaw.Surface.{Defaults, Exports, Links, Prepared, Sources}
   alias Macaw.Component.Slot
 
   @standard Macaw.State.standard()
@@ -89,7 +90,8 @@ defmodule Macaw.Surface.Validated do
           instance: String.t(),
           classes: String.t(),
           bindings: %{String.t() => map()},
-          schemas: %{String.t() => Macaw.Data.Schema.t()}
+          schemas: %{String.t() => Macaw.Data.Schema.t()},
+          prepared: {map(), tuple(), term()} | nil
         }
 
   @type slot :: %{
@@ -200,19 +202,18 @@ defmodule Macaw.Surface.Validated do
         order = module.order(surface.cells, options)
         identities = identities(cells, surface.links)
 
-        {:ok,
-         %__MODULE__{
-           surface: surface,
-           cells: cells,
-           layout: layout,
-           order: order,
-           state: Map.merge(declared, per_cell),
-           readers: Macaw.State.Bound.readers(order, cells, identities),
-           identities: identities,
-           events: Macaw.State.Wire.cells(surface.name, cells),
-           rendering: rendering(surface, cells, layout),
-           exports: exports
-         }}
+        Prepared.build(%__MODULE__{
+          surface: surface,
+          cells: cells,
+          layout: layout,
+          order: order,
+          state: Map.merge(declared, per_cell),
+          readers: Macaw.State.Bound.readers(order, cells, identities),
+          identities: identities,
+          events: Macaw.State.Wire.cells(surface.name, cells),
+          rendering: rendering(surface, cells, layout),
+          exports: exports
+        })
 
       all ->
         {:error, all}
@@ -220,7 +221,8 @@ defmodule Macaw.Surface.Validated do
   end
 
   # What each cell's render reads that no env changes (spec/06 §3.6): its instance id, its
-  # layout's classes, and its context's bindings and schemas.
+  # layout's classes, and its context's bindings and schemas; its prepared data is put in
+  # once the surface is built (`Macaw.Surface.Prepared.build/1`).
   defp rendering(surface, cells, {module, options}) do
     Map.new(cells, fn {name, cell} ->
       {name,
@@ -228,7 +230,8 @@ defmodule Macaw.Surface.Validated do
          instance: "#{surface.name}-#{name}",
          classes: module.classes(Map.fetch!(surface.cells, name).place, options),
          bindings: Map.new(cell.slots, fn {slot, %{fields: fields}} -> {slot, fields} end),
-         schemas: Map.new(cell.slots, fn {slot, %{description: d}} -> {slot, d.schema} end)
+         schemas: Map.new(cell.slots, fn {slot, %{description: d}} -> {slot, d.schema} end),
+         prepared: nil
        }}
     end)
   end

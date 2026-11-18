@@ -26,6 +26,11 @@ defmodule Macaw.Surface.Judged do
     row_height: 64
   ]
 
+  @doc false
+  # The defaults an env is judged with.
+  @spec defaults() :: keyword()
+  def defaults, do: @defaults
+
   @enforce_keys [:env, :level, :chrome, :readers, :cells]
   defstruct [:env, :level, :state, :chrome, :readers, :cells, cell_faults: [], resolved: :unread]
 

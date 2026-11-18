@@ -67,6 +67,10 @@ defmodule Macaw.Builtin.Stat do
      reading: :glance}
   end
 
+  # The number's format, built once for the placement (#411).
+  @impl true
+  def prepare(settings, context), do: Reading.prepare(settings, context)
+
   @impl true
   def order("rows", %{"reduce" => reduce}), do: Reading.order(reduce)
 
@@ -106,9 +110,9 @@ defmodule Macaw.Builtin.Stat do
   end
 
   def render(:content, %{drawn: :live, deliveries: %{"rows" => %Delivery{} = delivery}} = assigns) do
-    field = Context.field(assigns.context, "rows", "value") || "value"
+    field = Reading.field(assigns.context)
 
-    with {:ok, format} <- Reading.writer(assigns.context, field, assigns.settings),
+    with {:ok, format} <- Reading.format(assigns),
          {:ok, number} <- Reading.value(delivery, assigns.context, assigns.settings["reduce"]) do
       render_stat(number, field, format, assigns)
     else

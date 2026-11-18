@@ -483,7 +483,7 @@ Macaw.Component.order(Readings, "series", %{})
 
 ## Rendering
 
-`render(kind, assigns)` gets six assigns (`Macaw.Component.Assigns.keys/0`), and nothing
+`render(kind, assigns)` gets seven assigns (`Macaw.Component.Assigns.keys/0`), and nothing
 else: not the viewer, not other components, not the page.
 
 | Assign | Value |
@@ -494,6 +494,7 @@ else: not the viewer, not other components, not the page.
 | `drawn` | its drawn state (chapter 4) |
 | `deliveries` | a pure component's latest delivery per slot; a slot not delivered yet is absent |
 | `value` | a contained component's value; `nil` for a pure one |
+| `prepared` | what its `prepare/2`, if it defines one, built once for the placement from its settings and the context's stable fields; `nil` without one, or when the host prepared nothing, and then the render builds it itself |
 
 The **context** carries the mode, the instance id, the declared size, the display's
 pixel ratio, the root font size, the heading level, the theme, the viewer's display
@@ -840,7 +841,7 @@ put on the element the hook is attached to:
   the rest, purely, every fault at once.
 - Roles make slot bindings checkable before data flows, and `Context.field/3` reads the
   field each role is bound to.
-- `render/2` gets six assigns; use the context for headings and ids, and always draw a
+- `render/2` gets seven assigns; use the context for headings and ids, and always draw a
   state.
 - Contained components hold a value through four pure transitions.
 - Packages list members; the registry enables them and collects their hooks.

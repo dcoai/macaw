@@ -25,7 +25,7 @@ defmodule Macaw.Test.Renders do
   def render(module, opts),
     do: module.render(:content, assigns(module, opts)) |> Phoenix.HTML.safe_to_string()
 
-  @doc "The assigns `render/2` renders `module` from: settings, context and deliveries."
+  @doc "The assigns `render/2` renders `module` from: settings, context, deliveries and what it prepares."
   def assigns(module, opts) do
     {:ok, settings} = Component.settings(module, Keyword.get(opts, :settings, %{}))
     {:ok, declarations} = Component.declarations(module, settings)
@@ -43,6 +43,10 @@ defmodule Macaw.Test.Renders do
         ] ++ Keyword.take(opts, [:selection])
       )
 
+    # Prepared as a host prepares a placement (#411), so the corpus holds the bytes a
+    # render with its prepared data writes.
+    {:ok, prepared} = Component.prepare(module, settings, context)
+
     {:ok, assigns} =
       Assigns.new(
         context: context,
@@ -50,7 +54,8 @@ defmodule Macaw.Test.Renders do
         declarations: declarations,
         drawn: Keyword.get(opts, :drawn, :live),
         deliveries: Keyword.fetch!(opts, :deliveries),
-        value: nil
+        value: nil,
+        prepared: prepared
       )
 
     assigns

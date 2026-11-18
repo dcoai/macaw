@@ -96,6 +96,10 @@ defmodule Macaw.Builtin.Meter do
 
   defp crossed(_low, _high), do: []
 
+  # The number's format, built once for the placement (#411).
+  @impl true
+  def prepare(settings, context), do: Reading.prepare(settings, context)
+
   @impl true
   def order("rows", %{"reduce" => reduce}), do: Reading.order(reduce)
 
@@ -137,9 +141,7 @@ defmodule Macaw.Builtin.Meter do
   end
 
   def render(:content, %{drawn: :live, deliveries: %{"rows" => %Delivery{} = delivery}} = assigns) do
-    field = Context.field(assigns.context, "rows", "value") || "value"
-
-    with {:ok, format} <- Reading.writer(assigns.context, field, assigns.settings),
+    with {:ok, format} <- Reading.format(assigns),
          {:ok, number} <- Reading.value(delivery, assigns.context, assigns.settings["reduce"]) do
       render_meter(number, Reading.write(format, number), assigns)
     else
@@ -153,7 +155,7 @@ defmodule Macaw.Builtin.Meter do
   def render(:content, %{drawn: drawn, context: context}), do: Drawn.render(drawn, context)
 
   defp render_meter(number, written, %{context: context, settings: settings}) do
-    field = Context.field(context, "rows", "value") || "value"
+    field = Reading.field(context)
     heading = Context.heading(context, 0)
     id = Context.id(context, "label")
 

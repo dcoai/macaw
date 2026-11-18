@@ -63,6 +63,7 @@
     "Macaw.Component.declarations/2" => "macaw_component's declarations dispatch",
     "Macaw.Component.Drawn.pick/1" => "macaw_component's drawn-state precedence",
     "Macaw.Component.kinds/0" => "macaw_component's kinds",
+    "Macaw.Component.prepare/3" => "macaw_component's prepare dispatch (macaw_component#90)",
     "Macaw.Component.Package.components/1" => "macaw_component's package side",
     "Macaw.Component.Package.hooks/1" => "macaw_component's hooks of packages",
     "Macaw.Component.State.standard/0" => "macaw_component's standard state sources",
