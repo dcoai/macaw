@@ -710,7 +710,7 @@ defmodule Macaw.Surface do
   One cell as `cells/3` builds it (spec/06 §3.6): `{:ok, cell}`, the entry of `cells/3`
   named `name`, at the cost of that cell alone, whatever the surface's other cells, so a
   runtime re-renders one cell without building the rest. `fetched` and `env` are as for
-  `cells/3`, and only `name`'s entry of `fetched` is read. `cells/3` is defined over it.
+  `cells/3`, and only `name`'s entry of `fetched` is read. It is `cells/4` of one name.
 
   Its faults are `cells/3`'s, and a name no cell of the surface has,
   `{[:name], {:unknown_cell, name}}`, never a raise.
@@ -718,6 +718,22 @@ defmodule Macaw.Surface do
   @spec cell(Macaw.Surface.Validated.t(), String.t(), map(), keyword()) ::
           {:ok, cell_spec()} | {:error, [Fault.t(), ...]}
   defdelegate cell(validated, name, fetched, env), to: Macaw.Surface.Cells
+
+  @doc """
+  The cells named, as `cells/3` builds them (spec/06 §3.6): `{:ok, cells}`, `cells/3`'s
+  entry of each name, in the order named. What every cell is built from (the env judged,
+  the state resolved, the link builder, the cells' heading level) is built once for all of
+  them, so a runtime re-rendering the k cells an event affects pays for it once, not k
+  times. `fetched` and `env` are as for `cells/3`, and only the named cells' entries of
+  `fetched` are read. `cells/3` is it over the reading order, and `cell/4` over one name.
+
+  Its faults are `cells/3`'s, then `{[:names], {:unknown_cell, name}}` for each name no
+  cell of the surface has, and `{[:names], {:type, :list}}` for names that aren't a list,
+  never a raise.
+  """
+  @spec cells(Macaw.Surface.Validated.t(), [String.t()], map(), keyword()) ::
+          {:ok, [cell_spec()]} | {:error, [Fault.t(), ...]}
+  defdelegate cells(validated, names, fetched, env), to: Macaw.Surface.Cells
 
   @doc """
   The surface's markup around its cells (spec/06 §3.6): `{:ok, %{open:, close:}}`, two
@@ -745,7 +761,8 @@ defmodule Macaw.Surface do
   `env` is as `fetch/2` and `render/3` take it, with defaults a host would otherwise
   restate on every call:
   - `sources:`, given once, required;
-  - `registry:`, the built-in registry (`Macaw.Registry.from_config([])`) unless given, so
+  - `registry:`, the built-in registry (`Macaw.Registry.from_config([])`, a constant built
+    when macaw is compiled, never per call) unless given, so
     a surface naming another package's component needs the host's registry;
   - `now:`, one clock read here, in this host-side call, unless given (never in a source
     or a component);
@@ -829,10 +846,10 @@ defmodule Macaw.Surface do
     end
   end
 
-  # The registry given, else the built-in one, built from no configuration.
+  # The registry given, else the built-in one, a constant built when macaw is compiled.
   defp shown_registry({:ok, %Macaw.Registry{} = registry}), do: {registry, []}
   defp shown_registry({:ok, _other}), do: {nil, [{[:registry], {:type, :registry}}]}
-  defp shown_registry(:error), do: {Macaw.Registry.from_config!([]), []}
+  defp shown_registry(:error), do: {Macaw.Registry.Builtin.registry(), []}
 
   # A LiveView socket is connected once it has a transport process (connected?/1's rule).
   defp mode(nil), do: :socketless

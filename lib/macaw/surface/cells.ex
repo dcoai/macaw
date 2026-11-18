@@ -14,8 +14,10 @@ defmodule Macaw.Surface.Cells do
   # shown ones the host hands in `panes:` (spec/05 §5.2); a pane not shown is `nil`, so it
   # is never rendered.
   #
-  # `cell/4` builds one cell at that cell's cost, and `cells/3` is defined over it: what
-  # every cell is built from is judged once, and each cell is the one `cell/4` builds.
+  # `cells/4` builds the named cells, what every cell is built from judged once for all of
+  # them; `cells/3` is it over the reading order and `cell/4` over one name, so each cell is
+  # the one `cell/4` builds. What a cell's render reads that no env changes, its instance,
+  # classes, bindings and schemas, validation built once (`Validated`'s `rendering`).
 
   alias Macaw.Component
   alias Macaw.Component.{Assigns, Context, Drawn}
@@ -31,13 +33,35 @@ defmodule Macaw.Surface.Cells do
   @spec cells(Validated.t(), map(), keyword()) ::
           {:ok, [Macaw.Surface.cell_spec()]} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def cells(validated, fetched, env) do
-    with {:ok, given} <- given(validated, fetched, env) do
-      built = Enum.map(validated.order, &one(given, &1))
+    with {:ok, given} <- given(validated, fetched, env), do: some(given, validated.order)
+  end
 
-      case for({:error, faults} <- built, fault <- faults, do: fault) do
-        [] -> {:ok, for({:ok, cell} <- built, do: cell)}
-        faults -> {:error, faults}
-      end
+  @doc false
+  @spec cells(Validated.t(), [String.t()], map(), keyword()) ::
+          {:ok, [Macaw.Surface.cell_spec()]} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def cells(validated, names, fetched, env) when is_list(names) do
+    with {:ok, given} <- given(validated, fetched, env),
+         :ok <- known_all(validated, names) do
+      some(given, names)
+    end
+  end
+
+  def cells(_validated, _names, _fetched, _env), do: {:error, [{[:names], {:type, :list}}]}
+
+  # Each named cell built from one judgment, every cell's faults at once.
+  defp some(given, names) do
+    built = Enum.map(names, &one(given, &1))
+
+    case for({:error, faults} <- built, fault <- faults, do: fault) do
+      [] -> {:ok, for({:ok, cell} <- built, do: cell)}
+      faults -> {:error, faults}
+    end
+  end
+
+  defp known_all(validated, names) do
+    case for(name <- names, not is_map_key(validated.cells, name), do: name) do
+      [] -> :ok
+      unknown -> {:error, for(name <- unknown, do: {[:names], {:unknown_cell, name}})}
     end
   end
 
@@ -46,8 +70,9 @@ defmodule Macaw.Surface.Cells do
           {:ok, Macaw.Surface.cell_spec()} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def cell(validated, name, fetched, env) do
     with {:ok, given} <- given(validated, fetched, env),
-         :ok <- known(validated, name) do
-      one(given, name)
+         :ok <- known(validated, name),
+         {:ok, [cell]} <- some(given, [name]) do
+      {:ok, cell}
     end
   end
 
@@ -199,21 +224,21 @@ defmodule Macaw.Surface.Cells do
   @spec context(Validated.t(), String.t(), keyword(), pos_integer()) ::
           {:ok, Context.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def context(validated, name, env, level) do
-    cell = Map.fetch!(validated.cells, name)
+    rendering = Map.fetch!(validated.rendering, name)
     {layout, options} = validated.layout
     place = Map.fetch!(validated.surface.cells, name).place
 
     Context.new(
       mode: env[:mode],
-      instance: instance(validated, name),
+      instance: rendering.instance,
       size: layout.size(place, options, env[:width], env[:row_height]),
       heading_level: level,
       theme: Keyword.get_lazy(env, :theme, &Macaw.Layers.Theme.default/0),
       preferences:
         Keyword.get_lazy(env, :preferences, fn -> Macaw.State.Preferences.context(%{}) end),
       now: Keyword.fetch!(env, :now),
-      bindings: Map.new(cell.slots, fn {slot, %{fields: fields}} -> {slot, fields} end),
-      schemas: Map.new(cell.slots, fn {slot, %{description: d}} -> {slot, d.schema} end),
+      bindings: rendering.bindings,
+      schemas: rendering.schemas,
       link: env[:link]
     )
   end
@@ -235,15 +260,10 @@ defmodule Macaw.Surface.Cells do
     {env, level}
   end
 
-  defp instance(validated, name), do: "#{validated.surface.name}-#{name}"
-
   defp built(validated, name, deliveries, drawn, level, env, values) do
     cell = Map.fetch!(validated.cells, name)
-    surface_cell = Map.fetch!(validated.surface.cells, name)
+    rendering = Map.fetch!(validated.rendering, name)
     settings = cell |> Bound.settings(values) |> panes(cell, name, env)
-    {layout, options} = validated.layout
-    place = surface_cell.place
-    instance = instance(validated, name)
 
     with {:ok, context} <- context(validated, name, env, level),
          handed = handed(validated, name, values),
@@ -262,8 +282,8 @@ defmodule Macaw.Surface.Cells do
          name: name,
          module: cell.module,
          kind: cell.kind,
-         classes: layout.classes(place, options),
-         instance: instance,
+         classes: rendering.classes,
+         instance: rendering.instance,
          assigns: assigns
        }}
     else

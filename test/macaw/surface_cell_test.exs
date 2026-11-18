@@ -5,7 +5,7 @@ defmodule Macaw.SurfaceCellTest do
   use ExUnitProperties
 
   alias Macaw.{Registry, State, Surface}
-  alias Macaw.Test.Rows
+  alias Macaw.Test.{Calls, Rows}
 
   @now ~U[2026-11-16 12:00:00Z]
   @registry Registry.new!([Macaw.Builtin, Macaw.Test.SurfacePackage])
@@ -156,6 +156,85 @@ defmodule Macaw.SurfaceCellTest do
     assert Surface.cell(v, "n", :x, env) == {:error, [{[:fetched], {:type, :map}}]}
     assert Surface.cell(v, "n", fetched, [:x]) == {:error, [{[], {:type, :keyword}}]}
     assert Surface.cell(:x, "n", fetched, env) == {:error, [{[:validated], {:type, :validated}}]}
+  end
+
+  @tag verifies: "render-cells-some"
+  property "cells/4 is cells/3's entry of each name in the order named, over generated surfaces" do
+    check all(c <- case_gen(), picks <- list_of(integer(0..5), max_length: 8), max_runs: 100) do
+      {v, fetched, env} = setup_case(c)
+      {:ok, cells} = Surface.cells(v, fetched, env)
+      by_name = Map.new(cells, &{&1.name, comparable(&1)})
+      names = for i <- picks, i < length(v.order), do: Enum.at(v.order, i)
+
+      assert {:ok, some} = Surface.cells(v, names, fetched, env)
+      assert Enum.map(some, &comparable/1) == Enum.map(names, &Map.fetch!(by_name, &1))
+
+      # Only the named cells' entries of fetched are read.
+      assert {:ok, again} = Surface.cells(v, names, Map.take(fetched, names), env)
+      assert Enum.map(again, &comparable/1) == Enum.map(some, &comparable/1)
+
+      # cells/3 is cells/4 over the reading order.
+      assert {:ok, all} = Surface.cells(v, v.order, fetched, env)
+      assert Enum.map(all, &comparable/1) == Enum.map(cells, &comparable/1)
+    end
+  end
+
+  @tag verifies: "render-cells-some"
+  test "cells/4 answers unknown names, names that aren't a list and cells/3's faults as values" do
+    sources = sources(2)
+
+    {:ok, s} =
+      Surface.new(
+        name: "s",
+        cells: %{"n" => %{component: "test.note"}, "m" => %{component: "test.note"}},
+        layout: {:stack, order: ["n", "m"]}
+      )
+
+    {:ok, v} = Surface.validate(s, @registry, sources)
+    env = [sources: sources, now: @now, ceiling: 1_000]
+    fetched = Surface.fetch(v, env)
+
+    assert {:ok, [%{name: "m"}, %{name: "n"}]} = Surface.cells(v, ["m", "n"], fetched, env)
+    assert Surface.cells(v, [], fetched, env) == {:ok, []}
+
+    assert Surface.cells(v, ["n", "x", :y], fetched, env) ==
+             {:error, [{[:names], {:unknown_cell, "x"}}, {[:names], {:unknown_cell, :y}}]}
+
+    assert Surface.cells(v, "n", fetched, env) == {:error, [{[:names], {:type, :list}}]}
+
+    assert Surface.cells(v, ["n"], fetched, Keyword.delete(env, :now)) ==
+             {:error, [{[:now], :required}]}
+
+    assert Surface.cells(v, ["n"], %{}, env) == {:error, [{[:fetched, "n"], :required}]}
+    assert Surface.cells(v, ["n"], fetched, [:x]) == {:error, [{[], {:type, :keyword}}]}
+
+    assert Surface.cells(:x, ["n"], fetched, env) ==
+             {:error, [{[:validated], {:type, :validated}}]}
+  end
+
+  @tag verifies: "render-cells-some"
+  test "re-rendering k cells through cells/4 judges the env once, where k cell/4 calls judge it k times" do
+    {v, fetched, env} = wide(40)
+    names = for i <- 1..10, do: "c#{i}"
+    judged = {Macaw.Surface.Cells, :context_env, 3}
+
+    {{:ok, some}, once} = Calls.count(judged, fn -> Surface.cells(v, names, fetched, env) end)
+
+    {each, k} =
+      Calls.count(judged, fn ->
+        for name <- names, do: elem(Surface.cell(v, name, fetched, env), 1)
+      end)
+
+    assert Enum.map(some, &comparable/1) == Enum.map(each, &comparable/1)
+    assert once == 1, "cells/4 of 10 cells judged the env #{once} times"
+    assert k == 10
+
+    shared = reductions(fn -> Surface.cells(v, names, fetched, env) end)
+    apart = reductions(fn -> for name <- names, do: Surface.cell(v, name, fetched, env) end)
+    assert shared < apart, "10 cells cost #{shared} reductions through cells/4, #{apart} apart"
+    # Measured 2026-11-18: 7,301 reductions through cells/4, 13,968 as ten cell/4 calls; the
+    # bound is about twice it.
+    assert shared <= 15_000, "10 cells cost #{shared} reductions through cells/4"
   end
 
   # A surface of `n` cells on the grid: one series over `lat`, the cell measured, and

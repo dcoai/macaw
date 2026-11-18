@@ -102,6 +102,27 @@ defmodule Macaw.ShowTest do
     assert {:ok, {:safe, _html}} = Surface.show(s, sources: @sources, ceiling: 1_000)
   end
 
+  @tag verifies: "surface-show-registry"
+  test "show/2 given no registry validates against the built-in one and builds no registry" do
+    attrs = [name: "ops", cells: [%{component: "macaw.table", source: "lat"}]]
+    {:ok, s} = Surface.new(attrs)
+    env = [sources: @sources, now: @now, ceiling: 1_000]
+    builtin = Registry.from_config!([])
+
+    {shown, built} = Macaw.Test.Calls.count({Registry, :new, :_}, fn -> Surface.show(s, env) end)
+
+    assert shown == Surface.show(s, [{:registry, builtin} | env])
+    assert {:ok, {:safe, _html}} = shown
+    assert built == 0, "show/2 built #{built} registries"
+
+    # The constant is the registry from_config([]) builds now.
+    assert Macaw.Registry.Builtin.registry() == builtin
+
+    # The built-in one, so another package's component is unknown to it.
+    {:ok, noted} = Surface.new(name: "ops", cells: [%{name: "n", component: "test.note"}])
+    assert Surface.show(noted, env) == Surface.validate(noted, builtin, @sources)
+  end
+
   @tag verifies: "surface-show"
   test "show/2's mode is socketless unless given, and follows a LiveView socket's connection" do
     registry = Registry.new!([ModePackage])

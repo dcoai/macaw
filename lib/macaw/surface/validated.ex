@@ -40,6 +40,11 @@ defmodule Macaw.Surface.Validated do
   `exports` is every export of the surface and its cells by name, each the name of the
   state it makes public (spec/03 §5.1), judged against the state the surface holds.
 
+  `rendering` is what each cell's render reads that no env changes (spec/06 §3.6), by its
+  name, built here once: its instance id, its layout's classes, and its context's
+  `bindings` and `schemas`, each slot's resolved binding and its source's schema. So a
+  render rebuilds none of them per call.
+
   Rendering takes only a validated surface, so nothing renders that hasn't passed.
   """
 
@@ -55,7 +60,17 @@ defmodule Macaw.Surface.Validated do
   @standard Macaw.State.standard()
   @preferences Macaw.State.preferences()
 
-  @enforce_keys [:surface, :cells, :layout, :order, :state, :readers, :identities, :events]
+  @enforce_keys [
+    :surface,
+    :cells,
+    :layout,
+    :order,
+    :state,
+    :readers,
+    :identities,
+    :events,
+    :rendering
+  ]
   defstruct [
     :surface,
     :cells,
@@ -65,8 +80,16 @@ defmodule Macaw.Surface.Validated do
     :readers,
     :identities,
     :events,
+    :rendering,
     exports: %{}
   ]
+
+  @type rendering :: %{
+          instance: String.t(),
+          classes: String.t(),
+          bindings: %{String.t() => map()},
+          schemas: %{String.t() => Macaw.Data.Schema.t()}
+        }
 
   @type slot :: %{
           source: String.t() | {:state, String.t()},
@@ -97,6 +120,7 @@ defmodule Macaw.Surface.Validated do
           readers: %{String.t() => map()},
           identities: %{String.t() => %{String.t() => [String.t(), ...]}},
           events: %{String.t() => map()},
+          rendering: %{String.t() => rendering()},
           exports: %{String.t() => String.t()}
         }
 
@@ -184,12 +208,27 @@ defmodule Macaw.Surface.Validated do
            readers: Macaw.State.Bound.readers(order, cells, identities),
            identities: identities,
            events: Macaw.State.Wire.cells(surface.name, cells),
+           rendering: rendering(surface, cells, layout),
            exports: exports
          }}
 
       all ->
         {:error, all}
     end
+  end
+
+  # What each cell's render reads that no env changes (spec/06 §3.6): its instance id, its
+  # layout's classes, and its context's bindings and schemas.
+  defp rendering(surface, cells, {module, options}) do
+    Map.new(cells, fn {name, cell} ->
+      {name,
+       %{
+         instance: "#{surface.name}-#{name}",
+         classes: module.classes(Map.fetch!(surface.cells, name).place, options),
+         bindings: Map.new(cell.slots, fn {slot, %{fields: fields}} -> {slot, fields} end),
+         schemas: Map.new(cell.slots, fn {slot, %{description: d}} -> {slot, d.schema} end)
+       }}
+    end)
   end
 
   # Each cell the selection is handed to (spec/03 §1.7): a contained cell, its slots'
