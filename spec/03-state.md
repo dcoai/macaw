@@ -1,6 +1,6 @@
 # 03 — State, exports and the page DAG {#state}
 
-<!-- surfex: deferred #164: state, the core's next slice -->
+<!-- surfex: deferred #365: state, its scopes and what waits on pages -->
 
 Interaction is state, and state is a source. A selection, a time window, a variable, a set of chosen skills and an open menu branch are **state sources**: typed values held by the runtime, written by events, and read like any other source. State sources and exports satisfy the source contract ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-contract)), which is how slots and derived sources ([macaw_data 02](https://github.com/dcoai/macaw_data/blob/main/spec/02-derived.md#derived-inputs)) read them.
 
@@ -348,7 +348,7 @@ a test LiveView, driven by Phoenix.LiveViewTest through a read-only test endpoin
 
 ### 1.7 State sources that wait {#state-later}
 
-<!-- surfex: deferred #164: state sources past the first slice -->
+<!-- surfex: deferred #370: state sources past the first slice -->
 
 These are part of state, specified here so the first slice leaves room for them, and built in later slices:
 
@@ -399,7 +399,7 @@ two cells on one surface writing selection share one value identified by the sur
 
 ### 2.1 The other scopes {#state-scopes-later}
 
-<!-- surfex: deferred #164: the scopes past :surface, macaw_live's and the host's -->
+<!-- surfex: deferred #365: the scopes past :surface, macaw_live's and the host's -->
 
 | Scope | Lives for | Example |
 |---|---|---|
@@ -548,7 +548,7 @@ restore_snapshot/2 drops by path each value the current declaration refuses, a s
 
 ## 5. Exports {#state-exports}
 
-<!-- surfex: deferred #165: exports, with pages -->
+<!-- surfex: deferred #368: exports, with the page DAG -->
 
 Surfaces, containers and cells publish **exports**: named state others may bind to. Exports are declared by the **placement document** (the surface, the container's settings, the cell), naming paths to state; a component never declares them, since what a placement makes public is the page author's choice.
 
@@ -563,7 +563,7 @@ exports:
 
 ## 6. The page DAG {#state-dag}
 
-<!-- surfex: deferred #165: the page DAG, with pages -->
+<!-- surfex: deferred #368: the page DAG -->
 
 Every source on a page is a node: feeds, derived sources, state sources and exports. Bindings are edges: slot bindings, parameter bindings and request bindings ([01](01-vocabulary.md#vocab-data)).
 

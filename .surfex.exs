@@ -72,7 +72,9 @@
      files: ["spec/00-overview.md", "spec/01-vocabulary.md", "spec/14-open.md", "spec/README.md"]},
     {"moved", "a pointer to a section that moved to macaw_component, which verifies it there"},
     {"architecture",
-     "says which library holds what; the libraries' own specs and tests hold the claims"}
+     "says which library holds what; the libraries' own specs and tests hold the claims"},
+    {"out-of-scope",
+     "what v1 leaves out and why it stays possible; nothing in it is built or tested in v1"}
   ],
   # Units not built yet are deferred to their issue (`<!-- surfex: deferred #N -->`);
   # `mix surfex.status --issues` asks GitLab whether it is still open.

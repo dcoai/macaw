@@ -1,6 +1,6 @@
 # 06 — Pages, templates and surfaces {#pages}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #366: the page value -->
 
 ```
 page          the final browser document at one URL
@@ -13,7 +13,7 @@ page          the final browser document at one URL
 
 ## 1. The page {#pages-page}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #366: the page value -->
 
 The **page** owns what exists once per browser document:
 - the title and the one `<h1>`;
@@ -36,7 +36,7 @@ regions:
 
 ## 2. Templates and layers {#pages-templates}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #367: templates and layers -->
 
 A **template** is a registered, named arrangement of regions, with its options declared as parameters ([05](05-components.md#components-parameters)), a landmark role per region and, per region, a default collapse behavior and a breakpoint. **Layers** stack on it, using visualize's fragment machinery (reused in Macaw, [macaw_layers 02](https://github.com/dcoai/macaw_layers/blob/main/spec/02-fragments.md#documents-fragments)):
 
@@ -66,6 +66,12 @@ layer :project_toc, on: :site, do: fill(:sidebar, surface: :table_of_contents)
   - DOM order equal to visual order;
   - CSP-safe classes;
   - every kind placed where it is allowed.
+    A cell names its `kind`, defaulting to:
+    - `:navigation` in a region whose role is navigation;
+    - the container's pane kind inside a container;
+    - `:content` elsewhere.
+
+    Validation checks that the component offers the kind and that the region allows it.
 
   A failing stack fails validation, naming the layer at fault. A mask can redesign a page but never bypasses validation.
 - **Where layers come from:**
@@ -78,7 +84,7 @@ layer :project_toc, on: :site, do: fill(:sidebar, surface: :table_of_contents)
 
 ## 3. Regions and surfaces {#pages-regions}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #367: templates, layers and their regions -->
 
 - **A region holds surfaces in a flow.** A surface lays out its cells by its layout (§3.3): a **flow** (sections, for prose), a **stack** or a **grid** of 12 columns (or 6 or 24), metresis's and visualize's grid. (visualize.md C4; metresis.md C4.)
 - **A surface is reusable:** the same surface can appear on several pages, in a tab or in a drawer.
@@ -424,13 +430,13 @@ the short form in five lines renders, byte for byte, the surface written out; bu
 
 ## 4. Persistent regions {#pages-persistent}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #365: persistent regions -->
 
 A region marked `persistent: true` survives live navigation between pages that share it (LiveView's sticky nested LiveView). Its components keep their processes and state, and focus inside it is kept. When a layer fills it with different content, the old content's state follows its scope ([03](03-state.md#state-scopes)).
 
 ## 5. Steps and navigation {#pages-steps}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #366: the page value and navigation -->
 
 - **Navigation** changes the page (live, or a full load when the plans differ; macaw#130).
 - **A view change** stays on the page: a selection, an opened tab or drawer, a sorted table.
@@ -438,7 +444,7 @@ A region marked `persistent: true` survives live navigation between pages that s
 
 ### Cell actions {#pages-actions}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #366: navigate actions validated with the page -->
 
 **A component emits events and never decides what they mean.** Its **placement** decides, by declaring **actions**: each maps one of the component's declared events to one of two effects (macaw_compose#22, R9).
 
@@ -464,7 +470,7 @@ visualize's `drill` is an action table: `{:datum, field}` becomes `{event: [row,
 
 ### Page params {#pages-params}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #366: page params -->
 
 A page declares the **params** it accepts, as parameters ([05](05-components.md#components-parameters)): typed, with a default and legal values, read from the URL path or query by the host's router.
 
@@ -480,7 +486,7 @@ params:
 
 ## 6. A runtime page builder (out of scope for v1) {#pages-runtime}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: class out-of-scope -->
 
 It is out of scope, but not precluded:
 1. validation and the page DAG are pure library functions over documents;

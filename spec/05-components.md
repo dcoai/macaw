@@ -38,9 +38,11 @@ Moved: [macaw_component 01 §1.7](https://github.com/dcoai/macaw_component/blob/
 
 ## 2. Kinds {#components-kinds}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: class moved -->
 
-Moved: [macaw_component 01 §2](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-kinds), with each kind's output rules in [02 §4](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-kind-rules). Which kind a cell takes, from where it sits, is the core's: a cell names its `kind`, defaulting to `:navigation` in a region whose role is navigation, `:content` elsewhere, and the container's pane kind inside a container, and validation checks that the component offers it and that the region allows it.
+Moved: [macaw_component 01 §2](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-kinds), with each kind's output rules in [02 §4](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-kind-rules).
+
+Which kind a cell takes is the page's: [06 §2](06-pages.md#pages-templates).
 
 ## 3. Rendering rules {#components-rendering}
 
@@ -56,7 +58,7 @@ Moved: [macaw_component 02 §6](https://github.com/dcoai/macaw_component/blob/ma
 
 ## 5. Containers {#components-containers}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #369: containers and the Scene -->
 
 A **container** is a component of kind `:container` whose content is surfaces: tabs, drawer, accordion, split.
 - Each pane is a surface, with its own state.

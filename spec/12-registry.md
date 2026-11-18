@@ -38,7 +38,7 @@ a package's faults and a name two packages share are faults at once; new!/1 rais
 
 ## 2. The conformance kit {#registry-kit}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #367: the template and layer kit -->
 
 Shipped in `lib/`, so any component or source author runs it, the way visualize's feed conformance kit works today. There is **one kit per contract** (the source kit in `macaw_data`, the component kit in `macaw_component`, the template and layer checks in `macaw`); adopters add checks to a kit as **check sets**, never a kit of their own (macaw_compose#22, R19).
 - **Sources** are checked on the describe and fetch shapes, honest `served` facts, errors as values, the push handshake, and liveness.

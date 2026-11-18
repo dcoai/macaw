@@ -1,12 +1,12 @@
 # 07 — Documents {#documents}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #370: documents and the sources that wait -->
 
 Every declarative value Macaw reads is a **document**: pages, surfaces, templates, layers, themes, visualize designs, component settings and records. One kernel reads them all: the **document kernel**, specified in [macaw_layers 01](https://github.com/dcoai/macaw_layers/blob/main/spec/01-kernel.md#documents-kernel). It generalizes what visualize built for its designs, spread over `Visualize.Chart.Migration`, `Chart.Limits`, `Chart.Codec.Tags`, `Chart.Codec`, `Chart.Validator`, `Chart.Names` and `Visualize.Vocabulary` ([00](00-overview.md#overview-order) step 2). **Fragments and stacking** are specified in [macaw_layers 02](https://github.com/dcoai/macaw_layers/blob/main/spec/02-fragments.md#documents-fragments). Both moved to `macaw_layers` with its repository (#95); what stays here is how pages and components use documents.
 
 ## 1. Everything is composable data {#documents-everything}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #370: documents and the sources that wait -->
 
 **Every configurable thing is a document of the fragment shape,** and there is no second configuration format (owner, 2026-10-26). That covers:
 - pages, surfaces and cells;
@@ -22,7 +22,7 @@ Each stacks, masks, validates and explains the same way ([macaw_layers 02](https
 
 ## 2. Validation time {#documents-validation-time}
 
-<!-- surfex: deferred #165: pages, templates, layers, containers and navigation -->
+<!-- surfex: deferred #370: documents and the request-time check -->
 
 Validation runs **whenever a document is loaded**, through pure functions, in two passes:
 - **The static pass**, at load: shapes and types, closed `values`, references, the page DAG, the CSP and observation plans, and `legal_for`, whose schemas come from each source's `describe`, answered at boot and cached ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-contract)). No I/O and no viewer.
