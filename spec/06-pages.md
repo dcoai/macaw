@@ -288,14 +288,12 @@ print hides every region but main and opens disclosures, above the page's own la
 
 ## 3. Regions and surfaces {#pages-regions}
 
-<!-- surfex: deferred #370: presets, a cell's referenced settings -->
-
 - **A region holds surfaces in a flow** (§2.1): its `content` is the surfaces' names in order, which a page fills, each surface rendered whole, one after another, in DOM and visual order. A surface lays out its cells by its layout (§3.3): a **flow** (sections, for prose), a **stack** or a **grid** of 12 columns (or 6 or 24), metresis's and visualize's grid. (visualize.md C4; metresis.md C4.)
 - **A surface is reusable:** the same surface can appear on several pages, in a tab or in a drawer.
-- **A cell's settings are inline or referenced** ([07](07-documents.md#documents-everything)): a preset by typed reference, with the cell's own settings stacked over it.
+- **A cell's settings are inline or referenced** ([07 §1.2](07-documents.md#documents-settings-stack)): a preset named by its cell's `preset` (§3.2), with the cell's own settings stacked over it.
 - **Its title** takes the next heading level from context ([10](10-web.md#web-a11y)).
 
-`macaw` holds **surfaces**, with the grid, stack, flow and areas layouts, validated and rendered complete without a socket (§3.1–§3.6, #154). Regions are a template's (§2.1), placed by its layout and filled by a page; presets (#370) and the live runtime follow.
+`macaw` holds **surfaces**, with the grid, stack, flow and areas layouts, validated and rendered complete without a socket (§3.1–§3.6, #154). Regions are a template's (§2.1), placed by its layout and filled by a page; a cell's settings stack over a preset ([07 §1.2](07-documents.md#documents-settings-stack)), and the live runtime is `macaw_live`'s.
 
 ### 3.1 The surface document {#pages-surface-document}
 
@@ -354,6 +352,7 @@ stacking a layer on a surface adds and replaces cells by name and overrides the 
 | `component` | the component's name, as its package registers it ([macaw_component 01 §1](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-behavior)), matched by spelling | required |
 | `kind` | the kind it renders as, one of `Macaw.Component.kinds/0`, given as an atom or its spelling; with none, the kind its placement gives (§2.6), `:content` on a surface validated on its own, and the forms write it only when given | `nil` |
 | `settings` | its settings by parameter name, inline, each a term of its parameter's type: a color term, a typed color, a time, a point, an atom where the type takes one; or, on a bindable parameter, `{:state, name}`, a binding to a state source ([03 §1.4](03-state.md#state-bindings)). The cell checks only that it is a map of names; each value is checked against the component's declared parameter types where the component is known (§3.4), and a setting with no declared parameter is `:unknown_param` | `%{}` |
+| `preset` | the name of a preset its `settings` stack over, the component's defaults below both ([07 §1.2](07-documents.md#documents-settings-stack)), matched by spelling; validation finds it in the registry (§3.4), and the forms write it only when given | `nil`, settings inline |
 | `slots` | each of its slots bound to a source: `%{source: name, fields: %{role => field}, params: %{name => value}}`, `fields` and `params` defaulting to `%{}`, a `many` role's fields a list; each param a term, checked against the source's declared parameters (§3.4), or `{:state, name}`; a `source` of `{:state, name}` binds the slot to a declared state source ([03 §1.4](03-state.md#state-bindings)) | `%{}` |
 | `actions` | its actions, a list, each `%{on: event, set: state, value: {:event, path}}`, run in order when its component emits the event ([03 §1.3](03-state.md#state-actions)); with no `actions` key, its component's default actions apply as per-cell state, and `[]` turns them off ([03 §1.3](03-state.md#state-default-actions)) | `nil`, the defaults |
 | `source`, `fields`, `params` | **the shorthand for the component's one slot:** the slot's binding with no slot name, `source: name` with `fields` and `params` as a slot's, which validation gives the component's one slot (§3.4). The document keeps it short: `to_map/1` and `to_json/1` write it as given, `fields` and `params` only when not empty. `source` beside `slots` is `:source_and_slots` at `[:source]`, and `fields` or `params` with no `source` `{:requires, :source}` at its key | `nil` |

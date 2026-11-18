@@ -793,6 +793,30 @@ defmodule Macaw.Surface do
     {Macaw.Component.Stylesheet.path(css), css}
   end
 
+  @doc """
+  Which layer set each of a cell's settings (spec/07 §1): `{:ok, entries}`, or `:error` for
+  a name that is no cell of the surface. A configured component is one stack, its
+  component's defaults, then its preset when it names one, then its own settings, and each
+  entry is `%{path: [param], value, layer, overrode}`, in name order: `layer` is
+  `:defaults`, `{:preset, name}` or `:cell`, and `overrode` the layers below it that held
+  the setting, lowest first (`Macaw.Preset.explain/1`). So "why is this table sorted by
+  date?" is answered like any other value.
+
+      iex> surface = Macaw.Surface.build!("status", cells: [{"macaw.table", name: "services", source: "services", settings: %{"order" => "desc"}}])
+      iex> sources = %{"services" => {%Macaw.Test.Rows{}, nil}}
+      iex> {:ok, validated} = Macaw.Surface.validate(surface, Macaw.Registry.new!([Macaw.Builtin]), sources)
+      iex> {:ok, entries} = Macaw.Surface.explain_settings(validated, "services")
+      iex> Enum.find(entries, &(&1.path == ["order"]))
+      %{path: ["order"], value: "desc", layer: :cell, overrode: [:defaults]}
+  """
+  @spec explain_settings(Macaw.Surface.Validated.t(), String.t()) :: {:ok, [map()]} | :error
+  def explain_settings(%Macaw.Surface.Validated{cells: cells}, cell) do
+    case Map.fetch(cells, cell) do
+      {:ok, %{layers: layers}} -> {:ok, Macaw.Preset.explain(layers)}
+      :error -> :error
+    end
+  end
+
   # -- the forms ---------------------------------------------------------------------------
 
   @doc """
@@ -831,6 +855,8 @@ defmodule Macaw.Surface do
     }
 
     node = if cell.place, do: Map.put(node, :place, cell.place), else: node
+    # Written only when given, so a cell with inline settings is the value it was (spec/07 §1).
+    node = if cell.preset, do: Map.put(node, :preset, cell.preset), else: node
     # Written only when given: a kind left to its placement stays so (spec/06 §2.6).
     node = if cell.kind, do: Map.put(node, :kind, cell.kind), else: node
     node = if cell.actions == nil, do: node, else: Map.put(node, :actions, cell.actions)

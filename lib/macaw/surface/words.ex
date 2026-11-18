@@ -16,6 +16,7 @@ defmodule Macaw.Surface.Words do
     :component,
     :kind,
     :settings,
+    :preset,
     :slots,
     :source,
     :fields,

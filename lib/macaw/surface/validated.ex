@@ -12,6 +12,11 @@ defmodule Macaw.Surface.Validated do
   a state source has `{:state, name}` as its source. A container cell's `panes` are its
   panes as built (spec/05 §5.1), by their surfaces' names, `nil` for any other cell.
 
+  A cell's `settings` are its stack (spec/07 §1.2): the preset it names, if any, then its
+  own settings, judged as one; its `layers` are that stack's layers, lowest first, the
+  component's defaults among them, each with its literal settings (a setting bound to state
+  is named in `bound`), which `Macaw.Surface.explain_settings/2` explains.
+
   A cell's component's default actions are resolved here (spec/03 §1.3): each that applies
   gives the cell a per-cell state `<cell>.<param>`, the parameter bound to it and the
   action setting it, so a cell's `bound` and `actions` are its explicit wiring. `state` is
@@ -75,6 +80,7 @@ defmodule Macaw.Surface.Validated do
           kind: Component.kind(),
           panes: [Macaw.Surface.Cell.pane(), ...] | nil,
           settings: map(),
+          layers: [{Macaw.Preset.layer(), map()}, ...],
           declarations: Component.Declarations.t(),
           slots: %{String.t() => slot()},
           bound: %{String.t() => String.t()},
@@ -257,7 +263,10 @@ defmodule Macaw.Surface.Validated do
         do: [],
         else: [{path ++ [:kind], {:kind_not_allowed, kind, placement.kinds}}]
 
-    cell = %{cell | kind: kind}
+    {preset, preset_faults} = preset(path, cell, registry)
+    own = cell.settings
+    # One stack, inline or referenced (spec/07 §1): the preset, then the cell's own settings.
+    cell = %{cell | kind: kind, settings: Macaw.Preset.stack(preset, own)}
     {bindings, binding_faults} = bindings(path, cell, described, state)
     {bound, literal} = bound_settings(cell.settings)
 
@@ -278,12 +287,13 @@ defmodule Macaw.Surface.Validated do
         _binding -> shorthand(path, cell, configured, bindings)
       end
 
-    own = cell.actions || []
-    action_faults = actions(path, own, configured, state)
+    actions = cell.actions || []
+    action_faults = actions(path, actions, configured, state)
     {defaults, default_faults} = defaults(name, cell, configured, state)
     pane_faults = panes(path, kind, cell.panes, configured)
 
     case allowed ++
+           preset_faults ++
            pane_faults ++
            binding_faults ++
            unknown ++
@@ -296,14 +306,51 @@ defmodule Macaw.Surface.Validated do
          Map.merge(built, %{
            kind: kind,
            panes: cell.panes,
+           layers: layers(configured, preset, own),
            bound: Map.merge(bound, defaults.bound),
-           actions: own ++ defaults.actions
+           actions: actions ++ defaults.actions
          }), defaults.state}
 
       all ->
         {:error, all}
     end
   end
+
+  # The preset a cell's settings stack over (spec/07 §1): `nil` for inline settings; one
+  # the registry doesn't hold, or that holds another component's settings, is a fault at
+  # the cell's `preset`, and its settings are the cell's own.
+  defp preset(_path, %{preset: nil}, _registry), do: {nil, []}
+
+  defp preset(path, %{preset: name, component: component}, registry) do
+    case Registry.preset(registry, name) do
+      {:ok, %{component: ^component} = preset} ->
+        {preset, []}
+
+      {:ok, other} ->
+        {nil, [{path ++ [:preset], {:preset_component, name, other.component}}]}
+
+      :error ->
+        {nil, [{path ++ [:preset], {:unknown_preset, name}}]}
+    end
+  end
+
+  # The layers of a cell's settings stack, lowest first, each holding its literal settings:
+  # a setting bound to state is the state's (spec/03 §1.4), named in the cell's `bound`, so
+  # a cell whose default bindings are written out has the layers it had.
+  defp layers(configured, preset, own) do
+    preset = preset && %{preset | settings: literal(preset.settings)}
+    Macaw.Preset.layers(parameter_defaults(configured), preset, literal(own))
+  end
+
+  defp literal(settings), do: Map.reject(settings, &match?({_param, {:state, _name}}, &1))
+
+  # A known component's parameters' defaults by name, the lowest layer of its settings.
+  defp parameter_defaults({module, _settings, _declarations}) do
+    {:ok, parameters} = Component.parameters(module)
+    for {name, %{default: default}} <- parameters, into: %{}, do: {name, default}
+  end
+
+  defp parameter_defaults(_unchecked), do: %{}
 
   # A container cell's panes (spec/05 §5.1): a container has them, a cell of another kind
   # has none, and their count is one the container takes. Their surfaces are the page's.

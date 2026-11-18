@@ -112,6 +112,7 @@ defmodule Macaw.SurfaceTest do
              :component,
              :kind,
              :settings,
+             :preset,
              :slots,
              :source,
              :fields,

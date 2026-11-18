@@ -7,6 +7,9 @@ defmodule Macaw.Surface.Cell do
       gives it (spec/06 §2.6): `:navigation` in a navigation region, `:content` elsewhere;
     * `settings`, its settings by parameter name, inline, each the term it is, checked
       against the component's parameter types where the component is known (spec/06 §3.4);
+    * `preset`, the name of a preset its settings stack over (spec/07 §1), or `nil`, the
+      default, for settings carried inline: the component's defaults, then the preset,
+      then `settings`, one fragment stack (`Macaw.Preset.stack/2`);
     * `slots`, each slot bound to a source: `%{source: name, fields: %{role => field},
       params: %{name => value}}`, a `many` role's fields a list, each param the term it is;
     * `place`, where it sits, as its surface's layout reads it: `%{x, y, w, h}` on the
@@ -36,6 +39,7 @@ defmodule Macaw.Surface.Cell do
   defstruct component: nil,
             kind: nil,
             settings: %{},
+            preset: nil,
             slots: %{},
             source: nil,
             place: nil,
@@ -67,6 +71,7 @@ defmodule Macaw.Surface.Cell do
           component: String.t(),
           kind: Macaw.Component.kind() | nil,
           settings: %{String.t() => term()},
+          preset: String.t() | nil,
           slots: %{String.t() => slot()},
           source: slot() | nil,
           place: place() | nil,
@@ -79,6 +84,7 @@ defmodule Macaw.Surface.Cell do
     :component,
     :kind,
     :settings,
+    :preset,
     :slots,
     :source,
     :fields,
@@ -119,6 +125,7 @@ defmodule Macaw.Surface.Cell do
     {component, c} = component(Map.get(attrs, :component))
     {kind, k} = kind(Map.get(attrs, :kind))
     {settings, s} = named(Map.get(attrs, :settings, %{}), [:settings])
+    {preset, ps} = preset(Map.get(attrs, :preset))
     {slots, sl} = slots(Map.get(attrs, :slots, %{}))
     {source, so} = source(attrs, slots)
     {place, p} = place(Map.get(attrs, :place), layout)
@@ -130,6 +137,7 @@ defmodule Macaw.Surface.Cell do
       component: component,
       kind: kind,
       settings: settings,
+      preset: preset,
       slots: slots,
       source: source,
       place: place,
@@ -138,7 +146,7 @@ defmodule Macaw.Surface.Cell do
       panes: panes
     }
 
-    answer(unknown ++ c ++ k ++ s ++ sl ++ so ++ p ++ a ++ e ++ pa, cell)
+    answer(unknown ++ c ++ k ++ s ++ ps ++ sl ++ so ++ p ++ a ++ e ++ pa, cell)
   end
 
   def new(_other, _layout), do: {:error, [{[], {:type, :map}}]}
@@ -150,6 +158,18 @@ defmodule Macaw.Surface.Cell do
       spelled when is_binary(spelled) and spelled != "" -> {spelled, []}
       _ -> {nil, [{[:component], {:type, :name}}]}
     end
+  end
+
+  # A preset's name (spec/07 §1), read as its spelling; which preset it is, and whether it
+  # holds this cell's component's settings, is validation's.
+  defp preset(nil), do: {nil, []}
+
+  defp preset(name) do
+    spelled = Names.name(name)
+
+    if Macaw.Preset.name?(spelled),
+      do: {spelled, []},
+      else: {nil, [{[:preset], {:type, :name}}]}
   end
 
   defp kind(nil), do: {nil, []}

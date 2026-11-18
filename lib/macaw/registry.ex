@@ -15,21 +15,23 @@ defmodule Macaw.Registry do
 
   Templates and layers (spec/06 §2.4) are its packages' members too: a member answering
   `__template__/0` is a template and one answering `__layer__/0` a layer, each built as
-  the registry is, so a template that doesn't build fails the boot.
+  the registry is, so a template that doesn't build fails the boot. So are presets (spec/07
+  §1): a member answering `__preset__/0` is a preset, a fragment of one component's settings.
   """
 
   alias Macaw.Component.Package
   alias Macaw.Layers.{Fault, Names}
 
   @enforce_keys [:packages, :components, :layouts]
-  defstruct [:packages, :components, :layouts, templates: %{}, layers: %{}]
+  defstruct [:packages, :components, :layouts, templates: %{}, layers: %{}, presets: %{}]
 
   @type t :: %__MODULE__{
           packages: [module()],
           components: %{String.t() => module()},
           layouts: %{String.t() => module()},
           templates: %{String.t() => Macaw.Template.t()},
-          layers: %{String.t() => Macaw.Template.Layer.t()}
+          layers: %{String.t() => Macaw.Template.Layer.t()},
+          presets: %{String.t() => Macaw.Preset.t()}
         }
 
   @doc """
@@ -47,7 +49,10 @@ defmodule Macaw.Registry do
   `{:duplicate_template, name, [{module, package}, …]}`; a layer on a template no listed
   package provides is `{:unknown_template, name}` at `[package, module, :on]`, and a
   template's `print:` naming no layer on it `{:unknown_layer, name}` at
-  `[package, module, :print]`.
+  `[package, module, :print]`. A preset is built from its member as a template is; a name
+  two presets share is `{:duplicate_preset, name, [{module, package}, …]}`, and a preset of
+  a component no listed package provides `{:unknown_component, name}` at `[package, module,
+  :component]`.
   """
   @spec new([module()], keyword()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
   def new(packages, opts \\ []) when is_list(packages) and is_list(opts) do
@@ -70,17 +75,25 @@ defmodule Macaw.Registry do
             Enum.group_by(entries, &elem(&1, 0), &{elem(&1, 1), elem(&1, 2)}),
           do: {[], {:duplicate, name, same}}
 
-    {templates, layers, template_faults} = Macaw.Registry.Templates.build(packages)
+    {templates, layers, presets, template_faults} = Macaw.Registry.Templates.build(packages)
+    components = Map.new(entries, fn {name, module, _package} -> {name, module} end)
 
-    case Fault.sort(faults ++ duplicates ++ layout_faults ++ template_faults) do
+    # A preset holds one component's settings: that component must be the registry's.
+    unknown_component =
+      for {:preset, preset, module, package} <- presets,
+          not Map.has_key?(components, preset.component),
+          do: {[package, module, :component], {:unknown_component, preset.component}}
+
+    case Fault.sort(faults ++ duplicates ++ layout_faults ++ template_faults ++ unknown_component) do
       [] ->
         {:ok,
          %__MODULE__{
            packages: packages,
-           components: Map.new(entries, fn {name, module, _package} -> {name, module} end),
+           components: components,
            layouts: layouts,
            templates: templates,
-           layers: layers
+           layers: layers,
+           presets: for({:preset, p, _m, _pkg} <- presets, into: %{}, do: {p.name, p})
          }}
 
       all ->
@@ -182,6 +195,17 @@ defmodule Macaw.Registry do
       _ -> :error
     end
   end
+
+  @doc """
+  A preset by name, a string or an atom read as its spelling: `{:ok, preset}` or `:error`
+  (spec/07 §1). A package's presets are its members answering `__preset__/0`.
+  """
+  @spec preset(t(), String.t() | atom()) :: {:ok, Macaw.Preset.t()} | :error
+  def preset(%__MODULE__{presets: presets}, name), do: by_name(presets, name)
+
+  @doc "Every preset, `{name, preset}`, in name order."
+  @spec presets(t()) :: [{String.t(), Macaw.Preset.t()}]
+  def presets(%__MODULE__{presets: presets}), do: Enum.sort(presets)
 
   @doc "Every template, `{name, template}`, in name order."
   @spec templates(t()) :: [{String.t(), Macaw.Template.t()}]

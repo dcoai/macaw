@@ -70,6 +70,7 @@ A cell is a `%Macaw.Surface.Cell{}` with nine keys (`Macaw.Surface.Cell.keys/0`)
 | `component` | the component's registered name, a string | required |
 | `kind` | the kind it renders as: `:content`, `:navigation`, `:control` or `:container` | `:content` |
 | `settings` | its settings by parameter name, each the term it is | `%{}` |
+| `preset` | a preset its settings stack over, by name, from your registry (`Macaw.Preset`) | `nil`, settings inline |
 | `slots` | each slot bound to a source: `%{source:, fields:, params:}` | `%{}` |
 | `source`, `fields`, `params` | the shorthand for a one-slot component's slot (below) | `nil`, `%{}`, `%{}` |
 | `place` | where it sits, as its layout reads it: `%{x, y, w, h}` on a grid, `%{area: name}` under areas, none under a stack or a flow | required on a grid or areas |
@@ -86,7 +87,7 @@ which knows the component's parameters and the sources' descriptions:
 alias Macaw.Surface.Cell
 
 Cell.keys()
-#=> [:component, :kind, :settings, :slots, :source, :fields, :params, :place, :actions, :exports, :panes]
+#=> [:component, :kind, :settings, :preset, :slots, :source, :fields, :params, :place, :actions, :exports, :panes]
 
 {:ok, cell} = Cell.new(component: "macaw.table", settings: %{"since" => ~D[2026-01-01]})
 cell.settings
