@@ -222,7 +222,7 @@ defmodule Macaw.Surface.Cells do
        %{
          name: name,
          module: cell.module,
-         kind: surface_cell.kind,
+         kind: cell.kind,
          classes: layout.classes(place, options),
          instance: instance,
          assigns: assigns

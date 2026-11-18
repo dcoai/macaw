@@ -56,7 +56,7 @@ defmodule Macaw.Page.Validated do
         end
 
       fill_faults = if stack, do: fills(page.regions, regions(stack)), else: []
-      {indexed, surface_faults} = surfaces(page.regions, surfaces, registry, sources)
+      {indexed, surface_faults} = surfaces(page.regions, surfaces, registry, sources, stack)
       validated = Enum.group_by(indexed, &elem(&1, 0), &elem(&1, 2))
       targets = Map.put(pages, page.name, page)
       navigate_faults = navigate_faults(indexed, targets)
@@ -139,11 +139,10 @@ defmodule Macaw.Page.Validated do
 
   # -- the fills ---------------------------------------------------------------------------
 
-  @doc false
   # The page's own rules over the stacked regions (spec/06 §1.2): each fill a fillable
-  # region of the stack, and exactly one `main` among the filled regions.
-  @spec fills(%{String.t() => list()}, %{String.t() => map()}) :: [Fault.t()]
-  def fills(fills, regions) do
+  # region of the stack, and its one `main` filled. The stack has exactly one `main`
+  # (spec/06 §2.6), so a second is the stack's fault, never the fills'.
+  defp fills(fills, regions) do
     known =
       for {name, _fill} <- fills do
         case Map.fetch(regions, name) do
@@ -158,12 +157,7 @@ defmodule Macaw.Page.Validated do
           match?({:ok, %{role: :main}}, Map.fetch(regions, name)),
           do: name
 
-    main =
-      case mains do
-        [] -> [{[:regions], :main_required}]
-        [_one] -> []
-        [first | later] -> for name <- later, do: {[:regions, name], {:duplicate_main, first}}
-      end
+    main = if mains == [], do: [{[:regions], :main_required}], else: []
 
     Enum.reject(known, &is_nil/1) ++ main
   end
@@ -172,7 +166,7 @@ defmodule Macaw.Page.Validated do
 
   # Each entry's surface known, named once on the page, and valid; regions in name order,
   # so a surface named twice is faulted at its later entry.
-  defp surfaces(fills, surfaces, registry, sources) do
+  defp surfaces(fills, surfaces, registry, sources, stack) do
     entries =
       for {region, fill} <- Enum.sort(fills),
           {%{surface: name}, i} <- Enum.with_index(fill),
@@ -189,7 +183,13 @@ defmodule Macaw.Page.Validated do
           true ->
             seen = MapSet.put(seen, name)
 
-            case surface(Map.fetch(surfaces, name), name, registry, sources) do
+            case surface(
+                   Map.fetch(surfaces, name),
+                   name,
+                   registry,
+                   sources,
+                   placement(stack, region)
+                 ) do
               {:ok, v} -> {seen, acc ++ [{region, i, v}], faults}
               {:error, :surface, reason} -> {seen, acc, faults ++ [{at ++ [:surface], reason}]}
               {:error, more} -> {seen, acc, faults ++ for({p, r} <- more, do: {at ++ p, r})}
@@ -200,13 +200,24 @@ defmodule Macaw.Page.Validated do
     {indexed, faults}
   end
 
-  defp surface(:error, name, _registry, _sources),
+  # Where a region's surfaces are placed (spec/06 §2.6): its kind and the kinds it allows.
+  # A region the stack lacks, or a stack that failed, places them as a surface alone.
+  defp placement(nil, _region), do: []
+
+  defp placement(stack, region) do
+    case Template.placement(stack, region) do
+      {:ok, placement} -> placement
+      {:error, _unknown} -> []
+    end
+  end
+
+  defp surface(:error, name, _registry, _sources, _placement),
     do: {:error, :surface, {:unknown_surface, name}}
 
-  defp surface({:ok, %Surface{} = surface}, _name, registry, sources),
-    do: Surface.validate(surface, registry, sources)
+  defp surface({:ok, %Surface{} = surface}, _name, registry, sources, placement),
+    do: Surface.validate(surface, registry, sources, placement)
 
-  defp surface({:ok, _other}, name, _registry, _sources),
+  defp surface({:ok, _other}, name, _registry, _sources, _placement),
     do: {:error, :surface, {:bad_surface, name}}
 
   # -- navigate and page params ------------------------------------------------------------

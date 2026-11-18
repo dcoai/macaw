@@ -75,9 +75,9 @@ An `env` that isn't a keyword list is `{[], {:type, :keyword}}`; `surfaces:` or 
 **What it checks, every check run on what it needs:**
 - **The stack:** the page's `template` names stacked by `Macaw.Template.stack/2` of the names and the registry (§2), which answers the template and its layers validated whole, or every fault naming the layer at fault. Its faults are at `[:template | path]`, as it gives them.
 - **The fills,** against the stacked regions: a region the stack doesn't have is `{:unknown_region, name}` at `[:regions, name]`, and one it doesn't declare `fillable` `{:not_fillable, name}` there (§2: a page's own last layer fills only fillable regions).
-- **Exactly one `main` among its filled regions:** none is `:main_required` at `[:regions]`, and a second `{:duplicate_main, first}` at the later region, in name order.
+- **Its `main` filled:** a page that fills no `main` region is `:main_required` at `[:regions]`. The stack has exactly one `main` (§2.6), so a second is the stack's fault, named by the layer at fault under `[:template | path]`.
 - **Every surface known:** a name `surfaces:` doesn't hold is `{:unknown_surface, name}` at `[:regions, region, i, :surface]`, and an entry that isn't a `%Macaw.Surface{}` `{:bad_surface, name}` there, never echoing it. A surface named twice on the page is `{:duplicate, name}` at the later entry, regions in name order: its cells' instance ids are the surface's (§3.6), so one page holds each surface once.
-- **Every surface valid:** each known surface's `Macaw.Surface.validate/3` faults with the registry and `sources:`, at `[:regions, region, i | path]` (`[:regions, "main", 0, :cells, "latency", :component]`), so a runtime mounting the page reads a surface's faults where the page holds it ([macaw_live 01 §8](https://github.com/dcoai/macaw_live/blob/main/spec/01-processes.md#live-proc-page)).
+- **Every surface valid:** each known surface's `Macaw.Surface.validate/4` faults with the registry, `sources:` and its region's placement (`Macaw.Template.placement/2`, §2.6), so a cell naming no kind takes its region's, at `[:regions, region, i | path]` (`[:regions, "main", 0, :cells, "latency", :component]`), so a runtime mounting the page reads a surface's faults where the page holds it ([macaw_live 01 §8](https://github.com/dcoai/macaw_live/blob/main/spec/01-processes.md#live-proc-page)).
 - **Its params** are judged when it is built (§5); validation adds what needs its surfaces: each state that reads a param (§5, `initial: {:param, name}`) and each `navigate` action's target and params (§5).
 
 **`%Macaw.Page.Validated{page, stack, regions, plan, targets, navigations}`** holds the page, the stacked template (`%Macaw.Template.Stacked{}`), each filled region's validated surfaces in flow order (`%{region => [%Macaw.Surface.Validated{}]}`), the pages its actions navigate to by name, the page itself among them, each cell's `navigate` actions by its instance id (§5), and its **plan**, the union of its components' declarations:
@@ -236,18 +236,18 @@ an unknown template or layer, a layer on another template, a layer given twice, 
 
 ### 2.5 The page's own layer {#pages-own-layer}
 
-<!-- surfex: deferred #378: whole-stack validation and print -->
-
 **A page's own last layer** may only set declared params and fill regions declared fillable: `Macaw.Template.stack(names, registry, own: own)` stacks `own`, a map or keyword list of `params:` (values by name) and `regions:` (each region's `content:` only), above the registered layers. Registered layers, authored with the template and tested, may be stacked by any page; a page's own layer is the page's, so its rights are narrow:
 - a key other than `params` and `regions` is `{[:own, key], :not_allowed}`;
 - a region not declared fillable in the stack below, or not there, is `{[:own, :regions, region], :not_fillable}`, and a region key other than `content` `{[:own, :regions, region, key], :not_allowed}`;
 - a param the template doesn't declare is `{[:own, :params, param], :unknown_param}`, and an illegal value `Parameter.validate/2`'s fault there.
 
-It is the page's last word: what it sets overrides the layers below it as a mask would, so it never collides. Its faults, and the stack's faults it causes, name it `:own`.
+It is the page's last word: what it sets overrides the layers below it as a mask would, so it never collides. Its faults, and the stack's faults it causes, name it `:own`. `stack/3`'s other options: `print:` (§2.7); another is `{[:opts, key], :unknown_key}`, a `print:` that isn't a boolean `{[:opts, :print], {:type, :boolean}}`, and options that aren't a keyword list `{[:opts], {:type, :keyword}}`.
+
+```test:stack-own-layer
+a page's own layer sets declared params and fills fillable regions, over a registered layer's fill with no collision, explain naming it :own; another key, a region not fillable or not there, a region key but content, an undeclared param and an illegal value are faults under :own; stack/3 refuses unknown options and a print that isn't a boolean
+```
 
 ### 2.6 The stack validated whole {#pages-stack-validate}
-
-<!-- surfex: deferred #378: whole-stack validation and print -->
 
 **The stacked result is validated as a whole,** never layer by layer, by `stack/2` and `stack/3` before they answer. It must have:
 - **exactly one `main`:** none is `{[:regions], :no_main}`, and each after the first in DOM order `{:duplicate_landmark, :main, first}` at `[:regions, region, :role]`; a hidden `main` is `{[:regions, region, :hidden], :hidden_main}`;
@@ -258,6 +258,14 @@ It is the page's last word: what it sets overrides the layers below it as a mask
 
 A failing stack fails validation, every fault naming the layer at fault as §2.4 says: a fault at a region's role, label or classes is the layer that set it, a missing `main` the highest layer that changed or masked a region, and an order the highest layer that set the order or the layout. A mask can redesign a page but never bypasses validation.
 
+```test:stack-whole
+two mains name the layer that set the second's role, no main the layer that masked it, a hidden main the layer that hid it; a second banner, a nav or region with no label, two regions of one role and label, a label masked away and an unsafe class are each faults naming their layer; a template alone that fails names itself
+```
+
+```test:stack-visual-order
+under an areas layout, a layer restating the order or the layout so DOM order differs from visual order is named at the order, both restated together agree; an area no region has and a region no area holds are faults naming their layer
+```
+
 **Which kind a cell takes** is its placement's (moved from [05 §2](05-components.md#components-kinds)). A cell names its `kind`, or, with none named, takes:
 - `:navigation` in a region whose role is navigation;
 - the container's pane kind inside a container ([05 §5](05-components.md#components-containers), #369);
@@ -265,11 +273,17 @@ A failing stack fails validation, every fault naming the layer at fault as §2.4
 
 The region allows the kinds its `kinds` lists, or by its role: `[:navigation, :control]` in a navigation region, every kind elsewhere. **`Macaw.Template.placement/2`**, of a stacked template and a region's name, answers `{:ok, [kind: kind, kinds: kinds]}`, the kind a cell in the region takes and the kinds it allows, or `{:error, [{[:region], {:unknown_region, name}}]}`; **`Macaw.Surface.validate/4`** takes them as its options, so a page validates each surface it places in a region with the region's placement: a cell with no kind takes `kind:`, and validation checks both that the component offers the kind (`{:kind_not_offered, kind, kinds}`) and that the region allows it (`{:kind_not_allowed, kind, kinds}` at `[:cells, name, :kind]`). A container passes its pane kind the same way. A region's default content is surface names, so its cells are judged where the page has the surfaces, by this rule.
 
+```test:stack-kinds
+placement/2 answers a navigation region's kind and kinds and a main's, and an unknown region is a fault; a cell naming no kind takes the region's, validate/4 refusing a kind the component doesn't offer and one the region doesn't allow, and validate/3 is the unplaced placement; bad placement options are faults by key
+```
+
 ### 2.7 Print {#pages-print}
 
-<!-- surfex: deferred #378: whole-stack validation and print -->
-
 **Print is an automatic layer,** stacked last by the print mode and for output: `stack(names, registry, print: true)` stacks it above every layer and the page's own. It hides every region but `main` and opens disclosures (`disclosures: :open`). A template may declare its own `print:` layer (§2.2) in its place, a layer on it, which is stacked instead. Print is the stack's last word, so it never collides; its faults name it `:print`, or the declared layer by its name, and the result is validated whole like any stack, so a print layer that hides `main` fails.
+
+```test:stack-print
+print hides every region but main and opens disclosures, above the page's own layer; a template's own print layer stands in its place, and one that hides main fails naming it; print: false stacks none
+```
 
 ## 3. Regions and surfaces {#pages-regions}
 
@@ -337,7 +351,7 @@ stacking a layer on a surface adds and replaces cells by name and overrides the 
 | Key | Value | Default |
 |---|---|---|
 | `component` | the component's name, as its package registers it ([macaw_component 01 §1](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-behavior)), matched by spelling | required |
-| `kind` | the kind it renders as, one of `Macaw.Component.kinds/0`, given as an atom or its spelling | `:content` |
+| `kind` | the kind it renders as, one of `Macaw.Component.kinds/0`, given as an atom or its spelling; with none, the kind its placement gives (§2.6), `:content` on a surface validated on its own, and the forms write it only when given | `nil` |
 | `settings` | its settings by parameter name, inline, each a term of its parameter's type: a color term, a typed color, a time, a point, an atom where the type takes one; or, on a bindable parameter, `{:state, name}`, a binding to a state source ([03 §1.4](03-state.md#state-bindings)). The cell checks only that it is a map of names; each value is checked against the component's declared parameter types where the component is known (§3.4), and a setting with no declared parameter is `:unknown_param` | `%{}` |
 | `slots` | each of its slots bound to a source: `%{source: name, fields: %{role => field}, params: %{name => value}}`, `fields` and `params` defaulting to `%{}`, a `many` role's fields a list; each param a term, checked against the source's declared parameters (§3.4), or `{:state, name}`; a `source` of `{:state, name}` binds the slot to a declared state source ([03 §1.4](03-state.md#state-bindings)) | `%{}` |
 | `actions` | its actions, a list, each `%{on: event, set: state, value: {:event, path}}`, run in order when its component emits the event ([03 §1.3](03-state.md#state-actions)); with no `actions` key, its component's default actions apply as per-cell state, and `[]` turns them off ([03 §1.3](03-state.md#state-default-actions)) | `nil`, the defaults |

@@ -70,11 +70,8 @@
   documented_absences: %{
     {"Macaw.Edit", "spec/13-writes.md"} => "macaw_edit, a later library (spec/13)",
     {"Macaw.Edit", "spec/00-overview.md"} => "macaw_edit, a later library (spec/13)",
-    {"Macaw.Surface.validate/4", "spec/06-pages.md"} => "the kind placement's validation, #378",
-    {"Macaw.Template.placement/2", "spec/06-pages.md"} => "a region's placement, #378",
     {"Macaw.Template.Kit", "spec/12-registry.md"} => "the template kit, #379",
     {"Macaw.Template.Kit.check/3", "spec/12-registry.md"} => "the template kit, #379",
-    {"Macaw.Template.stack/3", "spec/12-registry.md"} => "the page's own layer and print, #378",
     {"Macaw.Template.Kit.Set", "spec/12-registry.md"} => "the template kit's check sets, #379"
   },
   spec_classes: [

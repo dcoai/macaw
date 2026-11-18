@@ -75,7 +75,7 @@ Surface.from_json(json) == {:ok, status}
 ```
 
 ```json
-{"$version":1,"surface":{"cells":{"services":{"component":"macaw.table","kind":{"$atom":"content"},"place":{"h":4,"w":12,"x":0,"y":0},"settings":{"caption":"Services","sort":"p50"},"slots":{"rows":{"fields":{},"params":{},"source":"services"}}}},"layout":{"$atom":"grid"},"name":"status","title":"Service status"}}
+{"$version":1,"surface":{"cells":{"services":{"component":"macaw.table","place":{"h":4,"w":12,"x":0,"y":0},"settings":{"caption":"Services","sort":"p50"},"slots":{"rows":{"fields":{},"params":{},"source":"services"}}}},"layout":{"$atom":"grid"},"name":"status","title":"Service status"}}
 ```
 
 A surface built in the short form, or with its cells as a list (chapter 4), is written
@@ -227,7 +227,7 @@ Macaw.Layers.Limits.defaults()
 #=> %{bytes: 8_000_000, depth: 64, items: 100_000}
 
 Surface.from_json(json, limits: [bytes: 100])
-#=> {:error, [{[], {:limit, :bytes, 100, 314}}]}
+#=> {:error, [{[], {:limit, :bytes, 100, 287}}]}
 ```
 
 You can only tighten: a limit above its default raises `ArgumentError`, so a typo can't

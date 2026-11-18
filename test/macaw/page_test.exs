@@ -30,8 +30,12 @@ defmodule Macaw.PageTest do
   defp surface(name, cells \\ [{"macaw.table", source: "services"}]),
     do: Surface.build!(name, cells: cells)
 
+  # The masthead sits in the navigation sidebar, so its cell takes :navigation, which the
+  # note offers (spec/06 §2.6).
   defp surfaces do
-    Map.new(["overview", "detail", "masthead"], &{&1, surface(&1)})
+    ["overview", "detail"]
+    |> Map.new(&{&1, surface(&1)})
+    |> Map.put("masthead", surface("masthead", ["test.note"]))
   end
 
   defp sources, do: %{"services" => {%Rows{}, nil}}
@@ -212,19 +216,50 @@ defmodule Macaw.PageTest do
 
   @tag verifies: "page-validate-faults"
   test "two mains, a missing h1 and an unknown or unfillable region are faults at their paths" do
-    regions = %{
-      "main" => %{role: :main, fillable: true},
-      "content" => %{role: :main, fillable: true},
-      "header" => %{role: :banner, fillable: false}
-    }
+    # A stack with two mains is the stack's fault, named by the layer at fault.
+    {:ok, two} =
+      Macaw.Template.Layer.new(
+        name: :two_mains,
+        on: :site,
+        regions: %{footer: %{role: :main, fillable: true}}
+      )
 
-    fills = %{"main" => [], "content" => [], "header" => [], "nowhere" => []}
+    registry = %{@registry | layers: Map.put(@registry.layers, "two_mains", two)}
 
-    assert Enum.sort(Page.Validated.fills(fills, regions)) == [
-             {[:regions, "header"], {:not_fillable, "header"}},
-             {[:regions, "main"], {:duplicate_main, "content"}},
-             {[:regions, "nowhere"], {:unknown_region, "nowhere"}}
-           ]
+    {:ok, page} =
+      page(
+        template: ["site", "two_mains"],
+        regions: %{"main" => ["overview"], "footer" => ["detail"]}
+      )
+
+    assert Page.validate(page, registry, env()) ==
+             {:error,
+              [
+                {[:template, "two_mains", :regions, "footer", :role],
+                 {:duplicate_landmark, :main, "main"}}
+              ]}
+
+    # Fills: a region the stack lacks and one it doesn't declare fillable.
+    {:ok, page} =
+      page(regions: %{"main" => ["overview"], "header" => ["detail"], "nowhere" => ["masthead"]})
+
+    assert Page.validate(page, @registry, env()) ==
+             {:error,
+              [
+                {[:regions, "header"], {:not_fillable, "header"}},
+                {[:regions, "nowhere"], {:unknown_region, "nowhere"}}
+              ]}
+
+    # A cell naming no kind takes its region's: in the sidebar, the table can't render as
+    # navigation.
+    {:ok, page} = page(regions: %{"main" => ["overview"], "sidebar" => ["detail"]})
+
+    assert Page.validate(page, @registry, env()) ==
+             {:error,
+              [
+                {[:regions, "sidebar", 0, :cells, "table_services", :kind],
+                 {:kind_not_offered, :navigation, [:content]}}
+              ]}
 
     assert Page.new(Keyword.delete(@attrs, :h1)) == {:error, [{[:h1], :required}]}
   end

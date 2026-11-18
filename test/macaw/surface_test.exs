@@ -102,7 +102,7 @@ defmodule Macaw.SurfaceTest do
 
   @tag verifies: "cells-shape"
   test "a cell builds with its defaults, kind from an atom or its spelling, values as given" do
-    assert {:ok, %Cell{kind: :content, settings: %{}, slots: %{}, place: nil}} =
+    assert {:ok, %Cell{kind: nil, settings: %{}, slots: %{}, place: nil}} =
              Cell.new(component: "x")
 
     assert {:ok, %Cell{kind: :navigation}} = Cell.new(component: "x", kind: "navigation")

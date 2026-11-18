@@ -58,6 +58,7 @@ defmodule Macaw.Surface.Validated do
 
   @type cell :: %{
           module: module(),
+          kind: Component.kind(),
           settings: map(),
           declarations: Component.Declarations.t(),
           slots: %{String.t() => slot()},
@@ -80,15 +81,53 @@ defmodule Macaw.Surface.Validated do
   # The static pass: every fault at once, by path from the surface.
   @spec validate(Surface.t(), Registry.t(), %{String.t() => {Source.t(), term()}}) ::
           {:ok, t()} | {:error, [Fault.t(), ...]}
-  def validate(%Surface{}, %Registry{}, sources) when not is_map(sources) or is_struct(sources),
-    do: {:error, [{[:sources], {:type, :map}}]}
+  def validate(surface, registry, sources, placement \\ [])
 
-  def validate(%Surface{} = surface, %Registry{} = registry, sources) do
+  def validate(%Surface{}, %Registry{}, sources, _placement)
+      when not is_map(sources) or is_struct(sources),
+      do: {:error, [{[:sources], {:type, :map}}]}
+
+  def validate(%Surface{} = surface, %Registry{} = registry, sources, placement) do
+    case placement(placement) do
+      {:ok, placement} -> validate_placed(surface, registry, sources, placement)
+      {:error, faults} -> {:error, faults}
+    end
+  end
+
+  # Where the surface is placed (spec/06 §2.6): the kind a cell naming none takes, and the
+  # kinds the place allows.
+  defp placement(opts) do
+    kinds = Component.kinds()
+
+    if is_list(opts) and Keyword.keyword?(opts) do
+      unknown =
+        for {key, _} <- opts, key not in [:kind, :kinds], do: {[:placement, key], :unknown_key}
+
+      kind = Keyword.get(opts, :kind, :content)
+      allowed = Keyword.get(opts, :kinds, kinds)
+
+      faults =
+        unknown ++
+          if(kind in kinds, do: [], else: [{[:placement, :kind], {:enum, kinds}}]) ++
+          if(match?([_ | _], allowed) and Enum.all?(allowed, &(&1 in kinds)),
+            do: [],
+            else: [{[:placement, :kinds], {:type, :kinds}}]
+          )
+
+      if faults == [],
+        do: {:ok, %{kind: kind, kinds: allowed}},
+        else: {:error, Fault.sort(faults)}
+    else
+      {:error, [{[:placement], {:type, :keyword}}]}
+    end
+  end
+
+  defp validate_placed(surface, registry, sources, placement) do
     described = describe(surface, sources)
 
     {cells, per_cell, faults} =
       Enum.reduce(surface.cells, {%{}, %{}, []}, fn {name, cell}, {acc, per_cell, faults} ->
-        case cell(name, cell, registry, described, surface.state) do
+        case cell(name, cell, registry, described, surface.state, placement) do
           {:ok, built, state} -> {Map.put(acc, name, built), Map.merge(per_cell, state), faults}
           {:error, more} -> {acc, per_cell, faults ++ more}
         end
@@ -189,8 +228,16 @@ defmodule Macaw.Surface.Validated do
   # a binding's source and params need only the cell; the kind and settings the component;
   # which slots exist and each binding's fields the configured declarations. Checks a failed
   # prerequisite rules out are reported as {:unchecked, prerequisite}, never skipped silently.
-  defp cell(name, cell, registry, described, state) do
+  defp cell(name, cell, registry, described, state, placement) do
     path = [:cells, name]
+    kind = cell.kind || placement.kind
+
+    allowed =
+      if kind in placement.kinds,
+        do: [],
+        else: [{path ++ [:kind], {:kind_not_allowed, kind, placement.kinds}}]
+
+    cell = %{cell | kind: kind}
     {bindings, binding_faults} = bindings(path, cell, described, state)
     {bound, literal} = bound_settings(cell.settings)
 
@@ -215,10 +262,17 @@ defmodule Macaw.Surface.Validated do
     action_faults = actions(path, own, configured, state)
     {defaults, default_faults} = defaults(name, cell, configured, state)
 
-    case binding_faults ++ unknown ++ faults ++ slot_faults ++ action_faults ++ default_faults do
+    case allowed ++
+           binding_faults ++
+           unknown ++
+           faults ++
+           slot_faults ++
+           action_faults ++
+           default_faults do
       [] ->
         {:ok,
          Map.merge(built, %{
+           kind: kind,
            bound: Map.merge(bound, defaults.bound),
            actions: own ++ defaults.actions
          }), defaults.state}

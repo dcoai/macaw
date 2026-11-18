@@ -319,7 +319,12 @@ defmodule Macaw.TemplateTest do
             fixed_map(Map.new(["header", "sidebar", "main", "footer"], &{&1, optional(region)})),
           param <- one_of([constant(nil), member_of([:shown, :collapsed, :hidden])])
         ) do
-      regions = Map.reject(regions, fn {_name, keys} -> keys == %{} end)
+      # main stays shown: a hidden main fails the whole stack (§2.6), not a merge rule.
+      regions =
+        regions
+        |> Map.update("main", %{}, &Map.delete(&1, :hidden))
+        |> Map.reject(fn {_name, keys} -> keys == %{} end)
+
       params = if param, do: %{"sidebar" => param}, else: %{}
 
       mask =

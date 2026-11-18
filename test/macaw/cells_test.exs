@@ -120,7 +120,7 @@ defmodule Macaw.CellsTest do
 
       for cell <- cells do
         assert cell.module == v.cells[cell.name].module
-        assert cell.kind == v.surface.cells[cell.name].kind
+        assert cell.kind == (v.surface.cells[cell.name].kind || :content)
         assert Map.keys(cell.assigns) |> Enum.sort() == Enum.sort(Assigns.keys())
         assert %Context{mode: mode, instance: instance} = cell.assigns.context
         assert mode == env[:mode] and instance == cell.instance

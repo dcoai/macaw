@@ -23,17 +23,17 @@ defmodule Macaw.Template.Stack do
     do: {:error, [{[:registry], {:type, :registry}}]}
 
   def stack([_ | _] = names, %Registry{} = registry, opts) do
-    case resolve(names, registry) do
-      {:ok, template, layers} ->
-        entries = [
-          %Entry{name: template.name, fragment: Template.Fragment.base(template)}
-          | for(layer <- layers, do: entry(layer))
-        ]
+    with {:ok, opts} <- options(opts),
+         {:ok, template, layers} <- resolve(names, registry) do
+      entries = [
+        %Entry{name: template.name, fragment: Template.Fragment.base(template)}
+        | for(layer <- layers, do: entry(layer))
+      ]
 
+      with {:ok, entries} <- own(entries, opts[:own]),
+           {:ok, entries} <- print(entries, template, registry, opts[:print]) do
         stack_entries(template, Enum.map(layers, & &1.name), entries, opts)
-
-      {:error, faults} ->
-        {:error, faults}
+      end
     end
   end
 
@@ -41,6 +41,126 @@ defmodule Macaw.Template.Stack do
 
   defp entry(%Layer{} = layer),
     do: %Entry{name: layer.name, fragment: Template.Fragment.layer(layer), mask: layer.mask}
+
+  # stack/3's options: `own:` and `print:`, every fault at once.
+  defp options(opts) when is_list(opts) do
+    if Keyword.keyword?(opts) do
+      faults =
+        for({key, _} <- opts, key not in [:own, :print], do: {[:opts, key], :unknown_key}) ++
+          if(is_boolean(Keyword.get(opts, :print, false)),
+            do: [],
+            else: [{[:opts, :print], {:type, :boolean}}]
+          )
+
+      if faults == [], do: {:ok, opts}, else: {:error, faults}
+    else
+      {:error, [{[:opts], {:type, :keyword}}]}
+    end
+  end
+
+  defp options(_opts), do: {:error, [{[:opts], {:type, :keyword}}]}
+
+  # The page's own last layer (spec/06 §2.5): declared params and fillable regions'
+  # content only, judged against the stack below it; the stack's last word.
+  defp own(entries, nil), do: {:ok, entries}
+
+  defp own(entries, given) do
+    below = below(entries)
+
+    case Template.Judge.map(given) do
+      {:ok, attrs} ->
+        not_allowed =
+          for key <- Map.keys(attrs),
+              key not in [:params, :regions],
+              do: {[:own, key], :not_allowed}
+
+        {regions, r} = own_regions(Map.get(attrs, :regions, %{}), Map.get(below, :regions, %{}))
+        {params, p} = own_params(Map.get(attrs, :params, %{}))
+
+        fragment =
+          [regions: regions, params: params]
+          |> Enum.reject(fn {_k, v} -> v == %{} end)
+          |> Map.new()
+
+        case Fault.sort(not_allowed ++ r ++ p) do
+          [] -> {:ok, entries ++ [%Entry{name: :own, fragment: fragment, final: true}]}
+          faults -> {:error, faults}
+        end
+
+      :error ->
+        {:error, [{[:own], {:type, :map}}]}
+    end
+  end
+
+  defp own_regions(given, below) do
+    case Template.Judge.map(given) do
+      {:ok, map} ->
+        Enum.reduce(map, {%{}, []}, fn {name, keys}, {regions, faults} ->
+          spelled = Names.name(name)
+          at = [:own, :regions, spelled]
+
+          case {get_in(below, [spelled, :fillable]), Template.Judge.map(keys)} do
+            {true, {:ok, keys}} ->
+              others = for k <- Map.keys(keys), k != :content, do: {at ++ [k], :not_allowed}
+
+              case Template.Judge.region_key(:content, Map.get(keys, :content, [])) do
+                {:ok, content} when others == [] ->
+                  {Map.put(regions, spelled, %{content: content}), faults}
+
+                {:ok, _content} ->
+                  {regions, faults ++ others}
+
+                {:error, more} ->
+                  {regions,
+                   faults ++ others ++ for({p, r} <- more, do: {at ++ [:content | p], r})}
+              end
+
+            {true, :error} ->
+              {regions, faults ++ [{at, {:type, :map}}]}
+
+            _not_fillable ->
+              {regions, faults ++ [{at, :not_fillable}]}
+          end
+        end)
+
+      :error ->
+        {%{}, [{[:own, :regions], {:type, :map}}]}
+    end
+  end
+
+  defp own_params(given) do
+    case Template.Judge.map(given) do
+      {:ok, map} -> {Map.new(map, fn {name, value} -> {Names.name(name), value} end), []}
+      :error -> {%{}, [{[:own, :params], {:type, :map}}]}
+    end
+  end
+
+  # Print (spec/06 §2.7): the template's own print layer, or the automatic one hiding every
+  # region but main and opening disclosures; the stack's last word.
+  defp print(entries, _template, _registry, print) when print in [nil, false], do: {:ok, entries}
+
+  defp print(entries, %Template{print: nil}, _registry, true) do
+    regions =
+      for {name, region} <- Map.get(below(entries), :regions, %{}),
+          Map.get(region, :role) != :main,
+          into: %{},
+          do: {name, %{hidden: true}}
+
+    {:ok,
+     entries ++
+       [%Entry{name: :print, fragment: %{regions: regions, disclosures: :open}, final: true}]}
+  end
+
+  defp print(entries, %Template{print: name}, registry, true) do
+    {:ok, layer} = Registry.layer(registry, name)
+    {:ok, entries ++ [%{entry(layer) | final: true}]}
+  end
+
+  # The stack below a layer about to be added: masks applied, cascaded.
+  defp below(entries) do
+    {masked, _masks} = mask(entries)
+    Fragment.stack(@type_, for(e <- masked, do: {e.name, e.fragment}))
+  end
 
   # The names: a template first, then layers on it, each once.
   defp resolve([first | rest], registry) do
@@ -97,7 +217,7 @@ defmodule Macaw.Template.Stack do
            stacked
            | template: template.name,
              layers: layer_names,
-             own: Keyword.get(opts, :own, nil) != nil,
+             own: Keyword.get(opts, :own) != nil,
              print: Keyword.get(opts, :print, false),
              warnings: Fault.sort(warnings),
              fragments: fragments,
@@ -115,12 +235,17 @@ defmodule Macaw.Template.Stack do
     entries
     |> Enum.with_index()
     |> Enum.reduce({entries, []}, fn {entry, i}, {entries, masks} ->
-      paths = if entry.final, do: leaf_paths(entry.fragment), else: entry.mask
+      paths =
+        cond do
+          entry.mask == :all -> :all
+          entry.final -> entry.mask ++ leaf_paths(entry.fragment)
+          true -> entry.mask
+        end
+
       {below, above} = Enum.split(entries, i)
 
       dropped =
-        for path <- List.wrap(paths),
-            not entry.final,
+        for path <- List.wrap(entry.mask),
             do: %{
               layer: entry.name,
               path: path,
@@ -205,6 +330,11 @@ defmodule Macaw.Template.Stack do
         {:error, faults} -> {%{}, for({[n], r} <- faults, do: {[:params, n], r, [[:params, n]]})}
       end
 
+    whole =
+      if r == [],
+        do: Macaw.Template.Whole.faults(regions, order, Map.get(result, :layout, :stack)),
+        else: []
+
     stacked = %Stacked{
       template: template.name,
       layers: [],
@@ -215,7 +345,7 @@ defmodule Macaw.Template.Stack do
       disclosures: Map.get(result, :disclosures, :default)
     }
 
-    {stacked, r ++ o ++ p}
+    {stacked, r ++ o ++ p ++ whole}
   end
 
   # The order names each region once.

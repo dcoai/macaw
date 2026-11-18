@@ -437,7 +437,26 @@ defmodule Macaw.Surface do
   @spec validate(t(), Macaw.Registry.t(), %{String.t() => {Macaw.Data.Source.t(), term()}}) ::
           {:ok, Macaw.Surface.Validated.t()} | {:error, [Fault.t(), ...]}
   def validate(%__MODULE__{} = surface, %Macaw.Registry{} = registry, sources),
-    do: Macaw.Surface.Validated.validate(surface, registry, sources)
+    do: validate(surface, registry, sources, [])
+
+  @doc """
+  `validate/3` of a surface placed where `placement` says (spec/06 §2.6), the options
+  `Macaw.Template.placement/2` answers for a region: `kind:`, the kind a cell naming none
+  takes (`:content` by default), and `kinds:`, the kinds the place allows (every kind by
+  default). A cell's kind the place doesn't allow is `{:kind_not_allowed, kind, kinds}` at
+  `[:cells, name, :kind]`, beside the component's `{:kind_not_offered, kind, kinds}`. A
+  `kind:` that isn't a kind is `{[:placement, :kind], {:enum, kinds}}`, `kinds:` that
+  isn't a non-empty list of kinds `{[:placement, :kinds], {:type, :kinds}}`, another
+  option `{[:placement, key], :unknown_key}`.
+  """
+  @spec validate(
+          t(),
+          Macaw.Registry.t(),
+          %{String.t() => {Macaw.Data.Source.t(), term()}},
+          keyword()
+        ) :: {:ok, Macaw.Surface.Validated.t()} | {:error, [Fault.t(), ...]}
+  def validate(%__MODULE__{} = surface, %Macaw.Registry{} = registry, sources, placement),
+    do: Macaw.Surface.Validated.validate(surface, registry, sources, placement)
 
   @doc """
   The surface with its cells' default actions written out (spec/03 §1.3): each per-cell
@@ -794,7 +813,6 @@ defmodule Macaw.Surface do
   defp cell_node({name, %Cell{} = cell}) do
     node = %{
       component: cell.component,
-      kind: cell.kind,
       settings: cell.settings,
       slots:
         Map.new(cell.slots, fn {slot, binding} ->
@@ -803,6 +821,8 @@ defmodule Macaw.Surface do
     }
 
     node = if cell.place, do: Map.put(node, :place, cell.place), else: node
+    # Written only when given: a kind left to its placement stays so (spec/06 §2.6).
+    node = if cell.kind, do: Map.put(node, :kind, cell.kind), else: node
     node = if cell.actions == nil, do: node, else: Map.put(node, :actions, cell.actions)
     {name, if(cell.source, do: Map.merge(node, shorthand(cell.source)), else: node)}
   end

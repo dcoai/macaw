@@ -3,7 +3,8 @@ defmodule Macaw.Surface.Cell do
   A cell: one component placed in a surface (spec/06 §3.2).
 
     * `component`, the component's name as its package registers it, matched by spelling;
-    * `kind`, the kind it renders as, `:content` by default;
+    * `kind`, the kind it renders as, or `nil`, the default, for the kind its placement
+      gives it (spec/06 §2.6): `:navigation` in a navigation region, `:content` elsewhere;
     * `settings`, its settings by parameter name, inline, each the term it is, checked
       against the component's parameter types where the component is known (spec/06 §3.4);
     * `slots`, each slot bound to a source: `%{source: name, fields: %{role => field},
@@ -27,7 +28,7 @@ defmodule Macaw.Surface.Cell do
 
   @enforce_keys [:component]
   defstruct component: nil,
-            kind: :content,
+            kind: nil,
             settings: %{},
             slots: %{},
             source: nil,
@@ -53,7 +54,7 @@ defmodule Macaw.Surface.Cell do
 
   @type t :: %__MODULE__{
           component: String.t(),
-          kind: Macaw.Component.kind(),
+          kind: Macaw.Component.kind() | nil,
           settings: %{String.t() => term()},
           slots: %{String.t() => slot()},
           source: slot() | nil,
@@ -90,7 +91,7 @@ defmodule Macaw.Surface.Cell do
     unknown = for key <- Map.keys(attrs), key not in @keys, do: {[key], :unknown_key}
 
     {component, c} = component(Map.get(attrs, :component))
-    {kind, k} = kind(Map.get(attrs, :kind, :content))
+    {kind, k} = kind(Map.get(attrs, :kind))
     {settings, s} = named(Map.get(attrs, :settings, %{}), [:settings])
     {slots, sl} = slots(Map.get(attrs, :slots, %{}))
     {source, so} = source(attrs, slots)
@@ -121,11 +122,13 @@ defmodule Macaw.Surface.Cell do
     end
   end
 
+  defp kind(nil), do: {nil, []}
+
   defp kind(kind) do
     spelled = Names.name(kind)
 
     case Enum.find(Macaw.Component.kinds(), &(Atom.to_string(&1) == spelled)) do
-      nil -> {:content, [{[:kind], {:unknown_kind, kind}}]}
+      nil -> {nil, [{[:kind], {:unknown_kind, kind}}]}
       atom -> {atom, []}
     end
   end

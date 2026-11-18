@@ -208,7 +208,43 @@ defmodule Macaw.Template do
   """
   @spec stack([String.t() | atom()], Registry.t()) ::
           {:ok, Stacked.t()} | {:error, [Fault.t(), ...]}
-  def stack(names, registry), do: Macaw.Template.Stack.stack(names, registry, [])
+  def stack(names, registry), do: stack(names, registry, [])
+
+  @doc """
+  `stack/2` with the page's own last layer and print (spec/06 §2.5, §2.7):
+
+    * `own:`, a map or keyword list of `params:` (values by name) and `regions:` (each
+      region's `content:` only), stacked above the registered layers. A key other than
+      those is `{[:own, key], :not_allowed}`, a region not declared fillable in the stack
+      below `{[:own, :regions, region], :not_fillable}`, a region key other than `content`
+      `{[:own, :regions, region, key], :not_allowed}`, an undeclared param
+      `{[:own, :params, param], :unknown_param}`. It is the page's last word, so it never
+      collides; its faults name it `:own`.
+    * `print: true` stacks print last: the template's own `print:` layer, or the automatic
+      one hiding every region but `main` and opening disclosures, named `:print`.
+
+  Another option is `{[:opts, key], :unknown_key}`, a `print:` that isn't a boolean
+  `{[:opts, :print], {:type, :boolean}}`, and options that aren't a keyword list
+  `{[:opts], {:type, :keyword}}`.
+  """
+  @spec stack([String.t() | atom()], Registry.t(), keyword()) ::
+          {:ok, Stacked.t()} | {:error, [Fault.t(), ...]}
+  def stack(names, registry, opts), do: Macaw.Template.Stack.stack(names, registry, opts)
+
+  @doc """
+  A region's placement (spec/06 §2.6): `{:ok, [kind: kind, kinds: kinds]}`, the kind a
+  cell in the region takes when it names none and the kinds it allows, which
+  `Macaw.Surface.validate/4` takes as its options; or `{:error, [{[:region],
+  {:unknown_region, name}}]}`.
+  """
+  @spec placement(Stacked.t(), String.t() | atom()) ::
+          {:ok, keyword()} | {:error, [Fault.t(), ...]}
+  def placement(%Stacked{regions: regions}, name) do
+    case Map.fetch(regions, Names.name(name)) do
+      {:ok, region} -> {:ok, [kind: Region.kind(region), kinds: Region.kinds(region)]}
+      :error -> {:error, [{[:region], {:unknown_region, Names.name(name)}}]}
+    end
+  end
 
   @doc """
   A stacked template's provenance: `%{leaves: leaves, masks: masks}`. `leaves` are
