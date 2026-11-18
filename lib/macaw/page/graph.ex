@@ -29,6 +29,11 @@ defmodule Macaw.Page.Graph do
   `order` is every node in rank order, `ranks` each node's rank: a node no node reads into
   is 0, any other one more than its greatest input. `engine` is the page's
   `Macaw.Data.Derived.Engine` over its derived sources, `nil` with none.
+
+  `shared` is each `:page` identity two or more of the page's surfaces declare (spec/03
+  §2.1), `{:page, name}`, to those surfaces in name order: one value, held by each
+  surface's own node and judged by its own declaration, so a write on one reaches the
+  others by this index (`sharing/2`), never by a walk of the page's surfaces.
   """
 
   alias Macaw.Data.Derived
@@ -36,7 +41,7 @@ defmodule Macaw.Page.Graph do
   alias Macaw.Layers.Fault
 
   @enforce_keys [:order, :ranks, :edges, :readers, :inputs, :homes, :engine]
-  defstruct [:order, :ranks, :edges, :readers, :inputs, :homes, :engine]
+  defstruct [:order, :ranks, :edges, :readers, :inputs, :homes, :engine, shared: %{}]
 
   @type node_id ::
           {:feed, String.t()}
@@ -62,7 +67,8 @@ defmodule Macaw.Page.Graph do
           readers: %{node_id() => [edge()]},
           inputs: %{(node_id() | cell()) => [edge()]},
           homes: %{(node_id() | cell()) => holder() | nil},
-          engine: Engine.t() | nil
+          engine: Engine.t() | nil,
+          shared: %{{:page, String.t()} => [String.t(), ...]}
         }
 
   # -- the derived sources (spec/03 §6.1) --------------------------------------------------
@@ -255,12 +261,25 @@ defmodule Macaw.Page.Graph do
            readers: readers,
            inputs: inputs,
            homes: homes,
-           engine: engine
+           engine: engine,
+           shared: shared(indexed)
          }}
 
       faults ->
         {:error, faults}
     end
+  end
+
+  # Each `:page` identity two or more surfaces declare, to those surfaces in name order.
+  defp shared(indexed) do
+    for(
+      {_region, _i, v} <- indexed,
+      {name, %{scope: :page}} <- v.state,
+      do: {name, v.surface.name}
+    )
+    |> Enum.group_by(&{:page, elem(&1, 0)}, &elem(&1, 1))
+    |> Map.new(fn {identity, surfaces} -> {identity, surfaces |> Enum.uniq() |> Enum.sort()} end)
+    |> Map.filter(fn {_identity, surfaces} -> length(surfaces) > 1 end)
   end
 
   # Every state a surface holds: its declared and per-cell sources, never a `:local` one,
@@ -477,6 +496,24 @@ defmodule Macaw.Page.Graph do
       back(graph, Enum.map(into, & &1.from) ++ rest, MapSet.put(seen, node), into ++ acc)
     end
   end
+
+  @doc """
+  The other surfaces' nodes holding the value a surface's state node holds (spec/03 §2.1,
+  §6.2): for a state its surface declares at `:page`, each other surface's state of that
+  name declared at `:page`, in surface name order; `[]` for any other node. A write on one
+  is put into each of them, read from the graph's `shared` index at a cost independent of
+  the page's surfaces.
+  """
+  @spec sharing(t(), node_id()) :: [node_id()]
+  def sharing(%__MODULE__{shared: shared}, {:state, surface, name}) do
+    surfaces = Map.get(shared, {:page, name}, [])
+
+    if surface in surfaces,
+      do: for(other <- surfaces, other != surface, do: {:state, other, name}),
+      else: []
+  end
+
+  def sharing(%__MODULE__{}, _node), do: []
 
   @doc """
   Every edge whose two ends different processes hold (spec/03 §6.4), each with its

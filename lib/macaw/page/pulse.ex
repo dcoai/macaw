@@ -38,7 +38,8 @@ defmodule Macaw.Page.Pulse do
             derived_marked?: false,
             derived: [],
             runs: %{},
-            last: []
+            last: [],
+            dropped: []
 
   @type t :: %__MODULE__{}
 
@@ -145,7 +146,10 @@ defmodule Macaw.Page.Pulse do
   @doc """
   An event applied to one surface's state with `Macaw.State.apply/2` at `now` (spec/03
   §6.3): `{:ok, pulse, changed}`, `changed` the names whose values changed, each marked,
-  or the event's faults with nothing changed. A surface the page doesn't hold is
+  or the event's faults with nothing changed. A changed `:page` state other surfaces
+  share is put into each of them (spec/03 §2.1), found through the graph's index
+  (`Macaw.Page.Graph.sharing/2`), judged by each one's declaration, each change marked and
+  each value refused in the next run's `dropped`. A surface the page doesn't hold is
   `{[:surface], {:unknown_surface, surface}}`.
   """
   @spec apply(t(), String.t(), Macaw.Data.Event.t(), integer()) ::
@@ -153,8 +157,31 @@ defmodule Macaw.Page.Pulse do
   def apply(%__MODULE__{} = pulse, surface, event, now) do
     with {:ok, state} <- surface_state(pulse, surface),
          {:ok, state, changed} <- Macaw.State.apply(state, event) do
-      {:ok, changed_states(pulse, surface, state, changed, now), changed}
+      pulse = changed_states(pulse, surface, state, changed, now)
+      {:ok, shared(pulse, surface, state, changed, now), changed}
     end
+  end
+
+  # A changed `:page` state the graph says other surfaces share (spec/03 §2.1): its value
+  # put into each of theirs with `Macaw.State.put/2`, judged by each one's declaration,
+  # each change marked and each refusal kept for the next run's `dropped`. The others are
+  # read from the graph's index, so the cost is theirs, never a walk of the page.
+  defp shared(pulse, surface, state, changed, now) do
+    values = Macaw.State.values(state)
+
+    for(
+      name <- changed,
+      {:state, other, ^name} <- Graph.sharing(pulse.graph, {:state, surface, name}),
+      do: {other, name}
+    )
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Enum.reduce(pulse, fn {other, names}, pulse ->
+      {:ok, state, changed, dropped} =
+        Macaw.State.put(Map.fetch!(pulse.states, other), Map.take(values, names))
+
+      pulse = changed_states(pulse, other, state, changed, now)
+      %{pulse | dropped: pulse.dropped ++ for({p, r} <- dropped, do: {[:states, other | p], r})}
+    end)
   end
 
   @doc """
@@ -243,13 +270,19 @@ defmodule Macaw.Page.Pulse do
       states:
         Map.new(pulse.changed, fn {s, names} -> {s, names |> Enum.uniq() |> Enum.sort()} end),
       derived: derived,
-      dropped: Enum.reverse(dropped)
+      dropped: pulse.dropped ++ Enum.reverse(dropped)
     }
 
     runs = Enum.reduce(ran, pulse.runs, &Map.update(&2, &1, 1, fn n -> n + 1 end))
 
-    {%{pulse | due: nil, changed: %{}, runs: runs, last: Enum.reverse(ran) ++ derived_ran},
-     changed}
+    {%{
+       pulse
+       | due: nil,
+         changed: %{},
+         dropped: [],
+         runs: runs,
+         last: Enum.reverse(ran) ++ derived_ran
+     }, changed}
   end
 
   def run(%__MODULE__{} = pulse, _now),
