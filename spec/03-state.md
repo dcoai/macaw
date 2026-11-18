@@ -637,8 +637,6 @@ a mirror declares from: {:export, surface, name}, round-trips as $export, starts
 
 ## 6. The page DAG {#state-dag}
 
-<!-- surfex: deferred #368: the page DAG -->
-
 Every source on a page is a node: feeds, derived sources, state sources and exports. Bindings are edges: slot bindings, parameter bindings and request bindings ([01](01-vocabulary.md#vocab-data)).
 
 - **The graph is acyclic.** A cycle is refused at validation and named in full ("`notes.summary` → `health.filter` → `notes.summary`").
@@ -649,11 +647,84 @@ Every source on a page is a node: feeds, derived sources, state sources and expo
   - an unchanged result stops propagating, so there are no glitches.
 
   (visualize.md C2.)
-- **State changes only at events (visitor or system), never during recomputation.** A component cannot write state *because* state changed. This keeps the graph a DAG however surfaces are combined, and makes event loops impossible.
+- **State changes only at events (visitor or system), never during recomputation.** A component cannot write state *because* state changed. This keeps the graph a DAG however surfaces are combined, and makes event loops impossible. A mirror's change is its export's carried (§5.2), never a write of its own.
 - **Computing is separate from rendering.** A hidden surface (a closed tab, an unopened drawer) still computes whatever others depend on; only its rendering waits.
 - **Provenance:** any value traces back through the graph ("why this number?").
 - **Validation time, not build time.** The graph is built by pure library functions whenever a page document is loaded. In v1 that is at build or boot, and a runtime builder could call the same functions ([06](06-pages.md#pages-runtime)).
 - **Across processes:** a persistent region runs in its own LiveView process, so edges into or out of it cross processes. `macaw_live` carries marked changes between them ([macaw_live 04](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-regions)).
+
+### 6.1 The page's derived sources {#state-dag-derived}
+
+**A page's derived sources are given to `Macaw.Page.validate/3` as `derived:`,** a map of a name to a `%Macaw.Data.Derived{}` ([macaw_data 02](https://github.com/dcoai/macaw_data/blob/main/spec/02-derived.md)), `%{}` by default. They are the page's own, at the binding site: an aggregate over several surfaces' exports is one of them.
+
+- **One engine defines them all:** validation builds one `Macaw.Data.Derived.Engine` over them, every derived source at path `[name]`, the engine whose ranked pulse the page runs (§6.3). A second engine is never written for the page.
+- **An input names** a feed, by its name in `sources:`; another derived source, by its name; or an export, as `"<surface>.<export>"` (`{:source, "health.window"}`), read as a delivery of one row, `%{export => value}`, as a slot bound to a state reads it (§1.4).
+- **A slot binds one by name,** as any source: validation gives each surface the host's `sources:` with every derived source's output (`Macaw.Data.Derived.Engine.source/3`) beside them.
+- **Its faults,** every one at once with the page's others: `derived:` not a map, `{[:derived], {:type, :map}}`; an entry that isn't a `%Macaw.Data.Derived{}`, `{[:derived, name], {:type, :derived}}`; a name that is no name, `{:type, :name}` there; a name a source in `sources:` already has, `{:duplicate, name}` there; and every fault the engine gives, at `[:derived, name | at]`, a cycle among them its `{:cycle, members}`. **An input naming a surface's state it doesn't export** is `{:not_exported, surface, name}` at `[:derived, name, :from, i]`, as a mirror's is (§5.2); another unknown input `{:unknown_input, input}`.
+
+```test:dag-derived
+a page's derived source over two surfaces' exports and a feed is defined by one engine and bound by a slot by name; derived: that isn't a map, an entry that isn't a derived source, a name already a source's, an input naming an internal state as {:not_exported, surface, name} and an unknown input are faults at their paths from validate/3
+```
+
+### 6.2 The graph {#state-dag-graph}
+
+**`Macaw.Page.validate/3` builds `%Macaw.Page.Graph{}`,** held in `%Macaw.Page.Validated{}`'s `graph`, by pure functions over the validated surfaces: no process, no clock, no I/O.
+
+- **Its nodes:**
+  - `{:feed, name}`, each host source a slot or a derived source reads;
+  - `{:derived, name}`, each of the page's derived sources (§6.1);
+  - `{:state, surface, name}`, each state source a surface holds, declared, per-cell, standard and mirrors alike, never a `:local` one (§2.1);
+  - `{:export, surface, name}`, each export (§5.1).
+- **Where bindings end:** a cell, `{:cell, surface, cell}`, which reads and is read by nothing.
+- **Its edges,** each `%{from, to, via, crosses}`, one per binding:
+  - `:export`, a state to the export that names it; `:mirror`, an export to the mirror that reads it (§5);
+  - `{:input, i}`, a derived source's `i`th input;
+  - `{:slot, slot}`, a slot bound to a feed, a derived source or a state;
+  - `{:request, slot, param}`, a slot's request param bound to a state;
+  - `{:param, param}`, a setting bound to a state;
+  - `{:window, slot}`, `window` read by a slot whose source has a window field, and `:selection`, `selection` handed to a cell (§1.2, §1.7).
+- **Ranks:** a node nothing reads into is rank 0, and any other one more than its greatest input. `order` holds every node by rank and then by node.
+- **The graph is acyclic.** A cycle can close only through mirrors, since nothing else writes a state: a mirror reads an export of a state that is itself a mirror of an export of the first. Each cycle is refused once, **named in full,** `{:cycle, nodes}`, its nodes in order from its least and back to it (`[{:export, "health", "filter"}, {:state, "notes", "service"}, {:export, "notes", "summary"}, {:state, "health", "filter"}, {:export, "health", "filter"}]`), at `[:regions, region, i, :state, name, :from]` of the first mirror in it. A cycle among derived sources is the engine's, at `[:derived, …]` (§6.1).
+- **`Macaw.Page.Graph.new/3`,** of each validated surface as `{region, i, validated}`, the names of the persistent regions and the engine, is the function validation calls, the persistent regions read from the stack ([06 §4](06-pages.md#pages-persistent)). It answers `{:ok, graph}` or `{:error, faults}`.
+- **`Macaw.Page.Graph.readers/2`,** of a graph and a node, answers the edges out of it, `[]` for one nothing reads.
+
+```test:dag-graph
+a page of two surfaces, an export, a mirror and a derived source builds a graph whose nodes are its feeds, derived sources, states and exports and whose edges are its slot, request, parameter, export, mirror and input bindings, ranked; a cycle of mirrors across surfaces is refused at the first mirror's from, named in full from its least node; readers/2 answers a node's edges out
+```
+
+### 6.3 Ranked pulses {#state-dag-pulses}
+
+<!-- surfex: deferred #388: ranked pulses across surfaces -->
+
+A page's pulse runs the graph (#388).
+
+### 6.4 Across processes {#state-dag-processes}
+
+**The graph says which edges cross processes,** for `macaw_live` ([macaw_live 04 §2](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-where)). Each node and cell has a **holder**, the process that changes or reads it:
+
+| End | Holder |
+|---|---|
+| a surface's `:surface` and `:region` state, its exports and its cells | its region's process when the region is persistent, `{:region, name}`; else the page's, `:page` |
+| `:page` and `:viewer` state | `:page` |
+| `:session` state | the visit, `:visit` |
+| `:shared` state | its owner, `{:shared, surface}` |
+| a derived source | `:page` |
+| a feed | none: each reader fetches its own |
+
+- **An edge's `crosses`** is `nil` when one holder holds both its ends, else `{from, to}`, the two holders. A feed's edges never cross.
+- **`Macaw.Page.Graph.crossing/1`** answers every edge that crosses, in the graph's order: exactly the bindings a live runtime carries between processes, and no other. A region's surface reading a page surface's export through a mirror is one crossing edge, `:mirror`; a mirror and its export on one holder are none.
+
+```test:dag-crossing
+with a persistent region, a mirror in it of a page surface's export, the page's mirror of the region's export and a region cell reading page state each cross, marked with their two holders, and every in-process binding is not; without a persistent region only scope-held state crosses
+```
+
+### 6.5 Provenance {#state-dag-provenance}
+
+**`Macaw.Page.Graph.provenance/2`,** of a graph and a node or a cell, answers `{:ok, edges}`: every edge on a path into it, each once, sources first (by the rank of the node each leaves). So "why this number?" is the edges from a cell back to the feeds and the events' states its value comes from. What the graph doesn't hold is `:error`.
+
+```test:dag-provenance
+a cell reading a mirror traces back through the mirror and the export to the state it names, and a derived source's reader through its inputs to the feed and the exports; each edge once, sources first; an unknown node is :error
+```
 
 ## 7. Links: identity equivalence {#state-links}
 

@@ -16,7 +16,10 @@ defmodule Macaw.Page.Validated do
       them (spec/06 §5);
     * `navigations`, each cell with `navigate` actions by its instance id,
       `%{instance => [%{index: i, on: event, navigate: page, params: params}]}`, built
-      here once, so `Macaw.Page.steps/2` reads the one cell an event names.
+      here once, so `Macaw.Page.steps/2` reads the one cell an event names;
+    * `graph`, the page's DAG, a `Macaw.Page.Graph` (spec/03 §6): its sources, its
+      derived sources (`derived:`) and its surfaces' state and exports as nodes, its
+      bindings as edges, acyclic.
 
   How an observation reaches the host, and the policy header itself, are the web's
   (#167); the page gives the plans.
@@ -28,7 +31,7 @@ defmodule Macaw.Page.Validated do
   alias Macaw.Page.Param
 
   @enforce_keys [:page, :stack, :regions, :plan, :targets, :navigations]
-  defstruct [:page, :stack, :regions, :plan, :targets, :navigations]
+  defstruct [:page, :stack, :regions, :plan, :targets, :navigations, graph: nil]
 
   @type plan :: %{observes: [atom()], stylesheets: [String.t()], proxy_routes: [term()]}
 
@@ -38,10 +41,11 @@ defmodule Macaw.Page.Validated do
           regions: %{String.t() => [Surface.Validated.t()]},
           plan: plan(),
           targets: %{String.t() => Page.t()},
-          navigations: %{String.t() => [map()]}
+          navigations: %{String.t() => [map()]},
+          graph: Macaw.Page.Graph.t() | nil
         }
 
-  @env [:surfaces, :sources, :pages]
+  @env [:surfaces, :sources, :pages, :derived]
 
   @doc false
   # The static pass: the env first, then the stack, the fills, the surfaces, and what the
@@ -56,12 +60,17 @@ defmodule Macaw.Page.Validated do
         end
 
       fill_faults = if stack, do: fills(page.regions, regions(stack)), else: []
+
+      {engine, sources, derived_faults} =
+        Macaw.Page.Graph.engine(Keyword.get(env, :derived, %{}), sources, surfaces)
+
       {indexed, surface_faults} = surfaces(page.regions, surfaces, registry, sources, stack)
       validated = Enum.group_by(indexed, &elem(&1, 0), &elem(&1, 2))
       targets = Map.put(pages, page.name, page)
       navigate_faults = navigate_faults(indexed, targets)
       param_faults = param_faults(indexed, page.params)
       export_faults = Macaw.Page.Exports.faults(indexed, on_page(page))
+      {graph, graph_faults} = graph(indexed, stack, engine)
 
       case Fault.sort(
              stack_faults ++
@@ -69,7 +78,7 @@ defmodule Macaw.Page.Validated do
                surface_faults ++
                navigate_faults ++
                param_faults ++
-               export_faults
+               export_faults ++ derived_faults ++ graph_faults
            ) do
         [] ->
           {:ok,
@@ -79,7 +88,8 @@ defmodule Macaw.Page.Validated do
              regions: validated,
              plan: plan(validated),
              targets: targets,
-             navigations: navigations(indexed)
+             navigations: navigations(indexed),
+             graph: graph
            }}
 
         faults ->
@@ -225,6 +235,14 @@ defmodule Macaw.Page.Validated do
 
   defp surface({:ok, _other}, name, _registry, _sources, _placement),
     do: {:error, :surface, {:bad_surface, name}}
+
+  # The page's DAG (spec/03 §6), built once its surfaces are validated.
+  defp graph(indexed, stack, engine) do
+    case Macaw.Page.Graph.build(indexed, stack, engine) do
+      {:ok, graph} -> {graph, []}
+      {:error, faults} -> {nil, faults}
+    end
+  end
 
   # The surfaces the page names, valid or not.
   defp on_page(%Page{regions: regions}),

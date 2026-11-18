@@ -33,6 +33,8 @@
     "Macaw.Data.Ops" => "macaw_data's operations reached by stored functions",
     "Macaw.Data.Bounded" => "macaw_data's bounded runner",
     "Macaw.Data.Derived.Engine" => "macaw_data's derived-source engine, a pure value",
+    "Macaw.Data.Derived.Engine.source/3" =>
+      "macaw_data's derived source read as a source, what a page's slot binds",
     "Macaw.Data.Parameter" => "macaw_data's parameter, the shape a page param takes",
     "Macaw.Data.Parameter.check/1" => "macaw_data's parameter declaration check",
     "Macaw.Data.Parameter.validate/2" => "macaw_data's parameter validation",
