@@ -164,6 +164,12 @@ over generated malformed attrs, documents, text, sources and env values, Surface
    Milliseconds are measured only when time itself is the behavior. A hang costs no reductions, so a test of giving up on one synchronizes on the source and doesn't time it. A test doesn't sleep to let something happen; it waits on the message that says it did.
 
    A test file defines no module after its test module, the first module that does `use ExUnit.Case` (macaw_frame#102, #103). ExUnit starts an asynchronous test module as soon as the module is loaded, so its tests can run before the rest of the file has defined a helper module they call; that race failed one of macaw_frame's tests at random in CI. A helper module goes before the test module, or into `test/support/` when more than one file uses it. A later test module of its own is fine.
+
+   A failure has a history, and a flake is shown from it, never proven fixed by running the suite again (dco-tek/macaw/macaw#363). surfex keeps each test's pass/fail flips in the committed `.surfex/transitions.log`, each with its commit, its failure and what changed since the opposite result:
+   - When a test fails, `mix surfex.failures` is read before anything else. It classes each flip as `nondeterministic`, `code_changed`, `test_changed`, `recurred` or `new`.
+   - A CI test job keeps its flips as an artifact (`SURFEX_TRANSITIONS_OUT`, kept 90 days, and kept when the job fails). Whoever fixes a CI failure, or retries it, brings its flips in with `mix surfex.failures --ingest <artifact>` and commits the log.
+   - A flake's fix is its root cause, the fix at that cause, a regression case that fails before the fix and passes after it, and one run. There are no repeat-run proofs. A fix that doesn't hold shows as `recurred` at the next failure.
+   - `mix surfex.failures --judge TEST --note NOTE` records what was done ("cause found in #N", "load-dependent, filed #N"), so the history says it.
 2. **Inputs.** A guard states a function's whole range, its type included: `is_float(x) and x >= 0.0 and x <= 1.0`, never only `x >= 0.0 and x <= 1.0`, since a value that isn't a number orders above every number. Testing follows the range:
    - A property's generators stay inside the range and cover its edges, and one test goes outside it, a wrong type among its cases.
    - A fixed set of accepted values is tested exhaustively, with a small random sample from outside it.
