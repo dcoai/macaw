@@ -430,9 +430,41 @@ the short form in five lines renders, byte for byte, the surface written out; bu
 
 ## 4. Persistent regions {#pages-persistent}
 
-<!-- surfex: deferred #365: persistent regions -->
+A region marked `persistent: true` survives live navigation between pages that share it (LiveView's sticky nested LiveView). Its components keep their processes and state, and focus inside it is kept. When a layer fills it with different content, the old content's state follows its scope ([03](03-state.md#state-scopes)). The process is macaw_live's ([macaw_live 04 §3](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-regions)); the core declares the region and says what its content's state keeps.
 
-A region marked `persistent: true` survives live navigation between pages that share it (LiveView's sticky nested LiveView). Its components keep their processes and state, and focus inside it is kept. When a layer fills it with different content, the old content's state follows its scope ([03](03-state.md#state-scopes)).
+**`Macaw.Region` is a region's declaration:** `%Macaw.Region{name, persistent}`, the least a persistent region needs before templates (§2, #367).
+
+| Key | Value | Default |
+|---|---|---|
+| `name` | the region's name, a name as a surface's is (lower-case words joined by `_`); the instance of its content's `:region` state ([03 §2.1](03-state.md#state-scopes-later)) | required |
+| `persistent` | whether it survives live navigation between pages that share it | `false` |
+
+- **Building one:** `Macaw.Region.new/1`, of a keyword list or a map with atom keys, answers `{:ok, region}` or `{:error, faults}`, every fault at once by path: a missing `name`, `:required` at `[:name]`; one that isn't a name, `{:type, :name}` there, an atom read as its spelling and no atom made; a `persistent` that isn't a boolean, `{:type, :boolean}` at `[:persistent]`; another key, `:unknown_key` at it; and what isn't a map or a keyword list, `{[], {:type, :map}}`.
+- **`Macaw.Region.name?/1`** answers whether a term is a region's name. `Macaw.State.new/2` holds an `instances:`'s `:region` to it.
+- **`Macaw.Region.node/1`** answers the region as a document writes it, its map with `persistent` left out when `false`, and `new/1` of it answers the region again.
+- **A template carries it (#367):** a template's regions are `%Macaw.Region{}`s by name, the struct gaining the keys §2 lists (a landmark role, `fillable`, a default collapse and default content), each judged by `new/1`, and the template's forms write each region as `node/1` does. `persistent` keeps its meaning and its judgment, so a region declared now reads the same in a template. The stack's whole validation (§2) is the template's; a region alone is judged as above.
+
+**What its content's state keeps.** A surface instance in a region holds a state of every held scope ([03 §2.1](03-state.md#state-scopes-later)). Across a change, each scope's values follow the scope: some stay in the state, and the rest start again at their initial values, then take any value their owner holds when the instance joins it (`Macaw.State.put/2`, [macaw_live 04 §1](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-protocol)).
+- **`Macaw.Region.kept(region, change)`** answers the scopes a surface instance in the region keeps across `change`, in `Macaw.State.scopes/0`'s order:
+
+  | Change | Persistent region | Other region |
+  |---|---|---|
+  | `:navigate`, a live navigation to a page sharing the region | `[:surface, :region, :session, :viewer, :shared]`: everything but `:page`, which is the new page's | `[:session, :viewer, :shared]`: the content is the old page's, and only what an owner outside the page holds returns |
+  | `:refill`, a layer filling the region with different content, and the old content returning | `[:page, :session, :viewer, :shared]`: `:surface` and `:region` state is gone with the content, and the rest returns with the instance | the same |
+
+  A change that is neither is a wrong call ([00 §4.3](00-overview.md#core-errors)).
+- **`Macaw.State.follow(state, kept, instances)`,** of a state, the scopes it keeps and the new instance keys, answers `{:ok, state, changed}`: every held value of a scope not in `kept` at its initial value, the instance keys merged over the state's (the new page's path on navigation), and `changed` the names whose values changed, in name order. It is the state the instance holds before any owner's values reach it. `instances` is a map as `new/2` takes it, `%{}` by default.
+  - **Its faults,** with nothing changed: a `kept` that isn't a list, `{[:kept], {:type, :list}}`; an entry that is no scope, `{[:kept, i], {:enum, scopes}}`; an `instances` `new/2` refuses, its faults as `new/2` gives them.
+  - **A persistent region on navigation** keeps its `:region` state and its content's `:surface` state, and takes the new page's: `follow(state, Macaw.Region.kept(region, :navigate), %{page: path})` resets its `:page` values and names the new path as their instance.
+  - **A refilled region's returning content** starts as `new/2` builds it, then takes the values its owners hold with `put/2`: the visit's `:session` values, the page's `:page` values, the viewer's and the `:shared` owner's. Its `:region` state is gone and its `:session` state returns, and when no owner's value changed meanwhile the result is `follow(old, Macaw.Region.kept(region, :refill), %{})`.
+
+```test:pages-persistent-declare
+a region builds from its name with persistent defaulted false, round-trips through node/1 and new/1, and a missing or bad name, a persistent that isn't a boolean, an unknown key and what isn't a map are faults at once by path, no atom made; name?/1 holds a region's name and new/2 holds an instances: region to it
+```
+
+```test:pages-persistent-follow
+kept/2 answers each change's scopes for a persistent region and another; across a navigation a persistent region's content keeps its :surface, :region and :session state and resets its :page state under the new path; a refilled region's returning content, built by new/2 and put the visit's values, has its :region state gone and its :session state returned, equal to follow/3 of the old state; follow/3 refuses bad kept and instances with nothing changed; over generated states and kept scopes it resets exactly the scopes not kept
+```
 
 ## 5. Steps and navigation {#pages-steps}
 

@@ -215,9 +215,9 @@ defmodule Macaw.State do
   defp instance_fault(_key, value) when not is_binary(value) or value == "",
     do: {:type, :string}
 
-  # A region's name is a name as a surface's is: lower-case words joined by `_`.
+  # A region's name is a name as a surface's is (`Macaw.Region.name?/1`).
   defp instance_fault(:region, value),
-    do: if(Regex.match?(~r/\A[a-z][a-z0-9_]*\z/, value), do: nil, else: {:type, :name})
+    do: if(Macaw.Region.name?(value), do: nil, else: {:type, :name})
 
   defp instance_fault(_key, _value), do: nil
 
@@ -410,6 +410,56 @@ defmodule Macaw.State do
   """
   @spec put(t(), term()) :: {:ok, t(), [String.t()], [Fault.t()]}
   def put(%__MODULE__{} = state, values), do: Apply.put(state, values)
+
+  @doc """
+  The state of a surface instance after a change to the region it fills (spec/06 §4):
+  `{:ok, state, changed}`, every held value of a scope not in `kept` back at its initial
+  value, the instance keys merged over the state's, and `changed` the names whose values
+  changed, in name order. It is the state the instance holds before any owner's values
+  reach it through `put/2`; `kept` is usually `Macaw.Region.kept/2`'s answer.
+
+  A persistent region on navigation keeps its `:region` and `:surface` state and takes the
+  new page's: `follow(state, Macaw.Region.kept(region, :navigate), %{page: path})`. A
+  refilled region's returning content is `new/2`'s state put its owners' values, which is
+  `follow(old, Macaw.Region.kept(region, :refill), %{})` when no owner's value changed.
+
+  Its faults, with nothing changed: a `kept` that isn't a list, `{[:kept], {:type,
+  :list}}`; an entry that is no scope, `{[:kept, i], {:enum, scopes}}`; `instances` that
+  `new/2` refuses, its faults as `new/2` gives them (`[:instances | path]`).
+  """
+  @spec follow(t(), [atom()], map()) :: {:ok, t(), [String.t()]} | {:error, [Fault.t(), ...]}
+  def follow(%__MODULE__{} = state, kept, given \\ %{}) do
+    k =
+      if is_list(kept),
+        do:
+          for(
+            {scope, i} <- Enum.with_index(kept),
+            scope not in @scopes,
+            do: {[:kept, i], {:enum, @scopes}}
+          ),
+        else: [{[:kept], {:type, :list}}]
+
+    # Only the faults: the instances given are merged over the state's, not over `nil`s.
+    {_defaults, n} = instances(given)
+
+    case Fault.sort(k ++ n) do
+      [] ->
+        values =
+          Map.new(state.values, fn {name, value} ->
+            if scope_of(state, name) in kept,
+              do: {name, value},
+              else: {name, Map.fetch!(state.initial, name)}
+          end)
+
+        changed = for {name, value} <- values, Map.fetch!(state.values, name) != value, do: name
+
+        {:ok, %{state | values: values, instances: Map.merge(state.instances, given)},
+         Enum.sort(changed)}
+
+      faults ->
+        {:error, faults}
+    end
+  end
 
   @doc """
   The state written into a host's persistence (spec/03 §3): `persistence.store/3` of the
