@@ -240,6 +240,12 @@ Components ship in packages, which bring their own dependencies (Macaw never imp
 the table, status grid, stat, meter, record and feed render 1,000 packed rows building no row map and packing nothing, the record reading its one row; every built-in's render is byte-identical to the one that read row maps, pinned by digest over deliveries as maps, tuples and a packed table, the rows newest first or a sample, every schema, mode and drawn state, 1,000 rows, and whole surfaces fetched under every source capability and ceiling
 ```
 
+**The status grid and the feed do once per render what every tile and item shares** (#408), as the table does for its rows (§6.1): the grid's tile id prefix is checked once by `Context.id/2` (`"<instance>-s"`, then `-` and the base64url spelling, which needs no check of its own), its detail's unit is resolved once (`Macaw.Builtin.Text.unit/3`), and a status's roles and display names are read from the schema and judged once (`Macaw.Builtin.Text.roles/2` and `words/2`, the functions of a state that `role/3` and `words/3` ask), never once a tile or an item; each value's text is escaped as iodata and spliced into the markup, never flattened to a binary of its own, here and in the record. **The grid sorts only names out of their order:** names delivered in the order its sort gives (as a source keeping its rows by name delivers them) are drawn as delivered, since a stable sort of them is their order. What each draws is unchanged.
+
+```test:builtins-per-render
+a 1,000-tile status grid and a 1,000-item feed run no regex, build no id, resolve no unit and read no display names per tile or item, flatten no value to a binary, and cost a bounded number of reductions; the grid sorts no names delivered in its order; their renders are byte-identical, pinned by digest, with a schema of roles and display names, a word that spells no class, a unit, and names in their order and out of it
+```
+
 **Expected packages:**
 - **`macaw_frame`:** the Frame (every chart, map and diagram, `:contained`), the Sparkline and the shared Legend, with registered layer kinds and catalogs ([macaw_frame's spec](https://github.com/dcoai/macaw_frame/blob/main/spec/README.md), #334). It supersedes the earlier plan of `Visualize.Macaw.*` inside visualize (visualize#946);
 - **metresis:** dashboard and panel components, plus its shaping functions, so remote hosts can draw them (metresis#556);

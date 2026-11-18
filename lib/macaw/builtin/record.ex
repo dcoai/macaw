@@ -226,5 +226,9 @@ defmodule Macaw.Builtin.Record do
      ]}
   end
 
-  defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+  # Text escaped as iodata to splice into the markup, never flattened per field (#408).
+  defp escape(text) do
+    {:safe, escaped} = Phoenix.HTML.html_escape(text)
+    escaped
+  end
 end

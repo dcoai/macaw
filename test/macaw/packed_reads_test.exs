@@ -238,7 +238,7 @@ defmodule Macaw.PackedReadsTest do
     Keyword.put(opts, :schemas, %{"rows" => schema})
   end
 
-  @tag verifies: "builtins-packed-reads"
+  @tag verifies: ["builtins-packed-reads", "builtins-per-render"]
   test "every built-in renders the bytes it did reading row maps, over the pinned corpus" do
     pinned = Renders.pinned()
     now = Renders.digests()

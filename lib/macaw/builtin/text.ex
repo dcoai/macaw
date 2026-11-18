@@ -43,32 +43,60 @@ defmodule Macaw.Builtin.Text do
   @doc """
   The role `field`'s schema gives a state (macaw_data spec/01 §1.6): a theme's word, `neutral`
   for a state with none, for no state, for no schema, and for a word that spells no class. A
-  theme's own word is kept, as a class it may style.
+  theme's own word is kept, as a class it may style. It is `roles/2` of the schema and field
+  asked of the state.
   """
   @spec role(Schema.t() | nil, String.t(), term()) :: String.t()
-  def role(%Schema{} = schema, field, state) when state != nil do
-    with {:ok, roles} <- Schema.fetch(schema, field, :status),
-         role when is_binary(role) <- Map.get(roles, value(state)),
-         true <- Regex.match?(@role, role) do
-      role
-    else
-      _none -> "neutral"
+  def role(schema, field, state), do: roles(schema, field).(state)
+
+  @doc """
+  `role/3` of `field` as a function of the state, its roles read from the schema and judged
+  once, so a component drawing many states builds them once per render (#408), not once
+  per state.
+  """
+  @spec roles(Schema.t() | nil, String.t()) :: (term() -> String.t())
+  def roles(%Schema{} = schema, field) do
+    roles =
+      case Schema.fetch(schema, field, :status) do
+        {:ok, %{} = roles} ->
+          for {spelled, role} <- roles,
+              is_binary(role) and Regex.match?(@role, role),
+              into: %{},
+              do: {spelled, role}
+
+        _none ->
+          %{}
+      end
+
+    fn
+      nil -> "neutral"
+      state -> Map.get(roles, value(state), "neutral")
     end
   end
 
-  def role(_schema, _field, _state), do: "neutral"
+  def roles(nil, _field), do: fn _state -> "neutral" end
 
   @doc """
   A state's words, so color is never the only cue: its display name from the schema, else
-  its spelling, and an en dash for no state.
+  its spelling, and an en dash for no state. It is `words/2` of the schema and field asked
+  of the state.
   """
   @spec words(Schema.t() | nil, String.t(), term()) :: String.t()
-  def words(_schema, _field, nil), do: "–"
+  def words(schema, field, state), do: words(schema, field).(state)
 
-  def words(%Schema{} = schema, field, state),
-    do: Map.get(Schema.value_names(schema, field), value(state), value(state))
+  @doc """
+  `words/3` of `field` as a function of the state, its display names read from the schema
+  once, so a component drawing many states reads them once per render (#408).
+  """
+  @spec words(Schema.t() | nil, String.t()) :: (term() -> String.t())
+  def words(schema, field) do
+    names = if schema, do: Schema.value_names(schema, field), else: %{}
 
-  def words(nil, _field, state), do: value(state)
+    fn
+      nil -> "–"
+      state -> Map.get(names, value(state), value(state))
+    end
+  end
 
   @doc """
   A value as a built-in component writes it: a time as ISO 8601, whole seconds without a

@@ -1,4 +1,4 @@
-# The built-in renders pinned by SHA-256 (test/support/renders.ex): the table's written from the code before #382 changed it, the ordered tables, the other built-ins and the whole surfaces from the code before #381.
+# The built-in renders pinned by SHA-256 (test/support/renders.ex): the table's written from the code before #382 changed it, the ordered tables, the other built-ins and the whole surfaces from the code before #381. The 1,000-row status grid and feed with a schema from the code before #408.
 table/maps/s0/socketless/live 2ec8079943491f56c4f7796050002b4322c3b27d942e83f3a8d039dc4e947f70
 table/maps/s0/socketless/capped 259bb3a05573e9b1d37200b3529975afd14f5e7f04ceee74332883a50691e596
 table/maps/s0/live/live 2ec8079943491f56c4f7796050002b4322c3b27d942e83f3a8d039dc4e947f70
@@ -3825,6 +3825,10 @@ meter/1000 b2d3757b91daccaa6318527aa161c219710b56168573112e1acb7e44f790f07b
 feed/1000 78c1786d4765b8103196a9e86a9d5ac4a29533042cfa59bec01b298127191d0c
 record/1000 7b49042480ba571322de8ae3fc008ea86b02442712683ec7eb5c1a6e92af63e5
 status_grid/1000 cc71e0f59f29b042b3812be723120764744fee3691fd8195bf49897f519e5185
+status_grid/1000/schema/delivered 7cc25aec5e532649fb185e5d1c645c49077ca5d56c6c6c2fb82e3d41f6a193f8
+feed/1000/schema/delivered e2f51cacc3ed5e17d0ea1b7a7d5699e20999bb7f091e6dab5e64f06474958787
+status_grid/1000/schema/by-name 7cc25aec5e532649fb185e5d1c645c49077ca5d56c6c6c2fb82e3d41f6a193f8
+feed/1000/schema/by-name ea5f0a4007e229a35b4d0541db116b9b70b94353ffde698af3bbd930da8d1155
 surface//c1000/socketless 0e701569b3b53a9c6bb730680ea69b9825ca61cc0f6f66a99d515ec60251e896
 surface//c1000/live 0e701569b3b53a9c6bb730680ea69b9825ca61cc0f6f66a99d515ec60251e896
 surface//c6/socketless b14713b04b90d8b23e695520708ebff199c3c722413fba190b1bf13547ddc4ce

@@ -116,7 +116,11 @@ defmodule Macaw.Builtin.StatusGrid do
   # On a surface the required roles are always bound (validation refuses a cell without
   # them); rendered alone, as the kit does, a role reads the column of its own name.
   # Each role's column is read once from the delivery's packed table (#381), and no row is
-  # built: the tiles are the rows' indexes, ordered by the name column's values.
+  # built: the tiles are the rows' indexes, ordered by the name column's values. What every
+  # tile shares is built once per render (#408): the id prefix, checked once by
+  # `Context.id/2` (`"<instance>-s"`, then `-` and the base64url spelling, which needs no
+  # check of its own), the status's roles and words, and the detail's unit; each value's
+  # text is escaped as iodata, never flattened.
   defp render_grid(table, %{context: context, settings: settings}) do
     name = Context.field(context, "rows", "name") || "name"
     status = Context.field(context, "rows", "status") || "status"
@@ -126,10 +130,13 @@ defmodule Macaw.Builtin.StatusGrid do
 
     columns = %{
       name: Columns.read(table, name),
-      status: {status, Columns.read(table, status)},
-      detail: detail && {detail, Columns.read(table, detail)},
+      status: Columns.read(table, status),
+      detail: detail && {Columns.read(table, detail), unit(context, detail)},
       # The selection the context carries (spec/03 §1.7.7), `nil` with none.
-      selection: Selection.read(context, table)
+      selection: Selection.read(context, table),
+      role: Text.roles(schema, status),
+      words: Text.words(schema, status),
+      id: Context.id(context, "s") <> "-"
     }
 
     {:safe,
@@ -142,62 +149,100 @@ defmodule Macaw.Builtin.StatusGrid do
        "<ul>",
        table
        |> ordered(name, columns.name, schema)
-       |> Enum.map(&tile(&1, columns, schema, context)),
+       |> Enum.map(&tile(&1, columns)),
        "</ul></div>"
      ]}
   end
 
   # The tiles in the name field's order, compared by its type as a source orders
   # (`Macaw.Data.Source.Order.sort_with/4` over the rows' indexes); with no schema to order
-  # by, as delivered.
+  # by, as delivered. Names already in that order, as a source keeping its rows by name
+  # delivers them, are not sorted again: a stable sort of them is their order (#408).
   defp ordered(table, _name, _names, nil), do: Enum.to_list(0..(Table.size(table) - 1)//1)
 
   defp ordered(table, name, names, %Schema{} = schema) do
     indexes = Enum.to_list(0..(Table.size(table) - 1)//1)
+    read = fn i, _field -> Columns.at(names, i) end
 
-    case Order.sort_with(indexes, [{name, :asc}], schema, fn i, _field -> Columns.at(names, i) end) do
-      {:ok, sorted} -> sorted
-      {:error, _faults} -> indexes
+    cond do
+      Order.faults([{name, :asc}], schema) != [] -> indexes
+      in_order?(indexes, key(schema, name), read, nil) -> indexes
+      true -> elem(Order.sort_with(indexes, [{name, :asc}], schema, read), 1)
     end
   end
 
-  defp tile(i, columns, schema, context) do
+  # The name field's sort key, as `Macaw.Data.Source.Order` keys it: its type's, a
+  # category's under its declared order.
+  defp key(schema, name) do
+    {:ok, type} = Schema.fetch(schema, name, :type)
+
+    case Schema.fetch(schema, name, :order) do
+      {:ok, states} when type == :category -> Order.key(type, states)
+      _none -> Order.key(type)
+    end
+  end
+
+  # Whether the indexes' keys rise, ties kept, every value before every gap, as a stable
+  # ascending sort leaves them: `last` is the last key read, `:gap` once one was a gap.
+  defp in_order?([], _key, _read, _last), do: true
+
+  defp in_order?([i | rest], key, read, last) do
+    case {key.(read.(i, nil)), last} do
+      {nil, _last} -> in_order?(rest, key, read, :gap)
+      {_k, :gap} -> false
+      {k, nil} -> in_order?(rest, key, read, {k})
+      {k, {previous}} when k >= previous -> in_order?(rest, key, read, {k})
+      {_k, _previous} -> false
+    end
+  end
+
+  defp tile(i, columns) do
     thing = Text.value(Columns.at(columns.name, i))
-    {status, states} = columns.status
-    state = Columns.at(states, i)
+    state = Columns.at(columns.status, i)
     mark = Selection.at(columns.selection, i)
 
     [
       ~s(<li class="mw-status-tile mw-status-),
-      Text.role(schema, status, state),
+      columns.role.(state),
       Selection.class(mark),
       ~s(" id="),
-      Context.id(context, "s-" <> Base.url_encode64(thing, padding: false)),
+      columns.id,
+      Base.url_encode64(thing, padding: false),
       ?",
       Selection.current(mark),
       ~s(><p class="mw-status-name">),
       escape(thing),
       ~s(</p><p class="mw-status-state">),
-      escape(Text.words(schema, status, state)),
+      escape(columns.words.(state)),
       "</p>",
-      detail(i, columns.detail, context),
+      detail(i, columns.detail),
       "</li>"
     ]
   end
 
-  defp detail(_i, nil, _context), do: []
+  # The detail's unit, its display symbol escaped and spaced from the value, once per render.
+  defp unit(context, detail) do
+    case Text.unit(context, "rows", detail) do
+      nil -> []
+      unit -> [" ", escape(unit)]
+    end
+  end
 
-  defp detail(i, {field, values}, context) do
+  defp detail(_i, nil), do: []
+
+  defp detail(i, {values, unit}) do
     case Columns.at(values, i) do
       nil ->
         []
 
       value ->
-        unit = Text.unit(context, "rows", field)
-        shown = if unit, do: "#{Text.value(value)} #{unit}", else: Text.value(value)
-        [~s(<p class="mw-status-detail">), escape(shown), "</p>"]
+        [~s(<p class="mw-status-detail">), escape(Text.value(value)), unit, "</p>"]
     end
   end
 
-  defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+  # Text escaped as iodata to splice into the markup, never flattened per tile (#408).
+  defp escape(text) do
+    {:safe, escaped} = Phoenix.HTML.html_escape(text)
+    escaped
+  end
 end

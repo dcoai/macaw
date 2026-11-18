@@ -361,7 +361,7 @@ defmodule Macaw.Test.Renders do
           context
 
       {"#{cname}/#{dname}/s#{s}/b#{b}/#{xname}/#{drawn}", fn -> render(module, opts) end}
-    end ++ thousand_builtins()
+    end ++ thousand_builtins() ++ thousand_with_schema()
   end
 
   # Each of the other built-ins over the 1,000 rows.
@@ -390,6 +390,47 @@ defmodule Macaw.Test.Renders do
 
       {"#{name}/1000", fn -> render(module, opts) end}
     end)
+  end
+
+  @tiles_schema Schema.new!(%{
+                  "host" => %{type: :category, identity: true, label: "Host"},
+                  "seen" => %{type: :time},
+                  "ms" => %{type: :number, unit: "ms"},
+                  "state" => %{
+                    type: :category,
+                    values: [%{value: "up", name: "Up"}, %{value: "down", name: "Down"}, "x"],
+                    status: %{"up" => :good, "down" => :bad, "x" => "Not A Class"}
+                  }
+                })
+
+  # The status grid and the feed over 1,000 rows with a schema (#408): the status's roles
+  # and display names, a word that spells no class, the detail's unit, and the names
+  # delivered in their order and out of it.
+  defp thousand_with_schema do
+    types = Map.put(@types, "state", :category)
+
+    rows =
+      for {row, i} <- Enum.with_index(thousand_rows()),
+          do: Map.merge(row, %{"state" => Enum.at(["up", "down", "x", "y", nil], rem(i, 5))})
+
+    in_order = Enum.sort_by(rows, & &1["host"])
+
+    for {dname, rows} <- [{"delivered", rows}, {"by-name", in_order}],
+        {name, module, settings, binding} <- [
+          {"status_grid", Macaw.Builtin.StatusGrid, %{"label" => "Hosts"},
+           %{"name" => "host", "status" => "state", "detail" => "ms"}},
+          {"feed", Macaw.Builtin.Feed, %{"limit" => 1000},
+           %{"t" => "seen", "title" => "host", "body" => "ms", "level" => "state"}}
+        ] do
+      opts = [
+        settings: settings,
+        bindings: %{"rows" => binding},
+        schemas: %{"rows" => @tiles_schema},
+        deliveries: %{"rows" => Delivery.new!(rows, types: types)}
+      ]
+
+      {"#{name}/1000/schema/#{dname}", fn -> render(module, opts) end}
+    end
   end
 
   @doc "The 1,000-row table's rows, as maps: a host each, `ms` nil every seventh row."

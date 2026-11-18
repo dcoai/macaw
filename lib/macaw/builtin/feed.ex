@@ -132,20 +132,22 @@ defmodule Macaw.Builtin.Feed do
   # On a surface the required roles are always bound (validation refuses a cell without
   # them); rendered alone, as the kit does, a role reads the column of its own name.
   # The newest `limit` rows' columns are read from the delivery's packed table (#381), each
-  # role's column once, and no row is built.
+  # role's column once, and no row is built. The level's roles and words are built once per
+  # render (#408), and each value's text is escaped as iodata, never flattened.
   defp render_feed(table, %{context: context, settings: settings}) do
     shown = Table.slice(table, 0, settings["limit"])
+
+    schema = Map.get(context.schemas, "rows")
 
     fields = %{
       t: Columns.read(shown, Context.field(context, "rows", "t") || "t"),
       title: Columns.read(shown, Context.field(context, "rows", "title") || "title"),
       body: role(shown, Context.field(context, "rows", "body")),
-      level: level_role(shown, Context.field(context, "rows", "level")),
+      level: level_role(shown, Context.field(context, "rows", "level"), schema),
       # The selection the context carries (spec/03 §1.7.7), `nil` with none.
       selection: Selection.read(context, shown)
     }
 
-    schema = Map.get(context.schemas, "rows")
     heading = Context.heading(context, 0)
 
     {:safe,
@@ -164,7 +166,7 @@ defmodule Macaw.Builtin.Feed do
          else: []
        ),
        "<ol>",
-       items(0, Table.size(shown), fields, schema),
+       items(0, Table.size(shown), fields),
        "</ol></div>"
      ]}
   end
@@ -172,52 +174,46 @@ defmodule Macaw.Builtin.Feed do
   defp role(_table, nil), do: nil
   defp role(table, field), do: Columns.read(table, field)
 
-  defp level_role(_table, nil), do: nil
-  defp level_role(table, field), do: {field, Columns.read(table, field)}
+  # The level's column, and its roles and words as functions of a state, built once.
+  defp level_role(_table, nil, _schema), do: nil
+
+  defp level_role(table, field, schema),
+    do: {Columns.read(table, field), Text.roles(schema, field), Text.words(schema, field)}
 
   # The items in delivered order, walked with a counter.
-  defp items(i, size, _fields, _schema) when i == size, do: []
+  defp items(i, size, _fields) when i == size, do: []
+  defp items(i, size, fields), do: [item(i, fields) | items(i + 1, size, fields)]
 
-  defp items(i, size, fields, schema),
-    do: [item(i, fields, schema) | items(i + 1, size, fields, schema)]
-
-  defp item(i, fields, schema) do
-    time = Text.value(Columns.at(fields.t, i))
+  defp item(i, fields) do
+    time = escape(Text.value(Columns.at(fields.t, i)))
     mark = Selection.at(fields.selection, i)
 
     [
       ~s(<li class="mw-feed-item),
-      level_class(i, fields.level, schema),
+      level_class(i, fields.level),
       Selection.class(mark),
       ?",
       Selection.current(mark),
       ~s(><time datetime="),
-      escape(time),
+      time,
       ~s(">),
-      escape(time),
+      time,
       ~s(</time><p class="mw-feed-title">),
       escape(Text.value(Columns.at(fields.title, i))),
       "</p>",
-      level(i, fields.level, schema),
+      level(i, fields.level),
       body(i, fields.body),
       "</li>"
     ]
   end
 
-  defp level_class(_i, nil, _schema), do: []
+  defp level_class(_i, nil), do: []
+  defp level_class(i, {values, role, _words}), do: [" mw-feed-", role.(Columns.at(values, i))]
 
-  defp level_class(i, {field, values}, schema),
-    do: [" mw-feed-", Text.role(schema, field, Columns.at(values, i))]
+  defp level(_i, nil), do: []
 
-  defp level(_i, nil, _schema), do: []
-
-  defp level(i, {field, values}, schema) do
-    [
-      ~s(<p class="mw-feed-level">),
-      escape(Text.words(schema, field, Columns.at(values, i))),
-      "</p>"
-    ]
-  end
+  defp level(i, {values, _role, words}),
+    do: [~s(<p class="mw-feed-level">), escape(words.(Columns.at(values, i))), "</p>"]
 
   defp body(_i, nil), do: []
 
@@ -228,5 +224,9 @@ defmodule Macaw.Builtin.Feed do
     end
   end
 
-  defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+  # Text escaped as iodata to splice into the markup, never flattened per item (#408).
+  defp escape(text) do
+    {:safe, escaped} = Phoenix.HTML.html_escape(text)
+    escaped
+  end
 end
