@@ -332,9 +332,10 @@ defmodule Macaw.State do
 
   @doc """
   The selection a cell is handed, in its own fields (spec/03 §1.7): `{:ok, selection}`,
-  or `:error` for a cell the selection isn't handed to. It is handed to each `:contained`
-  cell whose slots' sources declare identity fields, through its `bound/3` transition as
-  `bound(value, "selection", selection)`, and `affected/2` renders those cells again when
+  or `:error` for a cell the selection isn't handed to. It is handed to each cell whose
+  slots' sources declare identity fields: a `:contained` one through its `bound/3`
+  transition as `bound(value, "selection", selection)`, a `:pure` one in its context's
+  `selection` (spec/03 §1.7.7), and `affected/2` renders those cells again when
   `selection` changes.
 
   The selection is `nil`, nothing selected, or one entry per field of the identity, in

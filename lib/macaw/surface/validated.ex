@@ -26,10 +26,11 @@ defmodule Macaw.Surface.Validated do
   slots a change of it fetches again and the cells it renders again, in reading order, so
   `Macaw.State.affected/2` reads the changed names' entries and walks nothing.
 
-  `identities` is each cell the selection is handed to (spec/03 §1.7), a `:contained`
-  cell whose slots' sources declare identity fields: its identity fields by their
-  canonical names through the surface's `links` (spec/03 §7), `%{cell => %{canonical =>
-  [field]}}`, each list in name order.
+  `identities` is each cell the selection is handed to (spec/03 §1.7, §1.7.7), a cell
+  whose slots' sources declare identity fields, `:contained` (through `bound/3`) or
+  `:pure` (in its context): its identity fields by their canonical names through the
+  surface's `links` (spec/03 §7), `%{cell => %{canonical => [field]}}`, each list in name
+  order.
 
   `events` is each cell by its instance id with what reading and applying its events
   needs (spec/03 §1.6), built here once: its declared events, the standard states it
@@ -231,10 +232,11 @@ defmodule Macaw.Surface.Validated do
     end)
   end
 
-  # Each cell the selection is handed to (spec/03 §1.7): a contained cell, its slots'
-  # identity fields grouped by their canonical names through the links.
+  # Each cell the selection is handed to (spec/03 §1.7, §1.7.7): a contained cell through
+  # `bound/3`, a pure one in its context; its slots' identity fields grouped by their
+  # canonical names through the links.
   defp identities(cells, links) do
-    for {name, %{declarations: %{isolation: :contained}} = cell} <- cells,
+    for {name, cell} <- cells,
         fields =
           for(
             {_slot, %{description: %{schema: schema}}} <- cell.slots,

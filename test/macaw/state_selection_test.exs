@@ -1,6 +1,6 @@
 defmodule Macaw.StateSelectionTest do
   # The selection handed to a cell's fields (spec/03 §1.7), through the surface's links
-  # (spec/03 §7): written in canonical names, and handed to each contained cell reading it
+  # (spec/03 §7): written in canonical names, and handed to each cell reading it
   # in its own identity fields, in macaw_frame 05 §7.1's shape.
   use ExUnit.Case, async: true
 
@@ -178,8 +178,9 @@ defmodule Macaw.StateSelectionTest do
     # The pairs cell has no field of service: none of its rows can hold it.
     assert State.selection(picked, "c") == {:ok, nil}
 
-    # A pure cell and one with no identity field are handed none.
-    assert State.selection(picked, "table") == :error
+    # A pure cell over an identity is handed it too, for its context (§1.7.7); a cell with
+    # no identity field is handed none.
+    assert State.selection(picked, "table") == {:ok, [%{fields: ["name"], value: "api"}]}
     assert State.selection(picked, "plain") == :error
     assert State.selection(picked, "nope") == :error
 
@@ -222,14 +223,14 @@ defmodule Macaw.StateSelectionTest do
 
     assert State.affected(st, ["selection"]) == %{
              fetch: [],
-             render: ["picker", "a", "b", "c", "both"]
+             render: ["picker", "a", "b", "c", "both", "table"]
            }
 
-    # A surface with no contained cell over an identity renders nothing again for it.
+    # A surface with no cell over an identity renders nothing again for it.
     plain =
       validated(
-        cells: %{"table" => %{component: "macaw.table", source: "names"}},
-        layout: {:stack, order: ["table"]},
+        cells: %{"plain" => %{component: "test.picks", source: "plain"}},
+        layout: {:stack, order: ["plain"]},
         links: %{}
       )
 

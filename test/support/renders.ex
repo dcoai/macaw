@@ -32,13 +32,15 @@ defmodule Macaw.Test.Renders do
 
     {:ok, context} =
       Context.new(
-        mode: Keyword.get(opts, :mode, :socketless),
-        instance: Keyword.get(opts, :instance, "t1"),
-        size: {600, 320},
-        now: @now,
-        bindings: Keyword.get(opts, :bindings, %{}),
-        schemas: Keyword.get(opts, :schemas, %{}),
-        link: Keyword.get(opts, :link)
+        [
+          mode: Keyword.get(opts, :mode, :socketless),
+          instance: Keyword.get(opts, :instance, "t1"),
+          size: {600, 320},
+          now: @now,
+          bindings: Keyword.get(opts, :bindings, %{}),
+          schemas: Keyword.get(opts, :schemas, %{}),
+          link: Keyword.get(opts, :link)
+        ] ++ Keyword.take(opts, [:selection])
       )
 
     {:ok, assigns} =

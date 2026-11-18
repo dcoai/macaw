@@ -253,6 +253,7 @@ the table, status grid, stat, meter, record and feed render 1,000 packed rows bu
 - **Declarations:** one slot, `rows`, of whole rows, with one optional role, `columns` (`many`, any type): the fields shown, in the order bound (`fields: %{"columns" => ["host", "p50"]}`). Being a role, each field is checked against the source's schema at validation ([06 §3.4](06-pages.md#pages-surface-validate)), so a field the source lacks is a fault at its path before any data flows; unbound, every column of the delivered table shows. Events `"sort"` and `"select"`; **default actions** ([03 §1.3](03-state.md#state-default-actions)): `sort` sets `sort` from `{:event, [:value, "sort"]}` and `order` from `{:event, [:value, "order"]}`, so a table sorts with no declarations; `writes: %{"selection" => :identity}`; `observes: [:activate, :select]`; reading load `:scan`. **Its order** (`order/2`, [macaw_component 01 §1.4](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-budget)): with `sort` naming a field, the rows slot asks for `[{sort, :asc | :desc}]` in its `order` direction, and `[]` without one, so a delivery capped at its budget holds the first rows in that order (spec/06 §3.5).
 - **Budget:** the rows its declared height shows at `2rem` (32 px) a row, times four for scrolling, at least 10.
 - **Markup:** a `<table class="mw-table">` with its `<caption>`; a header row of `<th scope="col">`, one per column shown (the `columns` bound, else the delivered table's columns in its column order: name order for rows given as maps), each a real `<button type="button">` emitting `sort`, its `value` attribute the field and its event's value the sort a click gives, `%{"sort" => field, "order" => next}`: `"desc"` on the column sorted ascending, else `"asc"`, computed at render from the current settings so two plain `set`s flip the order with no conditional (the event through `Macaw.Component.Client.event/3`, [03 §1.6](03-state.md#state-wire), so it emits in `:live` and `:socketless` and not in `:neutral` or `:print`), or, where `Client.link/3` answers an `href` for the event (`:socketless` with the host's `links:`, [03 §3.3](03-state.md#state-persistence-links)), an `<a href>` to the sorted view in its place, carrying no event wire; its text the field's label from the source's schema, with its unit after it in parentheses when it has one, written as its display symbol with its annotations rather than its UCUM code (`Temperature (°C)` for `Cel`, `Request rate (request/s)` for `{request}/s`, the code itself only where it has no symbol; `Macaw.Builtin.Text.heading/3`, over `Context.label/3`, `Context.unit/3` and macaw_data's [display symbol](https://github.com/dcoai/macaw_data/blob/main/spec/03-units.md#units-symbol), the field's name when the schema gives no label), and the sorted column's `<th>` carrying `aria-sort` (`ascending` or `descending`); a row per delivered row, sorted when `sort` names a column (nil last, ties in delivered order), each `<td>` the value as text, `nil` empty; with an `identity` field, each row's first shown cell holds a `<button type="button">` named `Select` and the identity, emitting `select` with the row's identity as the term it is (`%{identity => value}`: a string, a number, a boolean or a `DateTime` as it is, an atom as its spelling, as a `:category` reads it, and a value no state type holds, such as a `Date`, as its spelling), and the same term as the value, which `Client.event/3` writes for the wire and `State.event/3` reads back (#292), so a selection equals the row's identity; and the row's id is `Context.id/2` of `r-` and the identity's spelling, base64url-encoded so any identity makes an id, so ids are stable; a `capped` or `stale` table draws its notice above its rows, and any other non-live state its notice alone.
+- **The selection** ([03 §1.7.7](03-state.md#state-selection-pure)): handed one in its context, the `<tr>` of the row holding it (`Context.selected?/2`) gains the class `mw-selected` and `aria-current="true"`, and every other row's `mw-muted`; its stylesheet outlines the one and fades the others. With none, nothing is read or written for it; with one, its fields' columns are read once from the packed table and each row is matched on a map of those fields alone, never built whole.
 - **Stylesheet:** one static sheet, `Macaw.Builtin.Table.stylesheet/0`, served from `'self'` at `stylesheet_path/0`, its content address, as the grid's is ([06 §3.3](06-pages.md#pages-grid)): rules for the table, its caption, cells, header and select buttons, header links, and the sorted column's mark (`aria-sort`'s ▲ or ▼). Every color is a theme custom property with the default theme's value as its fallback ([macaw_layers 04 §6](https://github.com/dcoai/macaw_layers/blob/main/spec/04-themes.md#themes-delivery)); it has no `url(` and no `@import`.
 - **It passes `macaw_component`'s kit**, the core being the contract's first implementer ([macaw_component 00 §3](https://github.com/dcoai/macaw_component/blob/main/spec/00-overview.md#component-order)).
 - **Its rows cost the row's own work** (#382): a table draws every row of every render, so what is the same for every row is built once per render. The select event's instance and name are encoded once (`Macaw.Component.Client.events/2`) and each row's event attributes come from its value and identity alone (`Client.row_event/2`, [macaw_component 02 §8.3](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-client-events)), the same bytes as `Client.event/3`'s; the row id's prefix is checked once by `Context.id/2`, the base64url spelling after it needing no check; each cell's escaped text is spliced into the markup as iodata, never flattened to a binary of its own; and a row's cells are walked once, with no index list. Each column is read once from the delivery's packed table, its cells' text escaped as it is read (§6). **Its sort is the delivery's order when that is the table's:** a delivery not stopped short (`served.capped` false) whose rows a source or the runtime put in the slot's order (`served.ordered`, the table's `order/2`), by a field whose order's keys are the table's (a `:time`'s instant, a `:number`'s value, a `:text`'s string, or a `:category`'s spelling where its schema declares no order of its values), is drawn in its order with no sort; any other is sorted in one pass over its sort column's values, by row index, never by row. The rendered bytes are the same as when each row was built whole and every render sorted.
@@ -263,6 +264,14 @@ the table's render is byte-identical to the one each row built whole, pinned by 
 
 ```test:table-render-cost
 rendering a 1,000-row table costs a bounded count of reductions and of allocated heap words, under what building each row's event whole cost
+```
+
+```test:table-selection
+handed a selection, the table's row holding it is mw-selected with aria-current and every other mw-muted, its id kept, in a table with an identity and one without; a row matches as Context.selected?/2 matches it, an atom as its spelling and a composite by every field; its stylesheet carries both rules
+```
+
+```test:table-selection-cost
+a selection over a 1,000-row table marks one row and mutes the rest at a bounded count of reductions over the render with none, and bounded reductions and heap words in all
 ```
 
 ```test:table-ordered-delivery
@@ -305,6 +314,7 @@ the table renders a caption, scoped header buttons that sort, each carrying the 
   - **the detail** is its value as text, with its unit's display symbol after it (`Macaw.Builtin.Text.unit/3`, §6.1), and nothing for `nil`;
   - **the tile's id** is `Context.id/2` of `s-` and the name's spelling, base64url-encoded, so ids are stable;
   - a `capped` or `stale` grid draws its notice above its tiles, any other non-live state its notice alone, and a live slot with no rows draws `no_data`.
+- **The selection** ([03 §1.7.7](03-state.md#state-selection-pure)): handed one in its context, the `<li>` of the tile whose row holds it (`Context.selected?/2`) gains the class `mw-selected` and `aria-current="true"`, and every other tile's `mw-muted`; its stylesheet outlines the one and fades the others. With none, nothing is read or written for it.
 - **Stylesheet:** one static sheet, `Macaw.Builtin.StatusGrid.stylesheet/0`, served from `'self'` at `stylesheet_path/0`, its content address: the grid, its tiles, and a rule per built-in status role (`good`, `warning`, `bad`, `info`, `neutral`, `roles/0`), each a theme custom property with the default theme's value as its fallback ([macaw_layers 04 §6](https://github.com/dcoai/macaw_layers/blob/main/spec/04-themes.md#themes-delivery)); it has no `url(` and no `@import`.
 - **It passes `macaw_component`'s kit.**
 
@@ -314,6 +324,10 @@ the status grid's parameter, roles, reading load and budget are as declared and 
 
 ```test:status-grid-markup
 the status grid renders one tile per row in the name field's order, each tile's role from the schema's status (neutral without one or for a word that spells no class), the state's display words or spelling always, the detail with its unit's symbol, stable ids, a heading only with a label, no inline style, and its notice when not live; it passes the component kit
+```
+
+```test:status-grid-selection
+handed a selection, the status grid's tile holding it is mw-selected with aria-current and every other mw-muted; its stylesheet carries both rules
 ```
 
 ```test:status-grid-stylesheet
@@ -377,6 +391,7 @@ the meter renders a native meter named by its heading, with its value and range,
 - **Order and budget:** with no `identity`, one row, oldest first for `first` and newest first for `last`, by the `t` role ([06 §3.5](06-pages.md#pages-surface-fetch)); with one, every row up to the host's ceiling, in no order.
 - **The row:** by `identity`, the row whose identity field's value is written as that text, `no_data` for none, and `invalid` for a schema with no single identity field, since a composite identity has no one value to look up by; else the row the order put first. `last` with no time field, neither bound nor the schema's window field, draws `invalid` rather than call an arbitrary row the last.
 - **Markup:** a `<div class="mw-record">`; the `label` as a heading at the context's level (`Context.heading/2`), of class `mw-record-label`, when given; a `<dl>` of each field's `<dt>`, its label and unit's display symbol (`Macaw.Builtin.Text.heading/3`), and its `<dd>`, the value as the table writes it (`Macaw.Builtin.Text.value/1`), `nil` empty. **A picked row that is the whole answer draws no notice:** it asks for one row, so its cell is `capped`, but with no `identity`, `served.capped` false and `served.ordered` not `:sample`, nothing is missing. A row looked up by `identity` may have been past the cap, so it keeps the notice above its list, as a sample, a source's own `capped` and `stale` do; any other non-live state draws its notice alone.
+- **The selection** ([03 §1.7.7](03-state.md#state-selection-pure)): handed one in its context, the `<div class="mw-record">` gains the class `mw-selected` and `aria-current="true"` when its row holds it (`Context.selected?/2`), and `mw-muted` when it doesn't; its stylesheet outlines the one and fades the other. With none, nothing is read or written for it.
 - **Stylesheet:** one static sheet, `Macaw.Builtin.Record.stylesheet/0`, as the stat's (§6.3).
 - **It passes `macaw_component`'s kit.**
 
@@ -392,6 +407,10 @@ on a surface, first and last are the oldest and newest row from a source that or
 the record renders a definition list of labels and unit symbols, values as the table writes them, a gap empty, a heading only with a label, no inline style; the fields role chooses the fields and their order; no matching identity draws no_data, and no single identity field invalid; a picked row draws no notice, while a sample, a capped source, a lookup and stale keep theirs, and other states draw the notice alone; it passes the component kit
 ```
 
+```test:record-selection
+handed a selection, the record is mw-selected with aria-current when its row holds it and mw-muted when it doesn't; its stylesheet carries both rules
+```
+
 ```test:record-stylesheet
 the record's stylesheet has a rule for every element it emits, every color a theme property, no url( and no @import, and its path is its content's address
 ```
@@ -403,6 +422,7 @@ the record's stylesheet has a rule for every element it emits, every color a the
 - **Declarations:** one slot, `rows`, with four roles, each checked against the source's schema at validation ([06 §3.4](06-pages.md#pages-surface-validate)): `t` (`:time`, `window: true`), when; `title` (`:text` or `:category`), what happened; `body` (`:text`, optional); `level` (`:category`, optional), how much it matters. Reading load `:scan`; no events and no writes.
 - **Order and budget:** the newest `limit` rows, newest first by the `t` role ([06 §3.5](06-pages.md#pages-surface-fetch)).
 - **Markup:** a `<div class="mw-feed">`; the `label` as a heading at the context's level (`Context.heading/2`), of class `mw-feed-label`, when given; an `<ol>` of `<li class="mw-feed-item">`, each a `<time datetime>` of the row's time, written as the table writes it, a `<p class="mw-feed-title">`, and a `<p class="mw-feed-body">` when it has one. **A level** adds the class `mw-feed-<role>`, the role its schema's `status` gives it, `neutral` without one (as the status grid's, §6.2), and a `<p class="mw-feed-level">` of its words, so color is never the only cue. **The newest `limit` are the whole answer:** its cell is `capped` when there are more, but nothing it asked for is missing, so it draws no notice unless the source cut its rows before they were ordered (`:sample`) or says it stopped short. `stale` draws its notice above the list, any other non-live state its notice alone, and a live slot with no rows draws `no_data`.
+- **The selection** ([03 §1.7.7](03-state.md#state-selection-pure)): handed one in its context, the `<li>` of the item whose row holds it (`Context.selected?/2`) gains the class `mw-selected` and `aria-current="true"`, and every other item's `mw-muted`; its stylesheet outlines the one and fades the others. With none, nothing is read or written for it.
 - **Stylesheet:** one static sheet, `Macaw.Builtin.Feed.stylesheet/0`, as the stat's (§6.3), with a rule per built-in status role.
 - **It passes `macaw_component`'s kit.**
 
@@ -412,6 +432,10 @@ the feed's parameters, roles, reading load, order, budget and membership are as 
 
 ```test:feed-reads
 on a surface, the feed holds the newest limit rows, newest first, from a source that orders and one that doesn't, with no capped notice; a sample and a source's own capped keep the notice
+```
+
+```test:feed-selection
+handed a selection, the feed's item holding it is mw-selected with aria-current and every other mw-muted; its stylesheet carries both rules
 ```
 
 ```test:feed-markup

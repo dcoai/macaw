@@ -102,7 +102,14 @@ defmodule Macaw.StateAffectedTest do
             %{slot: slot, params: Map.values(binding.bound), state: bound, windowed: windowed}
           end
 
-        %{cell: cell, settings: Map.values(built.bound), slots: slots}
+        # The selection is handed to a cell, pure or contained, whose slots' sources
+        # declare identity fields (spec/03 §1.7, §1.7.7).
+        identity =
+          Enum.any?(built.slots, fn {_slot, binding} ->
+            Enum.any?(binding.description.schema.fields, fn {_f, d} -> d[:identity] == true end)
+          end)
+
+        %{cell: cell, settings: Map.values(built.bound), slots: slots, identity: identity}
       end
 
     fetch =
@@ -113,9 +120,10 @@ defmodule Macaw.StateAffectedTest do
           do: {cell, slot.slot}
 
     render =
-      for %{cell: cell, settings: settings} <- reads,
+      for %{cell: cell, settings: settings, identity: identity} <- reads,
           Enum.any?(settings, &(&1 in names)) or List.keymember?(fetch, cell, 0) or
-            Enum.any?(State.preferences(), &(&1 in names)),
+            Enum.any?(State.preferences(), &(&1 in names)) or
+            ("selection" in names and identity),
           do: cell
 
     %{fetch: fetch, render: render}

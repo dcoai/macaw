@@ -19,13 +19,15 @@ defmodule Macaw.Builtin.Table do
       on the column sorted ascending, else `"asc"`), the sorted column's `aria-sort`, a row
       per delivered row sorted when `sort`
       names a column (nil last, ties in delivered order), and with an `identity` field a
-      `select` button in each row's first cell and the row's id from its identity;
+      `select` button in each row's first cell and the row's id from its identity; handed
+      a selection in its context (spec/03 §1.7.7), the row holding it `mw-selected` with
+      `aria-current`, every other `mw-muted`;
     * **stylesheet:** `stylesheet/0`, served at `stylesheet_path/0`, its content address.
   """
 
   use Macaw.Component, name: "macaw.table", kinds: [:content]
 
-  alias Macaw.Builtin.{Columns, Text}
+  alias Macaw.Builtin.{Columns, Selection, Text}
   alias Macaw.Component.{Client, Context, Drawn}
   alias Macaw.Data.{Delivery, Table}
 
@@ -74,8 +76,9 @@ defmodule Macaw.Builtin.Table do
 
   @doc """
   The table's one static stylesheet: the table, its caption, cells, header and select
-  buttons and the sorted column's mark, every color a theme custom property with the
-  default theme's value as its fallback. It loads and imports nothing.
+  buttons, the sorted column's mark and the selected and muted rows, every color a theme
+  custom property with the default theme's value as its fallback. It loads and imports
+  nothing.
   """
   @spec stylesheet() :: String.t()
   def stylesheet do
@@ -93,6 +96,8 @@ defmodule Macaw.Builtin.Table do
     .mw-table th[aria-sort="descending"] button::after,.mw-table th[aria-sort="descending"] a::after{content:"\\25BC"}
     .mw-table td button{text-decoration:underline;color:var(--mw-info,#3b6fa8)}
     .mw-table button:focus-visible,.mw-table th a:focus-visible{outline:2px solid var(--mw-info,#3b6fa8);outline-offset:2px}
+    .mw-table tr.mw-selected{outline:2px solid var(--mw-info,#3b6fa8);outline-offset:-2px;font-weight:600}
+    .mw-table tr.mw-muted{opacity:0.5}
     """
   end
 
@@ -142,7 +147,10 @@ defmodule Macaw.Builtin.Table do
       cells: Enum.map(columns, &Columns.read(table, &1, fn v -> escape(Text.value(v)) end)),
       identity: identity && {identity, Columns.read(table, identity)},
       select: identity && Client.events(context, "select"),
-      id: identity && Context.id(context, "r") <> "-"
+      id: identity && Context.id(context, "r") <> "-",
+      # The selection the context carries (spec/03 §1.7.7): the columns it names, read
+      # once, and `nil` with none, so a render with nothing selected reads nothing more.
+      selection: Selection.read(context, table)
     }
 
     body =
@@ -223,10 +231,12 @@ defmodule Macaw.Builtin.Table do
         ]
 
         id = [shared.id | Base.url_encode64(spelled, padding: false)]
-        [~s(<tr id="), id, ~s(">) | cells_at(shared.cells, i, select)]
+        mark = Selection.attributes(Selection.at(shared.selection, i))
+        [~s(<tr id="), id, ?", mark, ?> | cells_at(shared.cells, i, select)]
 
       _ ->
-        ["<tr>" | cells_at(shared.cells, i, [])]
+        mark = Selection.attributes(Selection.at(shared.selection, i))
+        ["<tr", mark, ?> | cells_at(shared.cells, i, [])]
     end
   end
 

@@ -14,13 +14,14 @@ defmodule Macaw.Builtin.Record do
     * **markup:** the label as a heading, then a `<dl>`, each term the field's label and unit
       (`Macaw.Builtin.Text.heading/3`), each value as the table writes it, `nil` empty. No
       matching row draws `no_data`. `last` with no time field, or an `identity` with no single
-      identity field, draws `invalid`;
+      identity field, draws `invalid`. Handed a selection in its context (spec/03 §1.7.7),
+      the record is `mw-selected` with `aria-current` when its row holds it, else `mw-muted`;
     * **stylesheet:** `stylesheet/0`, served at `stylesheet_path/0`, its content address.
   """
 
   use Macaw.Component, name: "macaw.record", kinds: [:content]
 
-  alias Macaw.Builtin.Text
+  alias Macaw.Builtin.{Selection, Text}
   alias Macaw.Component.{Context, Drawn}
   alias Macaw.Data.{Delivery, Schema, Table}
 
@@ -84,6 +85,8 @@ defmodule Macaw.Builtin.Record do
     .mw-record dl{display:grid;grid-template-columns:minmax(6rem,max-content) 1fr;gap:0.25rem 1rem;margin:0}
     .mw-record dt{font-weight:600;color:var(--mw-neutral,#6f7480)}
     .mw-record dd{margin:0}
+    .mw-record.mw-selected{outline:2px solid var(--mw-info,#3b6fa8);outline-offset:2px}
+    .mw-record.mw-muted{opacity:0.5}
     """
   end
 
@@ -186,10 +189,17 @@ defmodule Macaw.Builtin.Record do
   defp render_record(row, names, %{context: context, settings: settings}) do
     fields = Context.field(context, "rows", "fields") || names
     heading = Context.heading(context, 0)
+    # The selection the context carries (spec/03 §1.7.7): the record's row holding it, or
+    # muted; `nil` with none.
+    mark = Selection.row(context, row)
 
     {:safe,
      [
-       ~s(<div class="mw-record">),
+       ~s(<div class="mw-record),
+       Selection.class(mark),
+       ?",
+       Selection.current(mark),
+       ?>,
        if(settings["label"] != "",
          do: [
            "<",

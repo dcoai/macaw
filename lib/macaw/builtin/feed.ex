@@ -12,13 +12,15 @@ defmodule Macaw.Builtin.Feed do
     * **markup:** an ordered list of items, each a `<time>`, the title, the body, and a level's
       words beside its role's color, so color is never the only cue. The newest `limit` are
       the whole answer, so they draw no capped notice unless the source cut them before they
-      were ordered or says it stopped short;
+      were ordered or says it stopped short. Handed a selection in its context (spec/03
+      §1.7.7), the item holding it is `mw-selected` with `aria-current`, every other
+      `mw-muted`;
     * **stylesheet:** `stylesheet/0`, served at `stylesheet_path/0`, its content address.
   """
 
   use Macaw.Component, name: "macaw.feed", kinds: [:content]
 
-  alias Macaw.Builtin.{Columns, Text}
+  alias Macaw.Builtin.{Columns, Selection, Text}
   alias Macaw.Component.{Context, Drawn}
   alias Macaw.Data.{Delivery, Table}
 
@@ -85,6 +87,8 @@ defmodule Macaw.Builtin.Feed do
     .mw-feed-bad{border-inline-start-color:var(--mw-bad,#c23238)}
     .mw-feed-info{border-inline-start-color:var(--mw-info,#3b6fa8)}
     .mw-feed-neutral{border-inline-start-color:var(--mw-neutral,#6f7480)}
+    .mw-feed-item.mw-selected{outline:2px solid var(--mw-info,#3b6fa8);outline-offset:-2px}
+    .mw-feed-item.mw-muted{opacity:0.5}
     """
   end
 
@@ -136,7 +140,9 @@ defmodule Macaw.Builtin.Feed do
       t: Columns.read(shown, Context.field(context, "rows", "t") || "t"),
       title: Columns.read(shown, Context.field(context, "rows", "title") || "title"),
       body: role(shown, Context.field(context, "rows", "body")),
-      level: level_role(shown, Context.field(context, "rows", "level"))
+      level: level_role(shown, Context.field(context, "rows", "level")),
+      # The selection the context carries (spec/03 §1.7.7), `nil` with none.
+      selection: Selection.read(context, shown)
     }
 
     schema = Map.get(context.schemas, "rows")
@@ -177,11 +183,15 @@ defmodule Macaw.Builtin.Feed do
 
   defp item(i, fields, schema) do
     time = Text.value(Columns.at(fields.t, i))
+    mark = Selection.at(fields.selection, i)
 
     [
       ~s(<li class="mw-feed-item),
       level_class(i, fields.level, schema),
-      ~s("><time datetime="),
+      Selection.class(mark),
+      ?",
+      Selection.current(mark),
+      ~s(><time datetime="),
       escape(time),
       ~s(">),
       escape(time),

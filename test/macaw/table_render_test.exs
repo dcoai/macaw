@@ -70,4 +70,33 @@ defmodule Macaw.TableRenderTest do
     assert reductions <= 460_000, "1,000 rows cost #{reductions} reductions"
     assert words <= 620_000, "1,000 rows allocated #{words} words"
   end
+
+  @tag verifies: "table-selection-cost"
+  test "drawing a selection over 1,000 rows reads its column once and costs each row its match" do
+    selection = [%{fields: ["host"], value: "h500"}]
+    plain = Renders.assigns(Table, Renders.thousand(mode: :live))
+    picked = Renders.assigns(Table, Renders.thousand(mode: :live, selection: selection))
+
+    run = fn assigns ->
+      fn -> Table.render(:content, assigns) |> Phoenix.HTML.Safe.to_iodata() end
+    end
+
+    {none, _} = Work.reductions(run.(plain))
+    {some, _} = Work.reductions(run.(picked))
+    {words, _} = Work.words(run.(picked))
+
+    html = Renders.render(Table, Renders.thousand(mode: :live, selection: selection))
+    assert length(Regex.scan(~r/<tr [^>]*class="mw-selected" aria-current="true">/, html)) == 1
+    assert length(Regex.scan(~r/<tr [^>]*class="mw-muted">/, html)) == 999
+
+    # Measured 2026-11-18: 403,503 reductions with nothing selected and 433,561 with a
+    # selection, 30 a row, and 526,382 words: the selection costs its one column's read and
+    # each row's match on a map of its one field, never a row built whole. Each bound is
+    # about 1.15 times it.
+    assert some - none <= 35_000,
+           "a selection over 1,000 rows cost #{some - none} more reductions"
+
+    assert some <= 500_000, "1,000 selected rows cost #{some} reductions"
+    assert words <= 610_000, "1,000 selected rows allocated #{words} words"
+  end
 end

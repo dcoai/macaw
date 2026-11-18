@@ -12,13 +12,15 @@ defmodule Macaw.Builtin.StatusGrid do
       class is `mw-status-<role>`: the role the `status` field's schema gives its state
       (`:good`, `:warning`, `:bad`, `:info`, `:neutral` or a theme's own word), `neutral`
       for a state with none. Color is never the only cue: the state's words are always
-      shown. A capped or stale grid draws its notice above its tiles;
+      shown. A capped or stale grid draws its notice above its tiles. Handed a selection in
+      its context (spec/03 §1.7.7), the tile holding it is `mw-selected` with
+      `aria-current`, every other `mw-muted`;
     * **stylesheet:** `stylesheet/0`, served at `stylesheet_path/0`, its content address.
   """
 
   use Macaw.Component, name: "macaw.status_grid", kinds: [:content]
 
-  alias Macaw.Builtin.{Columns, Text}
+  alias Macaw.Builtin.{Columns, Selection, Text}
   alias Macaw.Component.{Context, Drawn}
   alias Macaw.Data.{Delivery, Schema, Table}
   alias Macaw.Data.Source.Order
@@ -72,6 +74,8 @@ defmodule Macaw.Builtin.StatusGrid do
     .mw-status-bad{border-inline-start-color:var(--mw-bad,#c23238)}
     .mw-status-info{border-inline-start-color:var(--mw-info,#3b6fa8)}
     .mw-status-neutral{border-inline-start-color:var(--mw-neutral,#6f7480)}
+    .mw-status-tile.mw-selected{outline:2px solid var(--mw-info,#3b6fa8);outline-offset:-2px}
+    .mw-status-tile.mw-muted{opacity:0.5}
     """
   end
 
@@ -123,7 +127,9 @@ defmodule Macaw.Builtin.StatusGrid do
     columns = %{
       name: Columns.read(table, name),
       status: {status, Columns.read(table, status)},
-      detail: detail && {detail, Columns.read(table, detail)}
+      detail: detail && {detail, Columns.read(table, detail)},
+      # The selection the context carries (spec/03 §1.7.7), `nil` with none.
+      selection: Selection.read(context, table)
     }
 
     {:safe,
@@ -159,13 +165,17 @@ defmodule Macaw.Builtin.StatusGrid do
     thing = Text.value(Columns.at(columns.name, i))
     {status, states} = columns.status
     state = Columns.at(states, i)
+    mark = Selection.at(columns.selection, i)
 
     [
       ~s(<li class="mw-status-tile mw-status-),
       Text.role(schema, status, state),
+      Selection.class(mark),
       ~s(" id="),
       Context.id(context, "s-" <> Base.url_encode64(thing, padding: false)),
-      ~s("><p class="mw-status-name">),
+      ?",
+      Selection.current(mark),
+      ~s(><p class="mw-status-name">),
       escape(thing),
       ~s(</p><p class="mw-status-state">),
       escape(Text.words(schema, status, state)),

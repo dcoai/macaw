@@ -56,7 +56,7 @@ defmodule MyApp.Components.StatTest do
 end
 ```
 
-`mix test` then runs fifteen tests for the component, `Macaw.Component.Conformance.checks/0`:
+`mix test` then runs sixteen tests for the component, `Macaw.Component.Conformance.checks/0`:
 
 | Check | Holds |
 |---|---|
@@ -75,10 +75,11 @@ end
 | `:contained` | a contained component's transitions answer values that render, purely |
 | `:bindings` | the render follows the fields bound in the context: renamed to fresh names, they draw the same |
 | `:context` | every fixture renders, the same twice, at pixel ratio 2 and under reduced motion; a contained value initialized again into either renders |
+| `:selection` | a pure component renders under a selection in its context, readable and the same twice, and under `selection: nil` as with none |
 
 A **fixture** is a map of `name` (how findings name it), `settings`, `deliveries` (one per
 slot), `bindings` (each slot's resolved binding, `%{slot => %{role => field}}`, carried by
-every context the kit builds) and `events` (event names its interaction produces, checked
+every context the kit builds), `selection` (the selection the `:selection` check renders under, one over the first bound field when none is given) and `events` (event names its interaction produces, checked
 as declared). The `:bindings` check probes each fixture that has bindings: it renames the
 bound fields, in the delivery and the binding alike, and finds `{:ignores_binding, slot}`
 when the render doesn't follow them, as a component reading a fixed field name wouldn't.
@@ -182,7 +183,7 @@ defmodule MyApp.Components.FindingsTest do
   end
 
   test "the checks and the check sets" do
-    assert length(Conformance.checks()) == 15
+    assert length(Conformance.checks()) == 16
     assert Conformance.check_sets() == [:visual]
   end
 end

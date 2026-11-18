@@ -236,27 +236,41 @@ defmodule Macaw.Surface.Cells do
   # (§3.5): its mode, instance, declared size, the cells' heading level, the theme, now,
   # its bindings and schemas, and the link builder. `env` holds the defaults filled in and
   # `:link`, as `context_env/2` gives them.
-  @spec context(Validated.t(), String.t(), keyword(), pos_integer()) ::
+  #
+  # A `:pure` cell handed a selection carries it too (spec/03 §1.7.7), given as `selection`;
+  # every other context is built without the field, so it is the value it was. A budget is
+  # asked with none: a selection is drawn, never fetched (§1.5).
+  @spec context(Validated.t(), String.t(), keyword(), pos_integer(), [
+          {:selection, Context.selection()}
+        ]) ::
           {:ok, Context.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
-  def context(validated, name, env, level) do
+  def context(validated, name, env, level, selection \\ []) do
     rendering = Map.fetch!(validated.rendering, name)
     {layout, options} = validated.layout
     place = Map.fetch!(validated.surface.cells, name).place
 
     Context.new(
-      mode: env[:mode],
-      instance: rendering.instance,
-      size: layout.size(place, options, env[:width], env[:row_height]),
-      heading_level: level,
-      theme: Keyword.get_lazy(env, :theme, &Macaw.Layers.Theme.default/0),
-      preferences:
-        Keyword.get_lazy(env, :preferences, fn -> Macaw.State.Preferences.context(%{}) end),
-      now: Keyword.fetch!(env, :now),
-      bindings: rendering.bindings,
-      schemas: rendering.schemas,
-      link: env[:link]
+      [
+        mode: env[:mode],
+        instance: rendering.instance,
+        size: layout.size(place, options, env[:width], env[:row_height]),
+        heading_level: level,
+        theme: Keyword.get_lazy(env, :theme, &Macaw.Layers.Theme.default/0),
+        preferences:
+          Keyword.get_lazy(env, :preferences, fn -> Macaw.State.Preferences.context(%{}) end),
+        now: Keyword.fetch!(env, :now),
+        bindings: rendering.bindings,
+        schemas: rendering.schemas,
+        link: env[:link]
+      ] ++ selection
     )
   end
+
+  # The selection a cell's context carries: a pure cell's when one is handed, else none.
+  defp selection(%{declarations: %{isolation: :pure}}, handed) when handed != nil,
+    do: [selection: handed]
+
+  defp selection(_cell, _handed), do: []
 
   @doc false
   # The env every cell's context is built from, its defaults filled in and the link
@@ -280,8 +294,9 @@ defmodule Macaw.Surface.Cells do
     rendering = Map.fetch!(validated.rendering, name)
     settings = cell |> Bound.settings(values) |> panes(cell, name, env)
 
-    with {:ok, context} <- context(validated, name, env, level),
-         handed = handed(validated, name, values),
+    handed = handed(validated, name, values)
+
+    with {:ok, context} <- context(validated, name, env, level, selection(cell, handed)),
          {deliveries, value} = delivered(cell, name, context, deliveries, settings, handed, env),
          {:ok, assigns} <-
            Assigns.new(

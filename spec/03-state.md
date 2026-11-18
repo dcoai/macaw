@@ -387,12 +387,12 @@ Macaw.Surface.build!("projects",
   - a scene's **`camera`** and **`breakpoints`**, written by the scene's component, which come with the Scene (§1.7.6, [05 §5.10](05-components.md#components-scene)).
 - **`window`'s reset to its initial value,** as an event of its own (§1.7.4).
 - **`record:`**, the lowest capture level at which a state may be recorded, which comes with records (§1.7.5, [08](08-records.md#records-stores)).
-- **Drawing the selection:** components holding no selection draw unchanged, and components sharing the identity draw `:selected` and `:muted`. A `:contained` component is handed the selection in its own fields (below). A `:pure` one needs it in macaw_component's context, which waits for that field (§1.7.7).
+- **Drawing the selection:** components holding no selection draw unchanged, and components sharing the identity draw `:selected` and `:muted`. A `:contained` component is handed the selection in its own fields (below), and a `:pure` one finds it in its context (§1.7.7).
 - **A page param's value** starts a state in any held scope (§1.7.8).
 
 **The selection in a cell's fields** is built (macaw_frame 01 §9, #340): the core hands the standard `selection` to each cell that reads it, in the cell's own fields, so a Frame draws it without reading a `links` declaration ([macaw_frame 05 §7.1](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md#data-selection)).
-- **Which cells read it:** each `:contained` cell whose slots' sources declare identity fields ([macaw_data 01 §1.4](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-identity)). Validation indexes them once with their identity fields, each grouped under its canonical name through the surface's `links` (§7).
-- **How it is handed:** through the cell's `bound/3` transition, `bound(value, "selection", selection)`, after its bound settings and before its size. With nothing selected no transition runs, so a cell is built byte for byte as it was. `affected/2` renders those cells again when `selection` changes (§1.5).
+- **Which cells read it:** each cell whose slots' sources declare identity fields, `:contained` or `:pure` ([macaw_data 01 §1.4](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-identity)). Validation indexes them once with their identity fields, each grouped under its canonical name through the surface's `links` (§7).
+- **How it is handed:** to a `:contained` cell through its `bound/3` transition, `bound(value, "selection", selection)`, after its bound settings and before its size. With nothing selected no transition runs, so a cell is built byte for byte as it was. A `:pure` cell finds it in its context (§1.7.7). `affected/2` renders every cell it is handed to again when `selection` changes (§1.5).
 - **Its shape** is macaw_frame's, `nil | [%{fields: [field], value: value}]`:
   - **One entry per field of the identity,** in name order, each with the cell's identity fields that are that field through the links, the field itself among them, and the value. A single field's selection is one entry, and a composite identity is one entry per field.
   - **`nil`** when nothing is selected, and for a cell with no field for some field of the identity, since none of its rows can hold it.
@@ -400,7 +400,7 @@ Macaw.Surface.build!("projects",
 - **`Macaw.State.selection/2`,** of a state and a cell's name, answers the selection that cell is handed, `{:ok, selection}`, or `:error` for a cell it isn't handed to. A live runtime hands it to each cell `affected/2` renders.
 
 ```test:state-selection-fields
-a contained cell over a source with an identity is handed the selection in its fields, one entry per identity field in name order, through bound/3; a linked field holds it as the canonical one does; a composite selection the cell has no field for, a scalar one over several identities and no selection hand nil, and nothing selected runs no transition; a pure cell and one without identity fields are handed none; affected/2 renders the handed cells when selection changes
+a contained cell over a source with an identity is handed the selection in its fields, one entry per identity field in name order, through bound/3; a linked field holds it as the canonical one does; a composite selection the cell has no field for, a scalar one over several identities and no selection hand nil, and nothing selected runs no transition; a pure cell over an identity is handed it too, and one without identity fields none; affected/2 renders the handed cells, pure and contained, when selection changes
 ```
 
 #### 1.7.1 Legal values from data and several values {#state-values-from}
@@ -478,9 +478,16 @@ A scene's **`camera`** and **`breakpoints`** are standard state sources its comp
 
 #### 1.7.7 The selection in a pure component's context {#state-selection-pure}
 
-<!-- surfex: deferred dco-tek/macaw/macaw_component#83: the context's selection field -->
+**A `:pure` component draws the selection from its context** (#419, macaw_component#83): the context's `selection` field ([macaw_component 02 §2](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-context)), `nil` by default, where the core puts what it hands a contained cell (§1.7).
+- **Which cells carry it:** each `:pure` cell whose slots' sources declare identity fields, from the one index validation builds for contained cells (§1.7), so `Macaw.State.selection/2` answers it for a pure cell as for a contained one.
+- **Its shape** is the one a contained cell is handed: `nil` with nothing selected, else one entry per field of the identity, in name order, each with the cell's identity fields that are that field through the surface's `links` (§7) and the value.
+- **Every other cell's context is built without the field,** so it is the value it was, and a pure cell with nothing selected renders byte for byte as before. A budget is asked in a context with none: a selection is drawn, never fetched.
+- **A change re-renders those cells:** `affected/2` names every cell the selection is handed to, pure and contained, and no other (§1.5); nothing is fetched again.
+- **The built-ins draw it** through `Context.selected?/2`, so none re-implements the match: the table (each `<tr>`), the status grid (each tile), the feed (each item) and the record (its one row) ([05 §6.1](05-components.md#components-table), [§6.2](05-components.md#components-status-grid), [§6.6](05-components.md#components-feed), [§6.5](05-components.md#components-record)) draw the row holding the selection with the class `mw-selected` and `aria-current="true"`, so it is never told by its look alone, and every other row `mw-muted`; their stylesheets outline the one and fade the others. A row is matched on its selection's fields alone, each value as an event's identity carries it (an atom as its spelling, #292), read once per render from the delivery's packed table (#381), and with nothing selected no column more is read and no attribute written. The stat, the meter and the reading draw one value, not rows, and draw no selection.
 
-A `:pure` component draws the selection from its context, where the core puts it as it hands it to a contained cell (§1.7): the same shape, for each pure cell whose slots' sources declare identity fields, and `affected/2` renders those cells again when `selection` changes. It needs macaw_component's context to carry a `selection` field (macaw_component#83).
+```test:pure-selection-context
+a pure table sharing a chart's identity is handed the selection in its context in its own fields, through the links, and marks the selected row and mutes the rest; a pure cell with no identity field keeps nil and renders unchanged; a selection change re-renders exactly the cells that read it; with nothing selected every context is the one built without the field, the renders carry no mark, and each row-reading built-in handed nil renders as with no selection
+```
 
 #### 1.7.8 A page param's value in every held scope {#state-param-scopes}
 
