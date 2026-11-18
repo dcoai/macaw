@@ -1,7 +1,5 @@
 # 07 — Documents {#documents}
 
-<!-- surfex: deferred #370: documents and the sources that wait -->
-
 Every declarative value Macaw reads is a **document**: pages, surfaces, templates, layers, themes, visualize designs, component settings and records. One kernel reads them all: the **document kernel**, specified in [macaw_layers 01](https://github.com/dcoai/macaw_layers/blob/main/spec/01-kernel.md#documents-kernel). It generalizes what visualize built for its designs, spread over `Visualize.Chart.Migration`, `Chart.Limits`, `Chart.Codec.Tags`, `Chart.Codec`, `Chart.Validator`, `Chart.Names` and `Visualize.Vocabulary` ([00](00-overview.md#overview-order) step 2). **Fragments and stacking** are specified in [macaw_layers 02](https://github.com/dcoai/macaw_layers/blob/main/spec/02-fragments.md#documents-fragments). Both moved to `macaw_layers` with its repository (#95); what stays here is how pages and components use documents.
 
 ## 1. Everything is composable data {#documents-everything}
@@ -68,8 +66,43 @@ a cell naming a preset round-trips through the map and JSON forms, its name read
 
 ## 2. Validation time {#documents-validation-time}
 
-<!-- surfex: deferred #370: documents and the request-time check -->
+Validation runs **whenever a document is loaded**, through pure functions, in two passes: the **static pass** at load (§2.1), with no I/O but each source's `describe` and no viewer, and the **request-time check** (§2.2), for legal values that come from data, with the request's viewer and through the source. In v1 the static pass runs at build or boot. A broken shipped document fails the build, and a broken fetched document is refused, keeping the last good version. (metresis.md C6; dcotek_web.md C13.)
 
-Validation runs **whenever a document is loaded**, through pure functions, in two passes:
-- **The static pass**, at load: shapes and types, closed `values`, references, the page DAG, the CSP and observation plans, and `legal_for`, whose schemas come from each source's `describe`, answered at boot and cached ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-contract)). No I/O and no viewer.
-- **The request-time check**, for legal values that come from data (`values_from`): a page param against the source's current values before render, an illegal one refused as `404`; a state value at each change, an illegal one refused while the state keeps its value. It runs with the request's viewer, through the source. The static pass includes each placed component's configured declarations ([05](05-components.md#components-declares)): `declarations(settings)` is called here, so slots, events, state writes, budget functions and observation are known before anything renders. (A budget's value depends on the measured size, so it is computed at render, clamped to the host ceiling.) In v1 that is at build or boot. A broken shipped document fails the build, and a broken fetched document is refused, keeping the last good version. (metresis.md C6; dcotek_web.md C13.)
+### 2.1 The static pass {#documents-static-pass}
+
+**The static pass checks everything a document says that needs no data:** shapes and types, closed `values`, references, the page DAG, the CSP and observation plans, and `legal_for`, whose schemas come from each source's `describe`, answered at boot and cached ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-contract)). A surface's is `Macaw.Surface.validate/3` ([06 §3.4](06-pages.md#pages-surface-validate)) and a page's `Macaw.Page.validate/3` ([06 §1.2](06-pages.md#pages-page-validate)), each answering every fault at once, by path.
+
+- **It includes each placed component's configured declarations** ([05](05-components.md#components-declares)): `declarations(settings)` is called here, on the cell's stacked settings (§1.2), so slots, events, state writes, budget functions and observation are known before anything renders. A budget's value depends on the measured size, so it is computed at render, clamped to the host ceiling.
+- **Of `values_from`, it checks what the declaration says,** never the values, which are data:
+  - a page param's is a source's name and a field's joined by `.`, never beside `values` ([06 §5](06-pages.md#pages-params));
+  - a state source's is the same ([03 §1.7.1](03-state.md#state-values-from)), and its source is one of the host's that describes the field, of the state's type. Each fault is at `[:state, name, :values_from]`: a source the host doesn't give, `{:unknown_source, source}`; one it gives malformed, `{:bad_source, source}`; one whose `describe` fails, `{:describe, reason}`; a field it doesn't describe, `{:unknown_field, field}`; a field of another type, `{:field_type, field, field_type, state_type}`.
+
+```test:static-pass-values-from
+a state source's values_from of the wrong form or beside values is refused as it is built; at validation a source the host doesn't give, a field it doesn't describe and a field of another type are faults at the state's values_from; it round-trips through the map and JSON forms
+```
+
+### 2.2 The request-time check {#documents-request-check}
+
+**Legal values that come from data are checked against the source's current values, when they are used.** The values are read through the host's source, with the request's viewer, so a viewer is only ever offered, and only ever accepted, what the source shows them.
+
+- **How the values are read:** a field whose schema declares its `values` ([macaw_data 01 §1.2](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-data)) answers them, with no fetch; any other field is fetched once, bounded as a slot's fetch is ([06 §3.5](06-pages.md#pages-surface-fetch)), and its column's distinct values are the legal ones, a category's by spelling. One field read for several params or states is read once.
+- **The env** a check takes is a keyword list: `sources:`, the host's sources by name, and `now:`, required; `viewer:`, `nil` for the anonymous viewer; `timeout:`, a non-negative integer of milliseconds, 5 seconds by default. Its faults, every one at once, by key: what isn't a keyword list, `{[], {:type, :keyword}}`; a missing `sources:` or `now:`, `:required`; `sources:` that aren't a map, `{:type, :map}`; a `now:` that isn't a `DateTime`, `{:type, :time}`; a bad `timeout:`, `{:type, :non_neg_integer}`; a key given twice, `:duplicate`; another key, `:unknown_key`.
+- **A check that can't be made is never a pass.** A source the host doesn't give is `{:unknown_source, source}`, one it gives malformed `{:bad_source, source}`, a field the source doesn't describe `{:unknown_field, field}`, and a source that can't answer now (it fails, crashes, hangs past the timeout or can't describe itself) `{:unavailable, why}`.
+
+**A page param** is checked before anything renders, after `Macaw.Page.params/2` ([06 §5](06-pages.md#pages-params)). **`Macaw.Page.check/3`**, of a page, the params `params/2` answered and an env, checks each param `Macaw.Page.values_from/1` names whose value isn't `nil`, in name order:
+- `{:ok, params}` when every one is among its source's current values;
+- `{:not_found, faults}`, a `404`-class refusal as `params/2`'s is, each illegal value `{[name], {:not_allowed, value}}`: the host answers `404` and renders nothing of the page;
+- `{:error, faults}` when a check can't be made, each at `[name]`, or the env's faults: a host answers it as its own fault, never as a `404`, since the URL may be good.
+
+**A state value** is checked at each change, and an illegal one is refused while the state keeps its value ([03 §1.7.1](03-state.md#state-values-from)).
+- **`Macaw.Surface.legal/2`,** of a validated surface and an env, reads the current values of every state source declaring `values_from`: `{:ok, legal}`, each such state's values by name, or `{:error, faults}`, the env's faults, and a state whose values can't be read at `[:state, name, :values_from]`.
+- **`Macaw.State.apply/3`'s `legal:`** takes them ([03 §1.5](03-state.md#state-value)), `%{}` by default. A write to a `values_from` state, or each value of a `multi` one's, must be among them: one outside them is `{:not_allowed, value}` at `[:state, name]`, and with none given for the state `{:unchecked, :values_from}` there, so a change that wasn't checked is never applied. `nil` is always legal, so clearing a state needs no check. As for every fault of `apply/3`, nothing is applied. A `legal:` that isn't a map is `{[:legal], {:type, :map}}`, and an entry that isn't a list `{[:legal, name], {:type, :list}}`.
+- **What a host does:** read the legal values when it builds the state and again whenever the source changes, and give them to every `apply/3`. A value restored from persistence or put from an owner is judged by its type and values ([03 §3.2](03-state.md#state-persistence-restore)); the check is the change's.
+
+```test:values-from-page
+a page param among its source's current values passes check/3, one outside them is {:not_found, [{[name], {:not_allowed, value}}]} before render, an atom compared by its spelling, a nil value unchecked, and a field whose schema declares its values answered with no fetch; an unknown source, a malformed one, an unknown field and a source that can't answer are {:error, faults} at the param, and a bad env its faults by key
+```
+
+```test:values-from-state
+legal/2 reads a values_from state's current values through its source; apply/3 with legal: applies a value among them and refuses one outside them at [:state, name] with the state unchanged, refuses any write it isn't given values for as {:unchecked, :values_from}, and always applies nil; a bad legal: is a fault, and a source that can't answer is legal/2's fault at the state's values_from
+```

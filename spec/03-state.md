@@ -23,6 +23,8 @@ Interaction is state, and state is a source. A selection, a time window, a varia
 |---|---|---|
 | `type` | a data-model type, as a parameter's: `:time`, `:number`, `:category`, `:text`, `:color` or `:point` ([macaw_data 01 §1.2](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-data)) | required |
 | `values` | the closed list of legal values, each of the type; `nil` for any value of the type | `nil` |
+| `values_from` | legal values from data, `"source.field"`, checked at each change, never beside `values` (§1.7.1) | `nil` |
+| `multi`, `max` | whether it holds several values, a list of distinct values of the type, and the most it holds (§1.7.1) | `false`, `nil` |
 | `initial` | the value before any event: a literal of the type and among `values`, `nil` for no value, `{:host, key}`, a value the host gives `Macaw.State.new/2` under `key`, a name, or `{:param, name}`, the page param `name` ([06 §5](06-pages.md#pages-param-initial)) | `nil` |
 | `scope` | where it lives (§2): one of the seven scopes of §2.1, `:local`, `:surface`, `:page`, `:region`, `:session`, `:viewer` or `:shared` | `:surface` |
 | `persist` | whether a host's persistence keeps it (§3.1): `false` keeps it out | `true` |
@@ -375,7 +377,7 @@ state "skills",
   record:  :full                  # the lowest capture level at which it may be recorded; omitted means never
 ```
 
-- **Legal values from data** (`values_from`), checked against the source's current values at each change ([07 §2](07-documents.md#documents-validation-time)), and **several values** (`multi`, `max`).
+- **Legal values from data** (`values_from`), checked against the source's current values at each change ([07 §2.2](07-documents.md#documents-request-check)), and **several values** (`multi`, `max`), are built (§1.7.1).
 - **`record:`**, the lowest capture level at which it may be recorded ([08](08-records.md#records-stores), #166).
 - **The other standard sources:**
   - **variables:** one state source per declared variable, typed like a parameter ([macaw_component 01 §1.1](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-parameters)). A control writes it, and a component reads it through a bound parameter.
@@ -395,6 +397,27 @@ state "skills",
 
 ```test:state-selection-fields
 a contained cell over a source with an identity is handed the selection in its fields, one entry per identity field in name order, through bound/3; a linked field holds it as the canonical one does; a composite selection the cell has no field for, a scalar one over several identities and no selection hand nil, and nothing selected runs no transition; a pure cell and one without identity fields are handed none; affected/2 renders the handed cells when selection changes
+```
+
+#### 1.7.1 Legal values from data and several values {#state-values-from}
+
+**A state source may take its legal values from data,** `values_from: "source.field"`: the current values of a field of one of the host's sources, as a page param's are ([06 §5](06-pages.md#pages-params)).
+- **Built** with the source (§1.1): one that isn't a source's name and a field's joined by `.` is `{:type, :values_from}` at `[..., :values_from]`, and one beside `values` `:values_and_values_from` there, since the two would say different things.
+- **Judged at load** by the static pass ([07 §2.1](07-documents.md#documents-static-pass)): its source is one of the host's and describes the field, of the state's type.
+- **Checked at each change** by the request-time check ([07 §2.2](07-documents.md#documents-request-check)): `Macaw.Surface.legal/2` reads the field's current values through the source, and `apply/3`'s `legal:` refuses a write outside them at `[:state, name]`, the state keeping its value, and any write to the state it isn't given values for.
+- `Macaw.State.Source.judge/2` judges a value by its type and `values` only, so a restored or put value is judged as any other (§3.2).
+
+**A state source may hold several values,** `multi: true`: its value is a list of distinct values of its type, in the order given, or `nil` for none. `max`, a positive integer, is the most it holds, `nil` for no bound.
+- **Built** with the source: a `multi` that isn't a boolean is `{:type, :boolean}` at `[..., :multi]`; a `max` that isn't a positive integer `{:type, :pos_integer}` at `[..., :max]`, and one without `multi: true` `{:requires, :multi}` there; an `initial`, a list, is judged as a value is (below), its fault at `[..., :initial]`.
+- **Judged value by value** (`Macaw.State.Source.judge/2`): `[]` is `nil`; a term that isn't a list, or a list holding a value not of the type, is `{:type, {:list, type}}`; a value outside `values` `{:not_allowed, value}`; a value given twice `{:duplicate, value}`; more than `max` values `{:limit, :max, max, count}`. A `values_from` check checks each value.
+- **Through the wire** ([§1.6](#state-wire)), a value an action sets is read element by element by the state's type, a list that isn't one `{:type, {:list, type}}` at its path.
+- **Through persistence** (§3.2) it is written as a map of each value's position to its text, `"0"` first, and read back only when every position from `"0"` is there once, each value's text read by the type; anything else is dropped as `{:type, {:list, type}}`.
+- **Read by a slot bound to it** (§1.4), it is delivered one row per value, in its order.
+- **It binds no parameter:** a parameter holds one value, so a setting or a request param bound to a `multi` state is `{:multi_state, name}` at the binding's path, at validation.
+- **The forms** write `values_from`, `multi` and `max` only when they aren't their defaults.
+
+```test:state-multi
+a multi state builds with max, its faults at their keys; apply/2 holds distinct values of the type in order, [] as nil, and refuses more than max, a duplicate, a value outside values and a value that isn't a list at [:state, name]; each value of a multi values_from state is checked; it round-trips through the map and JSON forms, persistence by position and the wire by type; a slot bound to it is delivered one row per value; a setting or request param bound to it is {:multi_state, name}
 ```
 
 ## 2. Scopes {#state-scopes}

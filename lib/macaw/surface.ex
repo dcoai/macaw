@@ -817,6 +817,58 @@ defmodule Macaw.Surface do
     end
   end
 
+  @doc """
+  The current legal values of every state source declaring `values_from` (spec/07 §2.2):
+  `{:ok, legal}`, each such state's values by name, for `Macaw.State.apply/3`'s `legal:`,
+  or every fault at once. This is the request-time check's I/O: each `"source.field"` is
+  read once through the host's source, with the request's viewer: the field's declared
+  values when its schema has them, else the distinct values of a fetch of it, bounded as a
+  slot's fetch is.
+
+  `env`: `sources:`, the host's sources by name, and `now:`, required; `viewer:`, `nil`
+  for the anonymous viewer; `timeout:`, 5 seconds. A bad env is its faults by key
+  (`{[:sources], {:type, :map}}`, `{[:now], :required}`, `{[key], :unknown_key}` and the
+  like). A state whose values can't be read is a fault at `[:state, name, :values_from]`:
+  `{:unknown_source, name}`, `{:bad_source, name}`, `{:unknown_field, field}`, or
+  `{:unavailable, why}` for a source that can't answer now.
+
+      iex> rows = [%{"t" => ~U[2026-11-18 12:00:00Z], "v" => 1, "host" => "a"}, %{"t" => ~U[2026-11-18 12:01:00Z], "v" => 2, "host" => "b"}]
+      iex> sources = %{"services" => {%Macaw.Test.Rows{rows: rows}, nil}}
+      iex> surface = Macaw.Surface.build!("status", state: %{"host" => %{type: :category, values_from: "services.host"}}, cells: [{"macaw.table", source: "services"}])
+      iex> {:ok, validated} = Macaw.Surface.validate(surface, Macaw.Registry.new!([Macaw.Builtin]), sources)
+      iex> Macaw.Surface.legal(validated, sources: sources, now: ~U[2026-11-18 12:05:00Z])
+      {:ok, %{"host" => ["a", "b"]}}
+  """
+  @spec legal(Macaw.Surface.Validated.t(), keyword()) ::
+          {:ok, %{String.t() => [term()]}} | {:error, [Fault.t(), ...]}
+  def legal(%Macaw.Surface.Validated{state: state}, env) do
+    with {:ok, env} <- Macaw.Surface.Legal.env(env) do
+      froms =
+        for {name, %{values_from: from}} <- state, from != nil do
+          [source, field] = String.split(from, ".")
+          {name, {source, field}}
+        end
+
+      read =
+        froms
+        |> Enum.map(&elem(&1, 1))
+        |> Enum.uniq()
+        |> Map.new(fn {source, field} = from ->
+          {from, Macaw.Surface.Legal.values(env[:sources], source, field, env)}
+        end)
+
+      {legal, faults} =
+        Enum.reduce(froms, {%{}, []}, fn {name, from}, {legal, faults} ->
+          case Map.fetch!(read, from) do
+            {:ok, values} -> {Map.put(legal, name, values), faults}
+            {:error, reason} -> {legal, [{[:state, name, :values_from], reason} | faults]}
+          end
+        end)
+
+      if faults == [], do: {:ok, legal}, else: {:error, Fault.sort(faults)}
+    end
+  end
+
   # -- the forms ---------------------------------------------------------------------------
 
   @doc """

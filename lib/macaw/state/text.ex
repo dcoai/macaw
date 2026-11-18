@@ -18,6 +18,20 @@ defmodule Macaw.State.Text do
   # for a value with no text form, a theme color (which the wire refuses too, #292).
   @spec write(Source.t() | :identity | :window, term()) :: {:ok, String.t() | map()} | :error
   def write(_shape, nil), do: {:ok, ""}
+
+  # A `multi` source's values (spec/03 §1.7): a map of each value's position to its text,
+  # `"0"` first, so a list is held in persistence's one shape, text or names to text.
+  def write(%Source{multi: true} = source, values) when is_list(values) do
+    one = %{source | multi: false}
+    texts = Enum.map(values, &write(one, &1))
+
+    if Enum.all?(texts, &match?({:ok, _text}, &1)),
+      do:
+        {:ok,
+         texts |> Enum.with_index() |> Map.new(fn {{:ok, t}, i} -> {Integer.to_string(i), t} end)},
+      else: :error
+  end
+
   def write(%Source{type: :color}, %Color{} = color), do: {:ok, Color.to_css(color)}
   def write(%Source{type: :color}, _theme_color), do: :error
   def write(%Source{type: type}, value), do: {:ok, scalar(type, value)}
@@ -56,6 +70,31 @@ defmodule Macaw.State.Text do
   @spec read(Source.t() | :identity | :window, term(), map()) :: {:ok, term()} | :error
   def read(shape, text, fields \\ %{})
   def read(_shape, "", _fields), do: {:ok, nil}
+
+  def read(%Source{multi: true}, text, _fields) when is_binary(text), do: :error
+
+  # A `multi` source's text, its values by position from `"0"`, every position once.
+  def read(%Source{multi: true} = source, %{} = map, _fields) do
+    one = %{source | multi: false}
+    positions = for i <- 0..(map_size(map) - 1)//1, do: Integer.to_string(i)
+
+    if Enum.sort(Map.keys(map)) == Enum.sort(positions) do
+      Enum.reduce_while(positions, {:ok, []}, fn i, {:ok, acc} ->
+        case Map.fetch!(map, i) do
+          text when is_binary(text) and text != "" ->
+            case read(one, text) do
+              {:ok, value} -> {:cont, {:ok, acc ++ [value]}}
+              :error -> {:halt, :error}
+            end
+
+          _other ->
+            {:halt, :error}
+        end
+      end)
+    else
+      :error
+    end
+  end
 
   def read(%Source{type: type, values: values}, text, _fields) when is_binary(text),
     do: scalar(type, values, text)

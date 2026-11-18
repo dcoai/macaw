@@ -18,11 +18,28 @@ defmodule Macaw.State.Apply do
   def scopes, do: @scopes
 
   @doc false
-  # `apply/3`'s opts: `{:ok, scopes}`, every scope by default, or their faults.
-  @spec options(term()) :: {:ok, [atom()]} | {:error, [Fault.t(), ...]}
+  # `apply/3`'s opts: `{:ok, scopes, legal}`, every scope by default and no legal values,
+  # or their faults. `legal:` is each `values_from` state's current values by name, as
+  # `Macaw.Surface.legal/2` reads them (spec/07 §2.2).
+  @spec options(term()) :: {:ok, [atom()], map()} | {:error, [Fault.t(), ...]}
   def options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
-      unknown = for {key, _value} <- opts, key != :scopes, do: {[key], :unknown_key}
+      unknown =
+        for {key, _value} <- opts, key not in [:scopes, :legal], do: {[key], :unknown_key}
+
+      {legal, l} =
+        case Keyword.get(opts, :legal, %{}) do
+          %{} = legal when not is_struct(legal) ->
+            {legal,
+             for(
+               {name, values} <- legal,
+               not is_list(values),
+               do: {[:legal, name], {:type, :list}}
+             )}
+
+          _other ->
+            {%{}, [{[:legal], {:type, :map}}]}
+        end
 
       {scopes, s} =
         case Keyword.get(opts, :scopes, @scopes) do
@@ -38,8 +55,8 @@ defmodule Macaw.State.Apply do
             {[], [{[:scopes], {:type, :list}}]}
         end
 
-      case Fault.sort(unknown ++ s) do
-        [] -> {:ok, scopes}
+      case Fault.sort(unknown ++ s ++ l) do
+        [] -> {:ok, scopes, legal}
         faults -> {:error, faults}
       end
     else
@@ -52,9 +69,9 @@ defmodule Macaw.State.Apply do
   @doc false
   # Applies an event's writes to the states of the named scopes; a write to another scope
   # is neither judged nor applied, left to the process that holds it.
-  @spec apply(State.t(), Event.t(), [atom()]) ::
+  @spec apply(State.t(), Event.t(), [atom()], map()) ::
           {:ok, State.t(), [String.t()]} | {:error, [Fault.t(), ...]}
-  def apply(%State{} = state, %Event{} = event, scopes) do
+  def apply(%State{} = state, %Event{} = event, scopes, legal \\ %{}) do
     with {:ok, cell} <- cell(state, event) do
       writes =
         for {name, _value} = write <- standard(cell, event) ++ actions(cell, event),
@@ -63,8 +80,10 @@ defmodule Macaw.State.Apply do
 
       {values, faults} =
         Enum.reduce(writes, {state.values, []}, fn {name, value}, {values, faults} ->
-          case judge(state, name, value) do
-            {:ok, judged} -> {Map.put(values, name, judged), faults}
+          with {:ok, judged} <- judge(state, name, value),
+               :ok <- legal(state, name, judged, legal) do
+            {Map.put(values, name, judged), faults}
+          else
             {:error, reason} -> {values, faults ++ [{[:state, name], reason}]}
           end
         end)
@@ -93,6 +112,32 @@ defmodule Macaw.State.Apply do
 
   defp set(%{on: on, set: name}, on), do: [name]
   defp set(_action, _name), do: []
+
+  # The request-time check of a change (spec/07 §2.2): a `values_from` state's value, each
+  # of a `multi` one's, among its source's current values as the host read them; with
+  # none given the change can't be checked, and is refused. `nil` is always legal.
+  defp legal(_state, _name, nil, _legal), do: :ok
+
+  defp legal(state, name, value, legal) do
+    case Map.fetch(state.declared, name) do
+      {:ok, %Source{values_from: from}} when from != nil ->
+        case Map.fetch(legal, name) do
+          {:ok, values} ->
+            allowed = Enum.map(values, &Macaw.Surface.Legal.spelled/1)
+
+            case Enum.find(List.wrap(value), &(Macaw.Surface.Legal.spelled(&1) not in allowed)) do
+              nil -> :ok
+              illegal -> {:error, {:not_allowed, illegal}}
+            end
+
+          :error ->
+            {:error, {:unchecked, :values_from}}
+        end
+
+      _other ->
+        :ok
+    end
+  end
 
   # A state's scope: its declared source's, or `:surface` for a standard one (spec/03 §1.2).
   defp scope(state, name) do

@@ -386,11 +386,18 @@ defmodule Macaw.State do
   with every other scope, sending the event to the owner (macaw_live 04 §4); the cell, the
   event's name and every write to a named scope are judged as `apply/2` judges them.
 
-  `opts`: `scopes:`, a list of held scopes (`held_scopes/0`), every one by default. Opts that
-  aren't a keyword list are `{[], {:type, :keyword}}`, an unknown opt `{[key],
-  :unknown_key}`, a `scopes:` that isn't a list `{[:scopes], {:type, :list}}`, and an entry
-  that is no held scope, `:local` among them, `{[:scopes, i], {:enum, held}}`; nothing is
-  applied. A process applies with `scopes:` the scopes it holds and forwards a write of
+  `opts`: `scopes:`, a list of held scopes (`held_scopes/0`), every one by default; and
+  `legal:`, the current legal values of each state source declaring `values_from`, by
+  name, as `Macaw.Surface.legal/2` reads them, `%{}` by default (spec/07 §2.2). A write to
+  such a state is checked against them at each change: a value outside them is
+  `{:not_allowed, value}` at `[:state, name]`, and with none given `{:unchecked,
+  :values_from}` there, so an unchecked change is never applied; `nil` is always legal.
+  Opts that aren't a keyword list are `{[], {:type, :keyword}}`, an unknown opt `{[key],
+  :unknown_key}`, a `scopes:` that isn't a list `{[:scopes], {:type, :list}}`, an entry
+  that is no held scope, `:local` among them, `{[:scopes, i], {:enum, held}}`, a `legal:`
+  that isn't a map `{[:legal], {:type, :map}}` and an entry that isn't a list `{[:legal,
+  name], {:type, :list}}`; nothing is applied. A process applies with `scopes:` the scopes
+  it holds and forwards a write of
   another's to its owner (spec/03 §2.1, macaw_live 04 §5).
 
       iex> surface = Macaw.Surface.build!("wall", state: %{"pick" => %{type: :text, scope: :shared}}, cells: [{"macaw.table", source: "services", actions: [%{on: "sort", set: "pick", value: {:event, [:value, "sort"]}}]}])
@@ -407,7 +414,8 @@ defmodule Macaw.State do
   """
   @spec apply(t(), Event.t(), keyword()) :: {:ok, t(), [String.t()]} | {:error, [Fault.t(), ...]}
   def apply(%__MODULE__{} = state, %Event{} = event, opts) do
-    with {:ok, scopes} <- Apply.options(opts), do: Apply.apply(state, event, scopes)
+    with {:ok, scopes, legal} <- Apply.options(opts),
+         do: Apply.apply(state, event, scopes, legal)
   end
 
   @doc """

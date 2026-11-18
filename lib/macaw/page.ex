@@ -284,8 +284,8 @@ defmodule Macaw.Page do
 
   @doc """
   The params whose legal values come from data, `%{name => {source, field}}`: the hook a
-  request-time check reads (spec/06 §5, #370). `params/2` judges such a param's type and
-  nothing more.
+  request-time check reads (spec/06 §5, spec/07 §2.2). `params/2` judges such a param's
+  type and nothing more, and `check/3` its value against the source's current values.
 
       iex> {:ok, page} = Macaw.Page.new(name: "service", path: "/service/:service", title: "S", h1: "S", template: ["site"], params: %{"service" => %{type: :category, values_from: "services.name"}})
       iex> Macaw.Page.values_from(page)
@@ -296,6 +296,58 @@ defmodule Macaw.Page do
     for {name, %{values_from: from}} <- params, into: %{} do
       [source, field] = String.split(from, ".")
       {name, {source, field}}
+    end
+  end
+
+  @doc """
+  The request-time check of the page's params (spec/07 §2.2, spec/06 §5), before anything
+  renders: each param whose legal values come from data (`values_from/1`) and whose value
+  isn't `nil` against its source's current values, read through the host's source with
+  the request's viewer. `params` are the values `params/2` answered.
+
+  It answers `{:ok, params}`; `{:not_found, faults}`, a `404`-class refusal as `params/2`'s
+  is, each illegal value `{[name], {:not_allowed, value}}`; or `{:error, faults}` when the
+  check can't be made, which a host answers as a server's fault, never a `404`: a source
+  the host doesn't give `{[name], {:unknown_source, source}}`, one it gives malformed
+  `{:bad_source, source}`, a field it doesn't describe `{:unknown_field, field}`, a source
+  that can't answer now `{:unavailable, why}`, and a bad env by key, as
+  `Macaw.Surface.legal/2` judges it (`sources:` and `now:` required, `viewer:` and
+  `timeout:` optional).
+
+      iex> {:ok, page} = Macaw.Page.new(name: "service", path: "/service/:service", title: "S", h1: "S", template: ["site"], params: %{"service" => %{type: :category, values_from: "services.host"}})
+      iex> sources = %{"services" => {%Macaw.Test.Rows{rows: [%{"t" => ~U[2026-11-18 12:00:00Z], "v" => 1, "host" => "api"}]}, nil}}
+      iex> Macaw.Page.check(page, %{"service" => "api"}, sources: sources, now: ~U[2026-11-18 12:05:00Z])
+      {:ok, %{"service" => "api"}}
+      iex> Macaw.Page.check(page, %{"service" => "web"}, sources: sources, now: ~U[2026-11-18 12:05:00Z])
+      {:not_found, [{["service"], {:not_allowed, "web"}}]}
+  """
+  @spec check(t(), map(), keyword()) ::
+          {:ok, map()} | {:not_found, [Fault.t(), ...]} | {:error, [Fault.t(), ...]}
+  def check(%__MODULE__{} = page, params, env) when is_map(params) do
+    alias Macaw.Surface.Legal
+
+    with {:ok, env} <- Legal.env(env) do
+      {illegal, unchecked} =
+        for {name, {source, field}} <- Enum.sort(values_from(page)),
+            (value = Map.get(params, name)) != nil,
+            reduce: {[], []} do
+          {illegal, unchecked} ->
+            case Legal.values(env[:sources], source, field, env) do
+              {:ok, values} ->
+                if Legal.spelled(value) in values,
+                  do: {illegal, unchecked},
+                  else: {illegal ++ [{[name], {:not_allowed, value}}], unchecked}
+
+              {:error, reason} ->
+                {illegal, unchecked ++ [{[name], reason}]}
+            end
+        end
+
+      cond do
+        unchecked != [] -> {:error, unchecked}
+        illegal != [] -> {:not_found, illegal}
+        true -> {:ok, params}
+      end
     end
   end
 

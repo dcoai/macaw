@@ -192,13 +192,22 @@ defmodule Macaw.State.Wire do
     state = validated.state
 
     for %{on: ^name, set: set, value: {:event, path}} <- cell.actions,
-        %{type: type} <- [Map.get(state, set)],
+        %{type: type} = source <- [Map.get(state, set)],
         type in @read,
         reduce: %{} do
-      acc -> Map.update(acc, path, [type], &[type | &1])
+      acc -> Map.update(acc, path, [shape(source)], &[shape(source) | &1])
     end
-    |> Map.new(fn {path, types} -> {path, Enum.find(@read, &(&1 in types))} end)
+    |> Map.new(fn {path, shapes} ->
+      {path, Enum.min_by(shapes, &Enum.find_index(@read, fn t -> t == element(&1) end))}
+    end)
   end
+
+  # A `multi` state's value is a list of values of its type (spec/03 §1.7).
+  defp shape(%{multi: true, type: type}), do: {:list, type}
+  defp shape(%{type: type}), do: type
+
+  defp element({:list, type}), do: type
+  defp element(type), do: type
 
   defp type_at(targets, path), do: Map.get(targets, path)
 
@@ -212,6 +221,16 @@ defmodule Macaw.State.Wire do
   end
 
   # A type JSON holds as it is (text, a number, a category) needs no reading.
+  defp read_at(json, {:list, _type}, _path) when json == nil, do: {nil, []}
+
+  defp read_at(json, {:list, type}, path) do
+    read = if is_list(json), do: Enum.map(json, &read(type, &1)), else: [:error]
+
+    if Enum.all?(read, &match?({:ok, _term}, &1)),
+      do: {Enum.map(read, &elem(&1, 1)), []},
+      else: {json, [{path, {:type, {:list, type}}}]}
+  end
+
   defp read_at(json, type, _path) when type not in @read, do: {json, []}
 
   defp read_at(json, type, path) do

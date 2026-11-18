@@ -128,10 +128,17 @@ defmodule Macaw.State.Bound do
 
   @doc false
   # A slot bound to a state source, delivered from it: one row, `%{name => value}`, and no
-  # rows while the value is `nil` (spec/03 §1.4).
+  # rows while the value is `nil` (spec/03 §1.4); a `multi` state's values one row each,
+  # in its order (§1.7).
   @spec delivery(String.t(), map()) :: Delivery.t()
   def delivery(name, values) do
-    rows = if (value = Map.get(values, name)) == nil, do: [], else: [%{name => value}]
+    rows =
+      case Map.get(values, name) do
+        nil -> []
+        many when is_list(many) -> Enum.map(many, &%{name => &1})
+        value -> [%{name => value}]
+      end
+
     {:ok, delivery} = Delivery.new(rows)
     delivery
   end

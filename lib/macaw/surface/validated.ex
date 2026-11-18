@@ -160,7 +160,9 @@ defmodule Macaw.Surface.Validated do
     {all, _twice} = Exports.all(surface.exports, surface.cells)
     {exports, export_faults} = Exports.validate(all, Map.merge(surface.state, per_cell))
 
-    case Fault.sort(placement ++ faults ++ links ++ export_faults) do
+    from = values_from_faults(surface.state, described)
+
+    case Fault.sort(placement ++ faults ++ links ++ export_faults ++ from) do
       [] ->
         {module, options} = layout
         order = module.order(surface.cells, options)
@@ -243,8 +245,39 @@ defmodule Macaw.Surface.Validated do
           uniq: true,
           do: source
 
+    names = Enum.uniq(names ++ for({_s, from} <- values_from(surface.state), do: elem(from, 0)))
     Map.new(names, &{&1, described(Sources.entry(sources, &1))})
   end
+
+  # The surface's state sources with legal values from data, each `{name, {source,
+  # field}}` (spec/03 §1.7).
+  defp values_from(state) do
+    for {name, %{values_from: from}} <- state, from != nil do
+      [source, field] = String.split(from, ".")
+      {name, {source, field}}
+    end
+  end
+
+  # The static pass over `values_from` (spec/07 §2.1): its source is one of the host's and
+  # describes the field, of the state's type. Its values are the request-time check's.
+  defp values_from_faults(state, described) do
+    for {name, {source, field}} <- values_from(state),
+        reason = values_from_fault(Map.fetch!(described, source), source, field, state[name]),
+        reason != nil,
+        do: {[:state, name, :values_from], reason}
+  end
+
+  defp values_from_fault({:ok, %Description{schema: schema}}, _source, field, state) do
+    case Map.fetch(schema.fields, field) do
+      :error -> {:unknown_field, field}
+      {:ok, %{type: type}} when type == state.type -> nil
+      {:ok, %{type: type}} -> {:field_type, field, type, state.type}
+    end
+  end
+
+  defp values_from_fault(:unknown, source, _field, _state), do: {:unknown_source, source}
+  defp values_from_fault(:malformed, source, _field, _state), do: {:bad_source, source}
+  defp values_from_fault({:error, reason}, _source, _field, _state), do: {:describe, reason}
 
   defp described({:ok, source, context}), do: Source.describe(source, context)
   defp described(absent_or_malformed), do: absent_or_malformed
@@ -455,6 +488,10 @@ defmodule Macaw.Surface.Validated do
       not (is_map(parameter) and Map.get(parameter, :bindable) == true) ->
         {:not_bindable, param}
 
+      # A parameter holds one value; a `multi` state several (spec/03 §1.7).
+      match?({:declared, %{multi: true}}, shape) ->
+        {:multi_state, name}
+
       type != parameter.type ->
         {:state_type, name, type, parameter.type}
 
@@ -650,6 +687,10 @@ defmodule Macaw.Surface.Validated do
           case known(state, name, at) do
             {:unknown, fault} ->
               {bound, judged, unknown ++ [fault]}
+
+            # A request param holds one value; a `multi` state several (spec/03 §1.7).
+            {:declared, %{multi: true}} ->
+              {bound, judged, unknown ++ [{at, {:multi_state, name}}]}
 
             shape ->
               {Map.put(bound, param, name), judged_at(judged, param, shape, description), unknown}

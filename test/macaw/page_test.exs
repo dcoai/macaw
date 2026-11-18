@@ -347,7 +347,7 @@ defmodule Macaw.PageTest do
 
     assert Page.params(page, "service=api") == {:not_found, [{[], {:type, :map}}]}
 
-    # values_from is judged by type alone; its check against the source is #370's.
+    # values_from is judged by type alone; check/3 checks it against the source.
     assert {:ok, %{"service" => "anything"}} = Page.params(page, %{"service" => "anything"})
     assert Page.values_from(page) == %{"service" => {"services", "name"}}
   end

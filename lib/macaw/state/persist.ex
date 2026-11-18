@@ -131,6 +131,7 @@ defmodule Macaw.State.Persist do
 
   defp type(state, name) do
     case shape(state, name) do
+      %{multi: true, type: type} -> {:list, type}
       %{type: type} -> type
       standard -> standard
     end
