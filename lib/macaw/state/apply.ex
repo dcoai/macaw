@@ -9,10 +9,11 @@ defmodule Macaw.State.Apply do
   alias Macaw.State
   alias Macaw.State.{Bound, Selection, Source}
 
-  @scopes [:surface, :shared]
+  @scopes Source.scopes() -- [:local]
 
   @doc false
-  # The scopes a state source may live in (spec/03 §2): every one `apply/3` may name.
+  # The scopes a server holds (spec/03 §2.1), every one but `:local`: the ones `apply/3`
+  # may name.
   @spec scopes() :: [atom(), ...]
   def scopes, do: @scopes
 
@@ -98,12 +99,14 @@ defmodule Macaw.State.Apply do
       |> Enum.reduce({state.values, []}, fn {name, value}, {values, dropped} ->
         at = [:state, name]
 
-        with {:known, true} <- {:known, is_binary(name) and Map.has_key?(values, name)},
+        with {:held, true} <- {:held, not local?(state, name)},
+             {:known, true} <- {:known, is_binary(name) and Map.has_key?(values, name)},
              {:judge, {:ok, judged}} <- {:judge, judge(state, name, value)},
              next = Map.put(values, name, judged),
              {:params, []} <- {:params, Bound.param_faults(state.params, next, [name])} do
           {next, dropped}
         else
+          {:held, false} -> {values, [{at, {:local_state, name}} | dropped]}
           {:known, false} -> {values, [{at, {:unknown_state, name}} | dropped]}
           {:judge, {:error, reason}} -> {values, [{at, reason} | dropped]}
           {:params, faults} -> {values, Enum.reverse(faults) ++ dropped}
@@ -115,6 +118,12 @@ defmodule Macaw.State.Apply do
   end
 
   def put(%State{} = state, _other), do: {:ok, state, [], [{[:state], {:type, :map}}]}
+
+  @doc false
+  # Whether a name is a `:local` source's, declared but never held (spec/03 §2.1).
+  @spec local?(State.t(), term()) :: boolean()
+  def local?(%State{declared: declared}, name),
+    do: match?({:ok, %Source{scope: :local}}, Map.fetch(declared, name))
 
   defp cell(state, event) do
     case Map.fetch(state.cells, event.instance) do

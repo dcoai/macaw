@@ -255,8 +255,11 @@ defmodule Macaw.Surface.Validated do
   end
 
   # Whether a surface has a state source by the name: declared, standard, or unknown.
+  # A `:local` source is the browser's, never held on the server, so nothing here may read
+  # or write it (spec/03 §2.1).
   defp known(state, name, path) do
     case Map.fetch(state, name) do
+      {:ok, %{scope: :local}} -> {:unknown, {path, {:local_state, name}}}
       {:ok, source} -> {:declared, source}
       :error when name in @standard -> :standard
       :error -> {:unknown, {path, {:unknown_state, name}}}

@@ -9,8 +9,11 @@ defmodule Macaw.State.Source do
       value of the type;
     * `initial`, the value before any event: a literal of the type and among `values`,
       `nil` for none, or `{:host, key}`, a value the host gives under `key`, a name;
-    * `scope`, where it lives (spec/03 §2): `:surface`, one surface instance's, or
-      `:shared`, one value for every viewer of the surface, held by its owner (§2.1);
+    * `scope`, where it lives (spec/03 §2, §2.1): `:surface`, one surface instance's, the
+      default; `:page`, the page's; `:region`, a persistent region's content's;
+      `:session`, the visit's; `:viewer`, the viewer's, across visits; `:shared`, one value
+      for every viewer of the surface, held by its owner; or `:local`, the browser's only,
+      declared but never held on the server;
     * `persist`, whether a host's persistence keeps it (spec/03 §3): `true` by default,
       `false` to keep it out (a typed search, anything personal);
     * `snapshot`, whether a state snapshot holds it (spec/03 §4): `true` by default,
@@ -35,14 +38,21 @@ defmodule Macaw.State.Source do
           type: :time | :number | :category | :text | :color | :point,
           values: [term(), ...] | nil,
           initial: term() | {:host, String.t()} | nil,
-          scope: :surface | :shared,
+          scope: :local | :surface | :page | :region | :session | :viewer | :shared,
           persist: boolean(),
           snapshot: boolean()
         }
 
   @types [:time, :number, :category, :text, :color, :point]
-  @scopes [:surface, :shared]
+  @scopes [:local, :surface, :page, :region, :session, :viewer, :shared]
   @keys [:type, :values, :initial, :scope, :persist, :snapshot]
+
+  @doc """
+  The scopes a state source may live in (spec/03 §2.1), the seven: `:local`, `:surface`,
+  `:page`, `:region`, `:session`, `:viewer` and `:shared`.
+  """
+  @spec scopes() :: [atom(), ...]
+  def scopes, do: @scopes
 
   @doc "The types a state source may have."
   @spec types() :: [atom(), ...]
@@ -54,8 +64,8 @@ defmodule Macaw.State.Source do
 
       iex> Macaw.State.Source.new(%{type: :category, values: ["asc", "desc"], initial: :asc})
       {:ok, %Macaw.State.Source{type: :category, values: ["asc", "desc"], initial: "asc", scope: :surface, persist: true, snapshot: true}}
-      iex> Macaw.State.Source.new(%{type: :number, initial: "high", scope: :session})
-      {:error, [{[:initial], {:type, :number}}, {[:scope], {:enum, [:surface, :shared]}}]}
+      iex> Macaw.State.Source.new(%{type: :number, initial: "high", scope: :global})
+      {:error, [{[:initial], {:type, :number}}, {[:scope], {:enum, [:local, :surface, :page, :region, :session, :viewer, :shared]}}]}
   """
   @spec new(map() | keyword()) :: {:ok, t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def new(attrs) when is_list(attrs) do

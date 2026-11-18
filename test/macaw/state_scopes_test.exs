@@ -120,14 +120,14 @@ defmodule Macaw.StateScopesTest do
     assert State.apply(s, sort, [:shared]) == {:error, [{[], {:type, :keyword}}]}
     assert State.apply(s, sort, scopes: :shared) == {:error, [{[:scopes], {:type, :list}}]}
 
-    assert State.apply(s, sort, scopes: [:shared, :session], at: 1) ==
-             {:error, [{[:at], :unknown_key}, {[:scopes, 1], {:enum, [:surface, :shared]}}]}
+    assert State.apply(s, sort, scopes: [:shared, :local], at: 1) ==
+             {:error, [{[:at], :unknown_key}, {[:scopes, 1], {:enum, State.held_scopes()}}]}
   end
 
   @tag verifies: "state-apply-scopes"
   property "apply/3 answers a value over generated events and opts, changing only named scopes" do
     {_v, s} = state()
-    scope = one_of([constant(:surface), constant(:shared), constant(:session), term()])
+    scope = one_of([member_of([:surface, :shared, :session, :local]), term()])
 
     check all(
             sort <- one_of([string(:printable, max_length: 4), integer(), constant(nil)]),
@@ -150,7 +150,7 @@ defmodule Macaw.StateScopesTest do
 
       case State.apply(s, e, opts) do
         {:ok, next, changed} ->
-          scopes = Keyword.get(opts, :scopes, [:surface, :shared])
+          scopes = Keyword.get(opts, :scopes, State.held_scopes())
 
           for name <- changed,
               do: assert(if(shared?(s, name), do: :shared, else: :surface) in scopes)

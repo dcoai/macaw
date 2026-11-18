@@ -123,12 +123,14 @@ defmodule Macaw.StateApplyTest do
              ["a.order", "a.sort", "b.order", "b.sort", "selection", "window"]
 
     assert State.get(s, "selection") == {:ok, %{"host" => "b"}}
+    assert State.identity(s, "selection") == {:ok, {:surface, "status", "selection"}}
+    assert State.identity(s, "a.sort") == {:ok, {:surface, "status", "a.sort"}}
 
-    # A state source's scope defaults to :surface; another is refused.
+    # A state source's scope defaults to :surface; one outside the seven is refused.
     assert {:ok, %Source{scope: :surface}} = Source.new(%{type: :text})
 
-    assert Source.new(%{type: :text, scope: :session}) ==
-             {:error, [{[:scope], {:enum, [:surface, :shared]}}]}
+    assert Source.new(%{type: :text, scope: :global}) ==
+             {:error, [{[:scope], {:enum, State.scopes()}}]}
   end
 
   @tag verifies: "state-apply"

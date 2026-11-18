@@ -27,6 +27,8 @@ defmodule Macaw.State do
   alias Macaw.Surface.Validated
 
   @standard ~w(selection window)
+  @scopes Source.scopes()
+  @keyed [:page, :region, :session, :viewer]
 
   @enforce_keys [
     :surface,
@@ -38,7 +40,8 @@ defmodule Macaw.State do
     :readers,
     :selection,
     :links,
-    :identities
+    :identities,
+    :instances
   ]
   defstruct [
     :surface,
@@ -50,7 +53,8 @@ defmodule Macaw.State do
     :readers,
     :selection,
     :links,
-    :identities
+    :identities,
+    :instances
   ]
 
   @typedoc """
@@ -65,7 +69,8 @@ defmodule Macaw.State do
   type of each identity field the cells writing `selection` agree on, which a restored
   selection is read by, by its own name and its canonical one; `links`, the surface's
   links, which `selection` is written through; `identities`, the validated surface's
-  index of the cells the selection is handed to, which `selection/2` reads.
+  index of the cells the selection is handed to, which `selection/2` reads; `instances`, the
+  instance of each held scope (spec/03 §2.1), `nil` where the host gave none.
   """
   @type t :: %__MODULE__{
           surface: String.t(),
@@ -77,7 +82,8 @@ defmodule Macaw.State do
           readers: %{String.t() => map()},
           selection: %{String.t() => atom()},
           links: %{String.t() => String.t()},
-          identities: %{String.t() => %{String.t() => [String.t(), ...]}}
+          identities: %{String.t() => %{String.t() => [String.t(), ...]}},
+          instances: %{atom() => String.t() | nil}
         }
 
   @doc """
@@ -85,13 +91,21 @@ defmodule Macaw.State do
   `{:ok, state}`, or every fault at once, by path.
 
   `opts`: `host:`, the host's values for the `{:host, key}` initials, a map of name to
-  value, `%{}` by default. Its faults, each at `[:state, name, :initial]`: a key the host
+  value, `%{}` by default; `instances:`, the instance of each scope the host keys (spec/03
+  §2.1), a map of `:page` (the page's path), `:region` (the name of the region the surface
+  fills), `:session` (the visit) and `:viewer` (the viewer) to a non-empty string, `%{}` by
+  default, an instance not given `nil`. A `:local` source is never held, so no host value
+  is asked for it. Its faults, each at `[:state, name, :initial]`: a key the host
   doesn't give, `{:missing_host, key}`; a value not of the type, `{:type, type}`; a value
   outside `values`, `{:not_allowed, value}`. An initial value bound into a request param
   that the source's declared param refuses is the param's faults at `[:cells, cell, :slots,
   slot, :params | path]` (a source shorthand's at `[:cells, cell, :params | path]`). Opts
   that aren't a keyword list are `{[], {:type, :keyword}}`, an unknown opt `{[key],
-  :unknown_key}`, and a `host:` that isn't a map `{[:host], {:type, :map}}`.
+  :unknown_key}`, and a `host:` that isn't a map `{[:host], {:type, :map}}`. An
+  `instances:` that isn't a map is `{[:instances], {:type, :map}}`, a key none of the four
+  `{[:instances, key], :unknown_key}`, a value that isn't a non-empty string `{[:instances,
+  key], {:type, :string}}`, and a `:region` that isn't a name `{[:instances, :region],
+  {:type, :name}}`.
   """
   @spec new(Validated.t(), keyword()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
   def new(validated, opts \\ [])
@@ -105,7 +119,10 @@ defmodule Macaw.State do
   def new(%Validated{}, _opts), do: {:error, [{[], {:type, :keyword}}]}
 
   defp built(validated, opts) do
-    unknown = for {key, _value} <- opts, key != :host, do: {[key], :unknown_key}
+    unknown =
+      for {key, _value} <- opts, key not in [:host, :instances], do: {[key], :unknown_key}
+
+    {instances, n} = instances(Keyword.get(opts, :instances, %{}))
 
     {host, h} =
       case Keyword.get(opts, :host, %{}) do
@@ -117,9 +134,10 @@ defmodule Macaw.State do
       end
 
     declared = validated.state
+    held = for {_name, %Source{scope: scope}} = entry <- declared, scope != :local, do: entry
 
     {values, initial} =
-      Enum.reduce(declared, {%{}, []}, fn {name, source}, {values, faults} ->
+      Enum.reduce(held, {%{}, []}, fn {name, source}, {values, faults} ->
         case initial(source, host) do
           {:ok, value} -> {Map.put(values, name, value), faults}
           {:error, reason} -> {values, [{[:state, name, :initial], reason} | faults]}
@@ -130,7 +148,7 @@ defmodule Macaw.State do
     bound = Bound.bound_params(validated)
     params = Bound.param_faults(bound, values, Map.keys(values))
 
-    case Fault.sort(unknown ++ h ++ initial ++ params) do
+    case Fault.sort(unknown ++ h ++ n ++ initial ++ params) do
       [] ->
         cells = validated.events
 
@@ -145,7 +163,12 @@ defmodule Macaw.State do
            readers: validated.readers,
            selection: selection_fields(cells, validated.surface.links),
            links: validated.surface.links,
-           identities: validated.identities
+           identities: validated.identities,
+           instances:
+             Map.merge(instances, %{
+               surface: validated.surface.name,
+               shared: validated.surface.name
+             })
          }}
 
       faults ->
@@ -173,6 +196,31 @@ defmodule Macaw.State do
     |> Map.new()
   end
 
+  # The host's instance keys (spec/03 §2.1): each of the four a non-empty string, the
+  # region's a name, an instance not given `nil`.
+  defp instances(%{} = given) when not is_struct(given) do
+    faults =
+      for {key, value} <- given,
+          fault = instance_fault(key, value),
+          fault != nil,
+          do: {[:instances, key], fault}
+
+    {Map.merge(Map.new(@keyed, &{&1, nil}), Map.take(given, @keyed)), faults}
+  end
+
+  defp instances(_other), do: {Map.new(@keyed, &{&1, nil}), [{[:instances], {:type, :map}}]}
+
+  defp instance_fault(key, _value) when key not in @keyed, do: :unknown_key
+
+  defp instance_fault(_key, value) when not is_binary(value) or value == "",
+    do: {:type, :string}
+
+  # A region's name is a name as a surface's is: lower-case words joined by `_`.
+  defp instance_fault(:region, value),
+    do: if(Regex.match?(~r/\A[a-z][a-z0-9_]*\z/, value), do: nil, else: {:type, :name})
+
+  defp instance_fault(_key, _value), do: nil
+
   defp initial(%Source{initial: {:host, key}} = source, host) do
     case Map.fetch(host, key) do
       {:ok, value} -> Source.judge(source, value)
@@ -189,9 +237,81 @@ defmodule Macaw.State do
   @spec get(t(), String.t()) :: {:ok, term()} | :error
   def get(%__MODULE__{values: values}, name), do: Map.fetch(values, name)
 
-  @doc "Every state source's value, by name."
+  @doc """
+  Every held state source's value, by name. A `:local` source is never held (spec/03
+  §2.1), so no `:local` name is among them.
+  """
   @spec values(t()) :: %{String.t() => term()}
   def values(%__MODULE__{values: values}), do: values
+
+  @doc """
+  One scope's values, by name (spec/03 §2.1): `%{}` for `:local`, never held, and for a
+  scope the surface declares nothing at. An owner publishes from it when a mirror joins,
+  and the mirror takes it whole with `put/2`. A standard source and a per-cell one are
+  `:surface`'s.
+  """
+  @spec values(t(), atom()) :: %{String.t() => term()}
+  def values(%__MODULE__{values: values} = state, scope) when scope in @scopes do
+    for {name, value} <- values, scope_of(state, name) == scope, into: %{}, do: {name, value}
+  end
+
+  @doc """
+  A state's identity (spec/03 §2): `{:ok, {scope, instance, name}}`, or `:error` for a name
+  the surface has no source by. The instance is the surface's name for `:surface` and
+  `:shared`, the host's for `:page`, `:region`, `:session` and `:viewer` (`new/2`'s
+  `instances:`, `nil` where not given), and `nil` for `:local`, which the server never
+  holds. A standard source and a per-cell one are `{:surface, surface, name}`. Two scopes
+  with one name are two identities, and two values.
+
+      iex> surface = Macaw.Surface.build!("status", state: %{"filter" => %{type: :text, scope: :page}, "hover" => %{type: :time, scope: :local}}, cells: [{"macaw.table", source: "services"}])
+      iex> sources = %{"services" => {%Macaw.Test.Rows{}, nil}}
+      iex> {:ok, validated} = Macaw.Surface.validate(surface, Macaw.Registry.new!([Macaw.Builtin]), sources)
+      iex> {:ok, state} = Macaw.State.new(validated, instances: %{page: "/p/exio"})
+      iex> Macaw.State.identity(state, "filter")
+      {:ok, {:page, "/p/exio", "filter"}}
+      iex> Macaw.State.identity(state, "selection")
+      {:ok, {:surface, "status", "selection"}}
+      iex> Macaw.State.identity(state, "hover")
+      {:ok, {:local, nil, "hover"}}
+      iex> Macaw.State.get(state, "hover")
+      :error
+  """
+  @spec identity(t(), String.t()) :: {:ok, {atom(), String.t() | nil, String.t()}} | :error
+  def identity(%__MODULE__{} = state, name) do
+    cond do
+      match?({:ok, %Source{scope: :local}}, Map.fetch(state.declared, name)) ->
+        {:ok, {:local, nil, name}}
+
+      Map.has_key?(state.values, name) ->
+        scope = scope_of(state, name)
+        {:ok, {scope, Map.fetch!(state.instances, scope), name}}
+
+      true ->
+        :error
+    end
+  end
+
+  # A held state's scope: its declared source's, or `:surface` for a standard one.
+  defp scope_of(state, name) do
+    case Map.fetch(state.declared, name) do
+      {:ok, %Source{scope: scope}} -> scope
+      :error -> :surface
+    end
+  end
+
+  @doc """
+  The seven scopes a state source may declare (spec/03 §2.1): `:local`, `:surface`,
+  `:page`, `:region`, `:session`, `:viewer` and `:shared`.
+  """
+  @spec scopes() :: [atom(), ...]
+  defdelegate scopes, to: Source
+
+  @doc """
+  The six scopes a server holds (spec/03 §2.1): every scope but `:local`, the browser's
+  only. They are the scopes `apply/3`'s `scopes:` may name.
+  """
+  @spec held_scopes() :: [atom(), ...]
+  def held_scopes, do: Apply.scopes()
 
   @doc """
   The selection a cell is handed, in its own fields (spec/03 §1.7): `{:ok, selection}`,
@@ -250,10 +370,12 @@ defmodule Macaw.State do
   with every other scope, sending the event to the owner (macaw_live 04 §4); the cell, the
   event's name and every write to a named scope are judged as `apply/2` judges them.
 
-  `opts`: `scopes:`, a list of `:surface` and `:shared`, every scope by default. Opts that
+  `opts`: `scopes:`, a list of held scopes (`held_scopes/0`), every one by default. Opts that
   aren't a keyword list are `{[], {:type, :keyword}}`, an unknown opt `{[key],
   :unknown_key}`, a `scopes:` that isn't a list `{[:scopes], {:type, :list}}`, and an entry
-  that is no scope `{[:scopes, i], {:enum, [:surface, :shared]}}`; nothing is applied.
+  that is no held scope, `:local` among them, `{[:scopes, i], {:enum, held}}`; nothing is
+  applied. A process applies with `scopes:` the scopes it holds and forwards a write of
+  another's to its owner (spec/03 §2.1, macaw_live 04 §5).
 
       iex> surface = Macaw.Surface.build!("wall", state: %{"pick" => %{type: :text, scope: :shared}}, cells: [{"macaw.table", source: "services", actions: [%{on: "sort", set: "pick", value: {:event, [:value, "sort"]}}]}])
       iex> sources = %{"services" => {%Macaw.Test.Rows{}, nil}}
@@ -276,15 +398,15 @@ defmodule Macaw.State do
   Puts values carried from an owner into the state (spec/03 §1.5, §2.1): `{:ok, state,
   changed, dropped}`, `changed` the names whose values changed, in name order. A mirror of
   a `:shared` owner puts the owner's values into its own state as they are published, and
-  takes them whole when it joins (macaw_live 04 §4).
+  takes them whole when it joins (macaw_live 04 §4), of any held scope (spec/03 §2.1).
 
   The values are a map of name to value, already terms, and each is judged as `restore/3`
   judges a stored one: one that can't be used is left out and named in `dropped`, by path,
   never raised, and every other is put. A name the surface has no source by is
   `{:unknown_state, name}` at `[:state, name]`; a value not of the type `{:type, type}`
   there; one outside the values `{:not_allowed, value}` there; one a bound request param
-  refuses, the param's faults at its path. Values that aren't a map are `{[:state],
-  {:type, :map}}`, and nothing is put.
+  refuses, the param's faults at its path; a `:local` source, never held, `{:local_state,
+  name}` there. Values that aren't a map are `{[:state], {:type, :map}}`, and nothing is put.
   """
   @spec put(t(), term()) :: {:ok, t(), [String.t()], [Fault.t()]}
   def put(%__MODULE__{} = state, values), do: Apply.put(state, values)

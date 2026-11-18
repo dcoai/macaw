@@ -90,7 +90,8 @@ defmodule Macaw.State.Persist do
   defp restored(state, {name, text}, {values, dropped}, kind) do
     at = [:state, name]
 
-    with {:known, true} <- {:known, is_binary(name) and Map.has_key?(state.values, name)},
+    with {:held, true} <- {:held, not Apply.local?(state, name)},
+         {:known, true} <- {:known, is_binary(name) and Map.has_key?(state.values, name)},
          {:persisted, true} <- {:persisted, kept?(state, name, kind)},
          {:read, {:ok, value}} <- {:read, Text.read(shape(state, name), text, state.selection)},
          {:judge, {:ok, judged}} <- {:judge, Apply.judge(state, name, value)},
@@ -98,6 +99,7 @@ defmodule Macaw.State.Persist do
          {:params, []} <- {:params, Bound.param_faults(state.params, next, [name])} do
       {next, dropped}
     else
+      {:held, false} -> {values, [{at, {:local_state, name}} | dropped]}
       {:known, false} -> {values, [{at, {:unknown_state, name}} | dropped]}
       {:persisted, false} -> {values, [{at, refusal(kind)} | dropped]}
       {:read, :error} -> {values, [{at, {:type, type(state, name)}} | dropped]}

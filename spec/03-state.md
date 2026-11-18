@@ -24,7 +24,7 @@ Interaction is state, and state is a source. A selection, a time window, a varia
 | `type` | a data-model type, as a parameter's: `:time`, `:number`, `:category`, `:text`, `:color` or `:point` ([macaw_data 01 §1.2](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-data)) | required |
 | `values` | the closed list of legal values, each of the type; `nil` for any value of the type | `nil` |
 | `initial` | the value before any event: a literal of the type and among `values`, `nil` for no value, or `{:host, key}`, a value the host gives `Macaw.State.new/2` under `key`, a name | `nil` |
-| `scope` | where it lives (§2): `:surface`, one surface instance's, or `:shared`, one value for every viewer of the surface, held by its owner (§2.1); the scopes this slice accepts | `:surface` |
+| `scope` | where it lives (§2): one of the seven scopes of §2.1, `:local`, `:surface`, `:page`, `:region`, `:session`, `:viewer` or `:shared` | `:surface` |
 | `persist` | whether a host's persistence keeps it (§3.1): `false` keeps it out | `true` |
 | `snapshot` | whether a state snapshot holds it (§4): `false` keeps it out of snapshots, even when it persists | `true` |
 
@@ -51,7 +51,7 @@ Macaw.Surface.build!("status",
   - an `initial` that isn't of the type: `{:type, type}` at `[..., :initial]`;
   - an `initial` not among `values`: `{:not_allowed, value}` there;
   - a `{:host, key}` whose key isn't a name: `{:type, :name}` there;
-  - another scope: `{:enum, [:surface, :shared]}` at `[..., :scope]`.
+  - a scope outside the seven: `{:enum, scopes}` at `[..., :scope]`, `scopes` being `Macaw.State.scopes/0` (§2.1).
   - A literal or a state name given as an atom is read as its spelling, and no atom is made.
 - **The names `selection` and `window` are the standard state sources'** (§1.2). They exist without being declared. Declaring one is `{:standard, name}` at `[:state, name]`, since the standard source's type is fixed.
 - **An undeclared name a binding or an action names** is `{:unknown_state, name}` at that binding's or action's path, at validation (§1.3, §1.4). The two standard names are known whether or not any component writes them.
@@ -241,9 +241,9 @@ It holds no process, no clock and no reference to a host, so two states built fr
   - **No clock is read:** the event's `time` is its own, and the now a `window` of `last` resolves against is the surface's, given to `fetch/2` ([06 §3.5](06-pages.md#pages-surface-fetch)).
   - **Only the paths an action names are read** from the event, so the row is never held in the state.
 - **`Macaw.State.apply/3`**, of a state, an event and opts, applies the event's writes to the states of the named scopes only (§2.1), answering as `apply/2` does. `apply/2` is `apply/3` with every scope.
-  - **`scopes:`** is a list of `:surface` and `:shared`, every scope by default. A standard state and a per-cell one are `:surface`.
+  - **`scopes:`** is a list of the scopes a server holds, `Macaw.State.held_scopes/0` (§2.1), every one by default. A standard state and a per-cell one are `:surface`.
   - **A write to a state of a scope not named** is neither judged nor applied: it is left to the process that holds that scope. The event's cell and name, and every write to a named scope, are judged as `apply/2` judges them, all or nothing.
-  - **Its opts' faults,** with nothing applied: opts that aren't a keyword list, `{[], {:type, :keyword}}`; an unknown opt, `{[key], :unknown_key}`; a `scopes:` that isn't a list, `{[:scopes], {:type, :list}}`; an entry that is no scope, `{[:scopes, i], {:enum, [:surface, :shared]}}`.
+  - **Its opts' faults,** with nothing applied: opts that aren't a keyword list, `{[], {:type, :keyword}}`; an unknown opt, `{[key], :unknown_key}`; a `scopes:` that isn't a list, `{[:scopes], {:type, :list}}`; an entry that is no held scope, `:local` among them, `{[:scopes, i], {:enum, held}}`, `held` being `held_scopes/0`.
 - **`Macaw.State.put/2`**, of a state and values carried from an owner (§2.1), a map of name to value, answers `{:ok, state, changed, dropped}`: `changed` the names whose values changed, in name order, and `dropped` the faults of the values it left out.
   - **Each value is judged as `restore/3` judges a stored one** ([§3.2](#state-persistence-restore)), though it is already a term, never text: one that can't be used is dropped and named in `dropped`, never raised, and every other is put, in name order.
   - **Its faults,** at `[:state, name]`: a name the surface has no source by, `{:unknown_state, name}`; a value not of the type, `{:type, type}`; one outside its values, `{:not_allowed, value}`; one a bound request param refuses, the param's faults at its path. Values that aren't a map are `{[:state], {:type, :map}}`, and nothing is put.
@@ -391,25 +391,40 @@ a contained cell over a source with an identity is handed the selection in its f
 - **A component instance's own state** is a cell's, keyed by the cell's name: the per-cell state of §1.3, `{:surface, "status", "table_services.sort"}`, its name `<cell>.<param>`. It is still identified by scope, never by whichever component a region currently shows.
 - **When an instance is replaced** (a layer fills a persistent region differently), its state follows its scope: `:region` state is gone, and `:session` state returns when the instance does (macaw_compose#8, question 1).
 
-`:surface` is the scope this slice builds, with `:shared`'s declaration and the functions its owner and mirrors call (§2.1): `%Macaw.State{}` is one surface instance's state (§1.5). It is the default (macaw_compose#3). The default stays open until the example app's experiment ([14](14-open.md)) settles it.
+`%Macaw.State{}` is one surface instance's state (§1.5), whatever the scopes of its sources (§2.1). `:surface` is the default (macaw_compose#3). The default stays open until the example app's experiment ([14](14-open.md)) settles it.
 
 ```test:state-scope-identity
-two cells on one surface writing selection share one value identified by the surface's name and the state's name, never by cell; a state source's scope defaults to :surface and another scope is refused
+two cells on one surface writing selection share one value identified by the surface's name and the state's name, never by cell; a state source's scope defaults to :surface and a scope outside the seven is refused
 ```
 
 ### 2.1 The other scopes {#state-scopes-later}
 
-<!-- surfex: deferred #365: the scopes past :surface, macaw_live's and the host's -->
+| Scope | Lives for | Its instance | Example |
+|---|---|---|---|
+| `:local` | the page in the browser; never on the server | the browser's page, never named on the server: `nil` | a hover position; a brush band while it is drawn |
+| `:surface` (the default, §2) | one surface instance | the surface's name | a dashboard's window and selection; the picker's choices |
+| `:page` | the page | the page's path | a page-wide filter; sidebar open |
+| `:region` | a persistent region's content, across live navigation | the region's name | a table of contents' scroll position |
+| `:session` | the visit, on screen or not | the visit | the site menu's open branches; an anonymous visitor's preferences |
+| `:viewer` | across visits (the host must know the viewer) | the viewer | a preferred unit system |
+| `:shared` | every viewer of that surface | the surface's name | a wall display's selection |
 
-| Scope | Lives for | Example |
-|---|---|---|
-| `:local` | the page in the browser; never on the server | a hover position; a brush band while it is drawn |
-| `:surface` (the default, §2) | one surface instance | a dashboard's window and selection; the picker's choices |
-| `:page` | the page | a page-wide filter; sidebar open |
-| `:region` | a persistent region's content, across live navigation | a table of contents' scroll position |
-| `:session` | the visit, on screen or not | the site menu's open branches; an anonymous visitor's preferences |
-| `:viewer` | across visits (the host must know the viewer) | a preferred unit system |
-| `:shared` | every viewer of that surface | a wall display's selection |
+**Every scope is declared the same way,** as a state source's `scope` (§1.1), and one `%Macaw.State{}` holds a surface's sources of every scope but `:local`. Which process holds which scope's values at run time is macaw_live's ([macaw_live 04 §5](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-scopes)): the core gives the pure functions, and macaw_live holds the processes.
+
+- **`Macaw.State.scopes/0`** answers the seven, `[:local, :surface, :page, :region, :session, :viewer, :shared]`. **`Macaw.State.held_scopes/0`** answers the six a server holds, every one but `:local`: the scopes `apply/3`'s `scopes:` may name (§1.5).
+- **The instance keys** are the host's, given to `Macaw.State.new/2` as **`instances:`**, a map of `:page`, `:region`, `:session` and `:viewer` to a non-empty string each, `%{}` by default: the page's path (`"/p/exio"`), the name of the region the surface fills, the visit (macaw_live's per-transport key) and the viewer (the host's id for them). The surface's name is the instance of `:surface` and `:shared`, and the state knows it.
+  - **An instance not given is `nil`.** The state still holds the scope's values at their initial ones, and its identities name no instance. A runtime gives the instance of every scope it holds, so no two owners' values meet under `nil`.
+  - **Its faults,** beside `new/2`'s others: an `instances:` that isn't a map, `{[:instances], {:type, :map}}`; a key none of the four, `{[:instances, key], :unknown_key}`; a value that isn't a non-empty string, `{[:instances, key], {:type, :string}}`, and a `:region` that isn't a name, `{[:instances, :region], {:type, :name}}`.
+- **`Macaw.State.identity/2`,** of a state and a name, answers `{:ok, {scope, instance, name}}`, the state's identity (§2), or `:error` for a name the surface has no source by. A standard source and a per-cell one are `{:surface, surface, name}`; a `:local` one `{:local, nil, name}`.
+  - **Two scopes with one name are two values.** `{:page, "/p", "filter"}` and `{:surface, "status", "filter"}` are different states, and so are `{:session, v1, "menu"}` and `{:session, v2, "menu"}`: a runtime keys every owner's values by identity, never by name alone.
+  - **Two surfaces with one name in one instance are one value.** Two surfaces of one page that both declare `filter` at `:page` hold the same identity, so a write to it on one is a write to it on both: the page applies it to the one the event's cell is on, and puts the change into the other with `put/2`.
+- **`Macaw.State.values/2`,** of a state and a scope, answers that scope's values by name, `%{}` for `:local` and for a scope the surface declares nothing at. An owner publishes from it when a mirror joins, and a mirror takes it whole. A term that is no scope is a wrong call ([00 §4.3](00-overview.md#core-errors)).
+- **Across the scopes, every function judges a value the same way,** by its source's type and values and by any request param it is bound into, whatever the source's scope:
+  - **`apply/3`** applies an event's writes to the named held scopes only, and leaves a write to another to the process that holds it (§1.5). A process applies with `scopes:` the scopes it holds and forwards a write of another's to its owner: `:shared` to its owner, `:session` to the visit, and `:page` from a region to the page.
+  - **`put/2`** puts the values an owner publishes, of any held scope (§1.5).
+  - **`restore/3` and `persist/3`** read and write every held scope's persisted values, under the surface's name as §3.2 says. Which carrier a host gives for which scope is the host's: the visit's for `:session`, one that knows the viewer for `:viewer`. A snapshot holds the same held values (§4).
+  - **`affected/2`** answers for changed names of any scope from the one index by name (§1.5), so a value put from an owner costs its readers only, as an event's does.
+- **A process holding its scopes and putting the others' publications holds what `apply/2` gives:** for any split of the held scopes between processes, applying each process's own scopes and putting what the others changed gives every process `apply/2`'s state.
 
 **The `:local` scope holds fast interaction state** that would cost a round trip per pointer move.
 - **It lives in the browser only:** it is **never recorded, persisted or exported**, and it never reaches the server. (Entering or leaving an item is a different thing: a `hover_item` observation, an event emitted only when the host enables it, [10](10-web.md#web-observation).)
@@ -417,6 +432,14 @@ two cells on one surface writing selection share one value identified by the sur
 - **Values are domain values** (a time, an identity), never pixels, so a map and a chart share a hover.
 - **It is not a back door,** because it is declared ([00](00-overview.md#overview-goals)). When a local value must count (a finished brush), the component emits an event that writes a real state source.
 - visualize's sync groups are local scope keys (macaw_compose#22, decision 6). A Frame's are `<group>`, `<group>.brush`, `<group>.item` and `<group>.view`, named by its cell's `sync` setting ([macaw_frame 01](https://github.com/dcoai/macaw_frame/blob/main/spec/01-components.md#components-surface)).
+- **What the core does with a `:local` source:** declares it, and never holds it.
+  - It builds, validates and round-trips through the map and JSON forms like any state source (§1.1), so a page declares the keys its components share in the browser.
+  - It is not in a `%Macaw.State{}`: `values/1` and `values/2` hold no `:local` name, `get/2` answers `:error`, and `identity/2` answers `{:ok, {:local, nil, name}}`, so a caller can tell a local name from an unknown one. `new/2` reads no host value for it: a `{:host, key}` initial of a `:local` source is the browser's to have, never asked of the host.
+  - **Nothing on the server reads or writes it,** each refusal at its path, at once with every other fault: a setting, a request param or a slot bound to it, and an action's `set` of it, are `{:local_state, name}` at validation (§1.3, §1.4); `put/2`, `restore/3` and `restore_snapshot/2` drop it as `{:local_state, name}` at `[:state, name]`; `persist/3` and `snapshot/1` never write it; and `:local` is no scope `apply/3` names.
+
+```test:state-scopes-local
+a :local source declares and round-trips through the map and JSON forms but is never held: not among values, get/2 :error, identity/2 {:local, nil, name}, no host value asked; a setting, a request param or a slot bound to it and a set of it are {:local_state, name} at their paths; put/2, restore/3 and restore_snapshot/2 drop it and persist/3 and snapshot/1 never write it; :local is no scope apply/3 names; over generated states and events no :local name is ever held
+```
 
 **`:shared` state has one owner per surface,** across every viewer's process.
 - **The owner** is a process `macaw_live` registers and supervises. It applies events in arrival order and pushes each change through the notification behavior ([00](00-overview.md#overview-goals) goal 3). No viewer applies a `:shared` write itself; the owner's order is everyone's ([macaw_live 04](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-shared)).
@@ -431,7 +454,17 @@ two cells on one surface writing selection share one value identified by the sur
 a state source declares scope :shared and round-trips through the map and JSON forms; apply/3 with scopes: [:shared] applies only an event's writes to :shared states and scopes: [:surface] only the others, the two in turn giving apply/2's state; a write to a scope not named is neither judged nor applied; bad opts are faults with nothing applied; over generated events and opts it answers a value, changing only states of the named scopes
 ```
 
-`:page`, `:region` and `:session` need pages and persistent regions (#165), and `:viewer` and `:session` a host's persistence (#264).
+```test:state-scopes-declare
+a state source declares each of the seven scopes and round-trips through the map and JSON forms; a scope outside them is {:enum, scopes} at [:state, name, :scope]; scopes/0 lists the seven and held_scopes/0 every one but :local
+```
+
+```test:state-scopes-identity
+each state is identified as {scope, instance, name}, its instance the surface's name, or the page's path, the region's name, the visit or the viewer given to new/2 in instances:, nil when not given; two scopes with one name are two identities and two values; two surfaces declaring one name at :page in one page hold one identity; an instances: that isn't a map, an unknown key and a value that isn't a non-empty string or a region that isn't a name are faults by key
+```
+
+```test:state-scopes-held
+each held scope's source applies through apply/3 with scopes:, puts through put/2, persists and restores through persist/3 and restore/3 and reaches affected/2, and values/2 answers one scope's values; over generated events and splits of the held scopes between processes, each applying its own scopes and putting what the others changed holds apply/2's state
+```
 
 ## 3. Persistence and recording {#state-persistence}
 
@@ -526,7 +559,7 @@ with links and no socket, the table's sort headers are links carrying no event w
 
 ## 4. State snapshots {#state-snapshots}
 
-A **state snapshot** is a surface's interaction state as a value, to save and restore, alone or inside a bundle ([macaw_layers 03](https://github.com/dcoai/macaw_layers/blob/main/spec/03-stores.md#stores-portable)): restored on another machine or by another person, the view comes back (#264). Its scope is the surface (§2), the only scope this slice has; the page, session and viewer scopes follow with them (§2.1).
+A **state snapshot** is a surface's interaction state as a value, to save and restore, alone or inside a bundle ([macaw_layers 03](https://github.com/dcoai/macaw_layers/blob/main/spec/03-stores.md#stores-portable)): restored on another machine or by another person, the view comes back (#264). It holds the surface state's held scopes, every one but `:local` (§2.1).
 
 - **`Macaw.State.snapshot(state)`** answers `%Macaw.State.Snapshot{surface, states}`: **what persistence holds** of the state, less each source declared `snapshot: false`. That is each persisted source whose value isn't its initial one, in name order, a value with no text form (a theme color) left out, as `persist/3` leaves it out (§3.2). A value never changed restores at its source's initial value then.
 - **Its shape is a record's state events'** ([08](08-records.md)): each entry is `%{state: name, value: text}`, the state and its value, with no instance, time, initiator or identity. Each value is its text as persistence writes it (§3.2), so a snapshot is plain data, strings and maps of strings, that a host saves as it likes.

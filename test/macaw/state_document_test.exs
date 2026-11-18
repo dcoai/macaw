@@ -68,7 +68,7 @@ defmodule Macaw.StateDocumentTest do
                  "typed" => %{type: :number, initial: "x"},
                  "outside" => %{type: :category, values: ["a"], initial: "b"},
                  "host" => %{type: :text, initial: {:host, 3}},
-                 "scoped" => %{type: :text, scope: :session},
+                 "scoped" => %{type: :text, scope: :global},
                  "flags" => %{type: :text, persist: "no", snapshot: 0},
                  "selection" => %{type: :identity},
                  "window" => %{type: :window}
@@ -86,7 +86,7 @@ defmodule Macaw.StateDocumentTest do
              {[:state, "mixed", :values], {:type, {:list, :number}}},
              {[:state, "money", :type], {:enum, Source.types()}},
              {[:state, "outside", :initial], {:not_allowed, "b"}},
-             {[:state, "scoped", :scope], {:enum, [:surface, :shared]}},
+             {[:state, "scoped", :scope], {:enum, State.scopes()}},
              {[:state, "selection"], {:standard, "selection"}},
              {[:state, "twice", :values], {:duplicate, "a"}},
              {[:state, "typed", :initial], {:type, :number}},
