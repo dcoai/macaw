@@ -268,14 +268,12 @@ defmodule Macaw.PackedReadsTest do
   end
 
   @tag verifies: "table-ordered-delivery"
-  test "a capped delivery, one in no order or a category the schema orders is sorted, the same bytes" do
+  test "a delivery in no order or by a category the schema orders is sorted, the same bytes" do
     fetched = Renders.thousand_fetched(true, mode: :live)
     %Delivery{} = ordered = fetched[:deliveries]["rows"]
-    capped = %{ordered | served: %{ordered.served | capped: true}}
     unordered = %{ordered | served: %{ordered.served | ordered: nil}}
 
     assert {html, 0} = sorts(Keyword.put(fetched, :deliveries, %{"rows" => ordered}))
-    assert {^html, 1} = sorts(Keyword.put(fetched, :deliveries, %{"rows" => capped}))
     assert {^html, 1} = sorts(Keyword.put(fetched, :deliveries, %{"rows" => unordered}))
 
     # By host, a category: with no declared order its spelling is the source's order too.

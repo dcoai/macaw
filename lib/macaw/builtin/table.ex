@@ -280,10 +280,10 @@ defmodule Macaw.Builtin.Table do
   def order(_slot, _settings), do: []
 
   # The rows' order: as delivered with no sort, or with a delivery already in the sort's
-  # order, whole and ordered by a source or the runtime by keys the table's agree with
-  # (spec/05 §6.1, #381); else sorted by the column, nil last, ties in delivered order,
-  # descending keeping nil last too: `{present, missing}`, each a list of row indexes,
-  # sorted in one pass over the column and never concatenated.
+  # order, ordered by a source or the runtime by keys the table's agree with (spec/05
+  # §6.1, #381), capped or not (#410); else sorted by the column, nil last, ties in
+  # delivered order, descending keeping nil last too: `{present, missing}`, each a list of
+  # row indexes, sorted in one pass over the column and never concatenated.
   defp order(_table, _delivery, nil, _order, _context), do: :delivered
 
   defp order(table, delivery, column, order, context) do
@@ -304,11 +304,13 @@ defmodule Macaw.Builtin.Table do
   end
 
   # A delivery the source or the runtime put in the slot's order (`order/2`, the table's
-  # sort), not stopped short: in the sort's order already when the order's keys are the
-  # table's, a time's instant, a number's value or a text's string, or a category's
-  # spelling where its schema declares no order of its values (macaw_data's
-  # `Macaw.Data.Source.Order`).
-  defp ordered?(table, %Delivery{served: %{capped: false, ordered: ordered}}, column, context)
+  # sort): in the sort's order already when the order's keys are the table's, a time's
+  # instant, a number's value or a text's string, or a category's spelling where its
+  # schema declares no order of its values (macaw_data's `Macaw.Data.Source.Order`). A
+  # capped one too (#410): a source that stopped short serves its rows in the order
+  # (`:source`), or finishing orders the rows it cut (`:sample`), once, at fetch, so no
+  # render of the fetch sorts them again.
+  defp ordered?(table, %Delivery{served: %{ordered: ordered}}, column, context)
        when ordered in [:source, :runtime, :sample] do
     case Table.column_type(table, column) do
       type when type in [:time, :number, :text] -> true
