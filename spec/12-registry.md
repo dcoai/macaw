@@ -51,8 +51,6 @@ Shipped in `lib/`, so any component or source author runs it, the way visualize'
 
 ### 2.1 The template kit {#registry-template-kit}
 
-<!-- surfex: deferred #379: the template kit -->
-
 **`Macaw.Template.Kit` checks a template and its registered layers** against the stacked-result rules ([06 §2.6](06-pages.md#pages-stack-validate)), so an author proves in a test that every page that may stack them gets a valid page. It is shipped in `lib/`, and it never raises: a template that fails is a value.
 
 - **`Macaw.Template.Kit.check/3`**, of a registry, a template's name and options, stacks, each with `Macaw.Template.stack/3`:
@@ -62,4 +60,8 @@ Shipped in `lib/`, so any component or source author runs it, the way visualize'
 
   and each of them again with print. It answers `:ok`, or `{:error, failures}`, one `%{stack: names, print: boolean, faults: faults}` per stack that fails, in that order, its faults `stack/3`'s, each naming the layer at fault. A template the registry doesn't hold is the one failure of the stack `[template]`.
 - **Check sets:** `sets:`, a list of modules implementing `Macaw.Template.Kit.Set`, whose `check(stacked)` answers the faults of a stacked result by the adopter's own rule, each naming its layer as `stack/3`'s do. A set runs on every stack that passes, so a check set adds rules and never a kit of its own. A set's faults are that stack's failure.
-- `check/2` is `check/3` with no options; an option the kit doesn't take is `{[:opts, key], :unknown_key}`, a failure of no stack (`stack: []`).
+- `check/2` is `check/3` with no options. An option the kit doesn't take is `{[:opts, key], :unknown_key}`, `stacks:` that isn't a list of lists `{[:opts, :stacks], {:type, :stacks}}`, `sets:` that isn't a list of check sets `{[:opts, :sets], {:type, :sets}}`, options that aren't a keyword list `{[:opts], {:type, :keyword}}`, all at once, and a registry that isn't one `{[:registry], {:type, :registry}}`, each the one failure of no stack (`stack: []`).
+
+```test:template-kit
+the kit passes a good template and its layers alone, in the stacks given and in print; it fails a template with two mains, a layer that hides main and a stack whose order isn't its visual order, each failure naming its stack and the layer at fault; a check set's faults fail the stacks it judges; an unknown template and an unknown option are failures, never a raise
+```

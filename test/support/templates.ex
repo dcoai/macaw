@@ -149,3 +149,15 @@ defmodule Macaw.Test.BlogAlonePackage do
   @moduledoc false
   def __members__, do: [Macaw.Test.Blog]
 end
+
+defmodule Macaw.Test.NoFixedRegions do
+  @moduledoc false
+  # A kit check set: every region collapses on a narrow screen.
+  @behaviour Macaw.Template.Kit.Set
+
+  @impl true
+  def check(stacked) do
+    for {name, %{collapse: :none}} <- stacked.regions,
+        do: {[List.last([stacked.template | stacked.layers]), :regions, name, :collapse], :fixed}
+  end
+end

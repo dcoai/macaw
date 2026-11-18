@@ -69,10 +69,7 @@
   # Modules the spec names that the core doesn't have yet, each with its issue.
   documented_absences: %{
     {"Macaw.Edit", "spec/13-writes.md"} => "macaw_edit, a later library (spec/13)",
-    {"Macaw.Edit", "spec/00-overview.md"} => "macaw_edit, a later library (spec/13)",
-    {"Macaw.Template.Kit", "spec/12-registry.md"} => "the template kit, #379",
-    {"Macaw.Template.Kit.check/3", "spec/12-registry.md"} => "the template kit, #379",
-    {"Macaw.Template.Kit.Set", "spec/12-registry.md"} => "the template kit's check sets, #379"
+    {"Macaw.Edit", "spec/00-overview.md"} => "macaw_edit, a later library (spec/13)"
   },
   spec_classes: [
     {"orientation",
