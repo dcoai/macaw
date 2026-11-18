@@ -87,6 +87,10 @@ defmodule Macaw.StateTest do
              "agg" => "max",
              "selection" => nil,
              "window" => nil,
+             "theme" => nil,
+             "zone" => "Etc/UTC",
+             "units" => :as_posted,
+             "shortcuts" => %{},
              "t.order" => "asc",
              "s.sort" => "",
              "s.order" => "asc"

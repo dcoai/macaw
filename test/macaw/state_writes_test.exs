@@ -18,7 +18,7 @@ defmodule Macaw.StateWritesTest do
     "filter" => %{type: :category, values: ["a", "b"], initial: "a", scope: :page},
     "scroll" => %{type: :number, scope: :region},
     "menu" => %{type: :text, scope: :session},
-    "units" => %{type: :category, values: ["metric", "imperial"], scope: :viewer},
+    "measures" => %{type: :category, values: ["metric", "imperial"], scope: :viewer},
     "pick" => %{type: :text, scope: :shared}
   }
 
@@ -76,7 +76,7 @@ defmodule Macaw.StateWritesTest do
               set("sort", "pick"),
               set("select", "scroll", :value),
               set("sort", "menu"),
-              set("sort", "units"),
+              set("sort", "measures"),
               set("sort", "pick")
             ]
           ),
@@ -94,7 +94,7 @@ defmodule Macaw.StateWritesTest do
               [
                 {:shared, "status", "pick"},
                 {:session, "visit-1", "menu"},
-                {:viewer, "viewer-7", "units"}
+                {:viewer, "viewer-7", "measures"}
               ]}
 
     assert State.writes(state, event("status-many", "select", 3, %{"host" => "a"})) ==
@@ -161,7 +161,7 @@ defmodule Macaw.StateWritesTest do
         "filter" => member_of(["a", "b", "c"]),
         "scroll" => member_of([1, 2.5, "x"]),
         "menu" => member_of(["open", "shut"]),
-        "units" => member_of(["metric", "imperial"]),
+        "measures" => member_of(["metric", "imperial"]),
         "pick" => member_of(["p", "q"])
       }),
       constant(%{last: 60})

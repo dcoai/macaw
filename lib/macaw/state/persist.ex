@@ -115,7 +115,8 @@ defmodule Macaw.State.Persist do
   defp kept?(state, name, kind) do
     case Map.fetch(state.declared, name) do
       {:ok, source} -> source.persist and (kind == :persist or source.snapshot)
-      :error -> true
+      # A preference is the viewer's own: persisted, never in a snapshot (spec/03 §1.7.3).
+      :error -> kind == :persist or name not in Macaw.State.Preferences.names()
     end
   end
 
@@ -125,6 +126,7 @@ defmodule Macaw.State.Persist do
   defp shape(state, name) do
     case Map.fetch(state.declared, name) do
       {:ok, source} -> source
+      :error when name in ["shortcuts", "theme", "units", "zone"] -> {:preference, name}
       :error -> State.standard_type(name)
     end
   end
@@ -132,6 +134,10 @@ defmodule Macaw.State.Persist do
   defp type(state, name) do
     case shape(state, name) do
       %{multi: true, type: type} -> {:list, type}
+      {:preference, "shortcuts"} -> :shortcuts
+      {:preference, "units"} -> :units
+      {:preference, "zone"} -> :zone
+      {:preference, "theme"} -> :name
       %{type: type} -> type
       standard -> standard
     end

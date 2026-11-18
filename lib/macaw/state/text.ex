@@ -18,6 +18,7 @@ defmodule Macaw.State.Text do
   # for a value with no text form, a theme color (which the wire refuses too, #292).
   @spec write(Source.t() | :identity | :window, term()) :: {:ok, String.t() | map()} | :error
   def write(_shape, nil), do: {:ok, ""}
+  def write({:preference, name}, value), do: Macaw.State.Preferences.write(name, value)
 
   # A `multi` source's values (spec/03 §1.7): a map of each value's position to its text,
   # `"0"` first, so a list is held in persistence's one shape, text or names to text.
@@ -70,6 +71,7 @@ defmodule Macaw.State.Text do
   @spec read(Source.t() | :identity | :window, term(), map()) :: {:ok, term()} | :error
   def read(shape, text, fields \\ %{})
   def read(_shape, "", _fields), do: {:ok, nil}
+  def read({:preference, name}, text, _fields), do: Macaw.State.Preferences.read(name, text)
 
   def read(%Source{multi: true}, text, _fields) when is_binary(text), do: :error
 

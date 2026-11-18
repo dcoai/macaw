@@ -209,6 +209,8 @@ defmodule Macaw.Surface.Cells do
       size: layout.size(place, options, env[:width], env[:row_height]),
       heading_level: level,
       theme: Keyword.get_lazy(env, :theme, &Macaw.Layers.Theme.default/0),
+      preferences:
+        Keyword.get_lazy(env, :preferences, fn -> Macaw.State.Preferences.context(%{}) end),
       now: Keyword.fetch!(env, :now),
       bindings: Map.new(cell.slots, fn {slot, %{fields: fields}} -> {slot, fields} end),
       schemas: Map.new(cell.slots, fn {slot, %{description: d}} -> {slot, d.schema} end),
@@ -224,6 +226,8 @@ defmodule Macaw.Surface.Cells do
   def context_env(validated, env, state) do
     env = Keyword.merge(@defaults, env)
     env = Keyword.put(env, :link, link(state, env))
+    # The viewer's preferences reach every cell's context (spec/03 §1.7.3).
+    env = Keyword.put(env, :preferences, Macaw.State.Preferences.context(state.values))
 
     level =
       if validated.surface.title, do: min(env[:heading_level] + 1, 6), else: env[:heading_level]

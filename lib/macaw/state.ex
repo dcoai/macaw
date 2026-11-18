@@ -23,7 +23,7 @@ defmodule Macaw.State do
 
   alias Macaw.Layers.{Fault, Names}
   alias Macaw.Data.Event
-  alias Macaw.State.{Apply, Bound, Persist, Source, Wire}
+  alias Macaw.State.{Apply, Bound, Persist, Preferences, Source, Wire}
   alias Macaw.Surface.Validated
 
   @standard ~w(selection window)
@@ -142,7 +142,9 @@ defmodule Macaw.State do
         end
       end)
 
-    values = Map.merge(Map.new(@standard, &{&1, nil}), values)
+    values =
+      Map.new(@standard, &{&1, nil}) |> Map.merge(Preferences.defaults()) |> Map.merge(values)
+
     bound = Bound.bound_params(validated)
     params = Bound.param_faults(bound, values, Map.keys(values))
 
@@ -307,13 +309,9 @@ defmodule Macaw.State do
     end
   end
 
-  # A held state's scope: its declared source's, or `:surface` for a standard one.
-  defp scope_of(state, name) do
-    case Map.fetch(state.declared, name) do
-      {:ok, %Source{scope: scope}} -> scope
-      :error -> :surface
-    end
-  end
+  # A held state's scope: its declared source's, the viewer's or the visit's for a
+  # preference (spec/03 §1.7.3), or `:surface` for the other standard ones.
+  defp scope_of(state, name), do: Apply.scope(state, name)
 
   @doc """
   The seven scopes a state source may declare (spec/03 §2.1): `:local`, `:surface`,
@@ -722,6 +720,38 @@ defmodule Macaw.State do
   """
   @spec standard() :: [String.t(), ...]
   def standard, do: @standard
+
+  @doc """
+  The preferences' names (spec/03 §1.7.3): `shortcuts`, `theme`, `units` and `zone`,
+  standard state sources every surface holds, at `:viewer` scope when the host gives the
+  viewer's instance and `:session` otherwise (`Macaw.State.Preferences`).
+  """
+  @spec preferences() :: [String.t(), ...]
+  def preferences, do: Preferences.names()
+
+  @doc """
+  The state's preferences (spec/03 §1.7.3), `%{theme, zone, units, shortcuts}` as the state
+  holds them: the theme's name for the host to render in (`nil`, its default), and the
+  three every component's context carries as its `preferences`.
+
+      iex> surface = Macaw.Surface.build!("status", cells: [{"macaw.table", source: "services"}])
+      iex> sources = %{"services" => {%Macaw.Test.Rows{}, nil}}
+      iex> {:ok, validated} = Macaw.Surface.validate(surface, Macaw.Registry.new!([Macaw.Builtin]), sources)
+      iex> {:ok, state} = Macaw.State.new(validated, instances: %{viewer: "v1"})
+      iex> Macaw.State.preferences(state)
+      %{theme: nil, zone: "Etc/UTC", units: :as_posted, shortcuts: %{}}
+      iex> Macaw.State.identity(state, "units")
+      {:ok, {:viewer, "v1", "units"}}
+  """
+  @spec preferences(t()) :: %{
+          theme: String.t() | nil,
+          zone: String.t(),
+          units: atom(),
+          shortcuts: map()
+        }
+  def preferences(%__MODULE__{values: values}) do
+    Map.put(Preferences.context(values), :theme, Map.get(values, "theme"))
+  end
 
   @doc "A standard state source's type: `:identity` for `selection`, `:window` for `window`."
   @spec standard_type(String.t()) :: atom()

@@ -119,7 +119,7 @@ defmodule Macaw.StateApplyTest do
     # One value, by the surface's name and the state's name: no cell's copy.
     assert s.surface == "status"
     # Each cell's sort is its own, by its name (spec/03 §1.3); the selection is the surface's.
-    assert Map.keys(State.values(s)) ==
+    assert Map.keys(State.values(s)) -- State.preferences() ==
              ["a.order", "a.sort", "b.order", "b.sort", "selection", "window"]
 
     assert State.get(s, "selection") == {:ok, %{"host" => "b"}}

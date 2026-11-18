@@ -53,6 +53,7 @@ defmodule Macaw.Surface.Validated do
   alias Macaw.Component.Slot
 
   @standard Macaw.State.standard()
+  @preferences Macaw.State.preferences()
 
   @enforce_keys [:surface, :cells, :layout, :order, :state, :readers, :identities, :events]
   defstruct [
@@ -145,11 +146,13 @@ defmodule Macaw.Surface.Validated do
   end
 
   defp validate_placed(surface, registry, sources, placement) do
-    described = describe(surface, sources)
+    # The surface's declared state, its variables among it (spec/03 §1.7.2).
+    declared = Map.merge(surface.state, Macaw.Surface.Variables.sources(surface.variables))
+    described = describe(surface, declared, sources)
 
     {cells, per_cell, faults} =
       Enum.reduce(surface.cells, {%{}, %{}, []}, fn {name, cell}, {acc, per_cell, faults} ->
-        case cell(name, cell, registry, described, surface.state, placement) do
+        case cell(name, cell, registry, described, declared, placement) do
           {:ok, built, state} -> {Map.put(acc, name, built), Map.merge(per_cell, state), faults}
           {:error, more} -> {acc, per_cell, faults ++ more}
         end
@@ -158,9 +161,9 @@ defmodule Macaw.Surface.Validated do
     {layout, placement} = layout(surface, registry)
     links = Links.faults(surface.links, for({_name, {:ok, d}} <- described, do: d))
     {all, _twice} = Exports.all(surface.exports, surface.cells)
-    {exports, export_faults} = Exports.validate(all, Map.merge(surface.state, per_cell))
+    {exports, export_faults} = Exports.validate(all, Map.merge(declared, per_cell))
 
-    from = values_from_faults(surface.state, described)
+    from = values_from_faults(declared, described)
 
     case Fault.sort(placement ++ faults ++ links ++ export_faults ++ from) do
       [] ->
@@ -174,7 +177,7 @@ defmodule Macaw.Surface.Validated do
            cells: cells,
            layout: layout,
            order: order,
-           state: Map.merge(surface.state, per_cell),
+           state: Map.merge(declared, per_cell),
            readers: Macaw.State.Bound.readers(order, cells, identities),
            identities: identities,
            events: Macaw.State.Wire.cells(surface.name, cells),
@@ -237,7 +240,7 @@ defmodule Macaw.Surface.Validated do
   end
 
   # Each source a cell binds, described once, without a viewer.
-  defp describe(surface, sources) do
+  defp describe(surface, declared, sources) do
     names =
       for {_name, cell} <- surface.cells,
           %{source: source} <- Map.values(cell.slots) ++ List.wrap(cell.source),
@@ -245,7 +248,7 @@ defmodule Macaw.Surface.Validated do
           uniq: true,
           do: source
 
-    names = Enum.uniq(names ++ for({_s, from} <- values_from(surface.state), do: elem(from, 0)))
+    names = Enum.uniq(names ++ for({_s, from} <- values_from(declared), do: elem(from, 0)))
     Map.new(names, &{&1, described(Sources.entry(sources, &1))})
   end
 
@@ -436,6 +439,7 @@ defmodule Macaw.Surface.Validated do
       {:ok, %{scope: :local}} -> {:unknown, {path, {:local_state, name}}}
       {:ok, source} -> {:declared, source}
       :error when name in @standard -> :standard
+      :error when name in @preferences -> :preference
       :error -> {:unknown, {path, {:unknown_state, name}}}
     end
   end
@@ -443,6 +447,12 @@ defmodule Macaw.Surface.Validated do
   # A state source's type and legal values: a declared one's, or a standard one's type.
   defp state_shape({:declared, source}, _name), do: {source.type, source.values}
   defp state_shape(:standard, name), do: {Macaw.State.standard_type(name), nil}
+
+  # A preference's shape where a parameter may bind it (spec/03 §1.7.3): a theme's and a
+  # zone's names are text, units a category of the unit systems; shortcuts bind nothing.
+  defp state_shape(:preference, "units"), do: {:category, Macaw.Data.Quantity.systems()}
+  defp state_shape(:preference, "shortcuts"), do: {:shortcuts, nil}
+  defp state_shape(:preference, _theme_or_zone), do: {:text, nil}
 
   # The kind, settings and declarations of a known component. Its settings are judged with
   # each bound parameter left out, so at its default: a binding never changes the page's
@@ -651,7 +661,7 @@ defmodule Macaw.Surface.Validated do
       {:unknown, fault} ->
         {:error, [fault]}
 
-      :standard ->
+      standard when standard in [:standard, :preference] ->
         {:error, [{path ++ [:source], {:standard, name}}]}
 
       {:declared, source} ->

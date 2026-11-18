@@ -19,11 +19,11 @@ defmodule Macaw.RegionTest do
     "filter" => %{type: :text, scope: :page},
     "scroll" => %{type: :number, scope: :region},
     "menu" => %{type: :text, scope: :session},
-    "units" => %{type: :category, values: ["metric", "imperial"], scope: :viewer},
+    "measures" => %{type: :category, values: ["metric", "imperial"], scope: :viewer},
     "pick" => %{type: :text, scope: :shared}
   }
 
-  @names ~w(sort filter scroll menu units pick)
+  @names ~w(sort filter scroll menu measures pick)
 
   @instances %{page: "/p/exio", region: "sidebar", session: "visit-1", viewer: "viewer-7"}
 
@@ -54,7 +54,7 @@ defmodule Macaw.RegionTest do
       "filter" => "f",
       "scroll" => 40,
       "menu" => "open",
-      "units" => "imperial",
+      "measures" => "imperial",
       "pick" => "api"
     }
 
@@ -116,7 +116,7 @@ defmodule Macaw.RegionTest do
     assert State.get(moved, "filter") == {:ok, nil}
     assert State.identity(moved, "filter") == {:ok, {:page, "/p/next", "filter"}}
 
-    for name <- ~w(sort scroll menu units pick),
+    for name <- ~w(sort scroll menu measures pick),
         do: assert(State.get(moved, name) == State.get(state, name))
 
     assert State.identity(moved, "scroll") == {:ok, {:region, "sidebar", "scroll"}}

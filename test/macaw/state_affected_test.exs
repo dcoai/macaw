@@ -114,7 +114,8 @@ defmodule Macaw.StateAffectedTest do
 
     render =
       for %{cell: cell, settings: settings} <- reads,
-          Enum.any?(settings, &(&1 in names)) or List.keymember?(fetch, cell, 0),
+          Enum.any?(settings, &(&1 in names)) or List.keymember?(fetch, cell, 0) or
+            Enum.any?(State.preferences(), &(&1 in names)),
           do: cell
 
     %{fetch: fetch, render: render}

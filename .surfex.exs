@@ -38,6 +38,7 @@
     "Macaw.Data.Derived.Engine.push/4" =>
       "macaw_data's engine shown its sources' deliveries, how a page's feeds mark",
     "Macaw.Data.Parameter" => "macaw_data's parameter, the shape a page param takes",
+    "Macaw.Data.Quantity.systems/0" => "macaw_data's unit systems, the values the units preference takes",
     "Macaw.Data.Parameter.check/1" => "macaw_data's parameter declaration check",
     "Macaw.Data.Parameter.validate/2" => "macaw_data's parameter validation",
     "Macaw.Data.Format.parse/2" =>

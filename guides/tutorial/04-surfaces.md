@@ -973,9 +973,13 @@ sources = %{"services" => {%MyApp.Services{}, nil}}
 one_line = Surface.build!("one_line", cells: [{"macaw.table", source: "services"}])
 {:ok, validated} = Surface.validate(one_line, registry, sources)
 {:ok, state} = State.new(validated)
-State.values(state)
+State.values(state) |> Map.drop(State.preferences())
 #=> %{"selection" => nil, "table_services.order" => "asc", "table_services.sort" => "", "window" => nil}
 ```
+
+Every state also holds the viewer's preferences, `theme`, `zone`, `units` and
+`shortcuts`, which every component's context carries (`Macaw.State.preferences/1`); they
+are left out here.
 
 Each sort button carries the sort a click gives, `%{"sort" => field, "order" => next}`:
 on the column sorted ascending `next` is `"desc"`, on any other `"asc"`, so a second
@@ -1012,7 +1016,7 @@ sorted =
 
 {:ok, validated} = Surface.validate(sorted, registry, sources)
 {:ok, state} = State.new(validated)
-State.values(state)
+State.values(state) |> Map.drop(State.preferences())
 #=> %{"selection" => nil, "sort" => "p50", "window" => nil}
 ```
 

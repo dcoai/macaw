@@ -1,7 +1,5 @@
 # 03 — State, exports and the page DAG {#state}
 
-<!-- surfex: deferred #370: the state sources that wait, and what waits on pages -->
-
 Interaction is state, and state is a source. A selection, a time window, a variable, a set of chosen skills and an open menu branch are **state sources**: typed values held by the runtime, written by events, and read like any other source. State sources and exports satisfy the source contract ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-contract)), which is how slots and derived sources ([macaw_data 02](https://github.com/dcoai/macaw_data/blob/main/spec/02-derived.md#derived-inputs)) read them.
 
 ## 1. State sources {#state-sources}
@@ -91,7 +89,7 @@ a surface with state round-trips equal through its map and JSON forms, a host in
   - **How a slot reads it:** a time window or a numeric range is its request's `window`, `[from, to]`, and a box its request's `box` ([macaw_data 01 §2.3](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-request)). `%{from, to}` gives the range directly. `%{last: seconds}` is `[now - seconds, now]`, against the surface's now as `fetch/2` takes it. `nil` gives no window. `as_of` goes in the request's `as_of` where the window reaches, for a source that supports `:as_of`.
 - **A scene's playhead** is the window plus `as_of`.
 
-The other standard sources wait for their slices (§1.7).
+The other standard sources, the preferences among them, are §1.7's.
 
 ```test:state-standard-writes
 selection and window exist undeclared at :surface scope starting nil; an event with an identity writes selection only from a component declaring writes of it; an event with no identity and a window value writes window, nil clearing it, only from a component declaring writes of it; two components writing selection share one value; a value of the wrong type is refused and the state unchanged
@@ -363,28 +361,29 @@ event/3 answers as on a surface of the event's cell alone, over generated surfac
 a test LiveView, driven by Phoenix.LiveViewTest through a read-only test endpoint, renders a table whose sort is bound to a state, a click on a header's sort button sent as the browser sends it reaches handle_event as mw-event, event/3 and apply/2 change the state, and the rows render re-ordered; the same surface socketless renders its initial order
 ```
 
-### 1.7 State sources that wait {#state-later}
+### 1.7 State sources past the first slice {#state-later}
 
-<!-- surfex: deferred #370: state sources past the first slice -->
-
-These are part of state, specified here so the first slice leaves room for them, and built in later slices:
+These are part of state, built beside the first slice's (§1.1–§1.6), each in its own section below:
 
 ```elixir
-state "skills",
-  schema:  [skill: {:category, values_from: "projects.tags"}],   # legal values from data: checked at each change (07 §2)
-  multi:   true, max: 3,
-  scope:   :session,
-  record:  :full                  # the lowest capture level at which it may be recorded; omitted means never
+Macaw.Surface.build!("projects",
+  state: %{
+    "skills" => %{type: :category, values_from: "projects.tags", multi: true, max: 3, scope: :session}
+  },
+  variables: %{"bins" => %{type: :number, default: 20, doc: "histogram bins"}},
+  cells: [...]
+)
 ```
 
-- **Legal values from data** (`values_from`), checked against the source's current values at each change ([07 §2.2](07-documents.md#documents-request-check)), and **several values** (`multi`, `max`), are built (§1.7.1).
-- **`record:`**, the lowest capture level at which it may be recorded ([08](08-records.md#records-stores), #166).
+- **Legal values from data** (`values_from`), checked against the source's current values at each change ([07 §2.2](07-documents.md#documents-request-check)), and **several values** (`multi`, `max`) (§1.7.1).
 - **The other standard sources:**
-  - **variables:** one state source per declared variable, typed like a parameter ([macaw_component 01 §1.1](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-parameters)). A control writes it, and a component reads it through a bound parameter.
-  - **preferences:** **`theme`**, **`zone`** (a time zone name), **`units`** (a unit system) and **`shortcuts`** (which page shortcuts are on, and their keys; the page-shortcut registry, [10](10-web.md#web-a11y)), at `:viewer` scope when the host knows the viewer and `:session` otherwise. They reach every component in its context, so one person's unit system follows them across every component on every page they visit (macaw_compose#22, R10).
-  - a scene's **`camera`** and **`breakpoints`**, written by the scene's component.
-- **Drawing the selection:** components holding no selection draw unchanged, and components sharing the identity draw `:selected` and `:muted`. For a `:pure` component that needs the selection in macaw_component's context, and it waits for it. A `:contained` one is handed it now (below).
-- **`window`'s reset to its initial value,** as an event of its own (`moved`).
+  - **variables:** one state source per declared variable, typed like a parameter ([macaw_component 01 §1.1](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-parameters)). A control writes it, and a component reads it through a bound parameter (§1.7.2).
+  - **preferences:** **`theme`**, **`zone`** (a time zone name), **`units`** (a unit system) and **`shortcuts`** (which page shortcuts are on, and their keys; the page-shortcut registry, [10](10-web.md#web-a11y)), at `:viewer` scope when the host knows the viewer and `:session` otherwise. They reach every component in its context, so one person's unit system follows them across every component on every page they visit (macaw_compose#22, R10) (§1.7.3).
+  - a scene's **`camera`** and **`breakpoints`**, written by the scene's component, which come with the Scene (§1.7.6, [05 §5.10](05-components.md#components-scene)).
+- **`window`'s reset to its initial value,** as an event of its own (§1.7.4).
+- **`record:`**, the lowest capture level at which a state may be recorded, which comes with records (§1.7.5, [08](08-records.md#records-stores)).
+- **Drawing the selection:** components holding no selection draw unchanged, and components sharing the identity draw `:selected` and `:muted`. A `:contained` component is handed the selection in its own fields (below). A `:pure` one needs it in macaw_component's context, which waits for that field (§1.7.7).
+- **A page param's value** starts a state in any held scope (§1.7.8).
 
 **The selection in a cell's fields** is built (macaw_frame 01 §9, #340): the core hands the standard `selection` to each cell that reads it, in the cell's own fields, so a Frame draws it without reading a `links` declaration ([macaw_frame 05 §7.1](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md#data-selection)).
 - **Which cells read it:** each `:contained` cell whose slots' sources declare identity fields ([macaw_data 01 §1.4](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-identity)). Validation indexes them once with their identity fields, each grouped under its canonical name through the surface's `links` (§7).
@@ -418,6 +417,72 @@ a contained cell over a source with an identity is handed the selection in its f
 
 ```test:state-multi
 a multi state builds with max, its faults at their keys; apply/2 holds distinct values of the type in order, [] as nil, and refuses more than max, a duplicate, a value outside values and a value that isn't a list at [:state, name]; each value of a multi values_from state is checked; it round-trips through the map and JSON forms, persistence by position and the wire by type; a slot bound to it is delivered one row per value; a setting or request param bound to it is {:multi_state, name}
+```
+
+#### 1.7.2 Variables {#state-variables}
+
+**A surface declares its variables** with the key `variables`: a map of a name to a **parameter**, `%{type, default, values, values_from, doc}`, each key as a page param's ([06 §5](06-pages.md#pages-params)): one of the six data-model types, required; `default`, its value before any event; `values`, its closed legal values; `values_from`, its legal values from data (§1.7.1); `doc`, a string.
+- **Each variable is a state source of its name,** at `:surface` scope, its type, `values` and `values_from` the parameter's, and its initial value its `default`, `nil` with none. It is in the validated surface's `state` and every `%Macaw.State{}` of it, so a control writes it through a cell action (§1.3), a component reads it through a bound parameter (§1.4), and it persists, snapshots and is identified as any declared source.
+- **Its faults,** every one at once, at `[:variables, name | path]`: a name that isn't one, `{:type, :name}`; a parameter's own faults as a page param's, a component's keys (`bindable`, `legal_for`) `:unknown_key`; a name a state source declares, `{:duplicate_state, name}`; a standard name, the preferences' among them, `{:standard, name}`. Variables that aren't a map are `{[:variables], {:type, :map}}`.
+- **The forms** write `variables` only when it isn't empty, each parameter's type a `$atom` tag of the document's own words; as a fragment type it is a `:union` by name, as `state` is.
+
+```test:variables-held
+a surface's variables build as parameters and validate as state sources of their names, typed as the parameter with its default the initial value; a control's action writes one, judged by its values, and a setting binds it; they round-trip through the map and JSON forms, written only when not empty; a bad parameter, a component's key, a name a state declares and a standard name are faults at [:variables, name]
+```
+
+#### 1.7.3 Preferences {#state-preferences}
+
+**Every surface holds four preferences,** standard state sources the viewer chooses (`Macaw.State.Preferences`, `Macaw.State.preferences/0`):
+
+| Name | Value | Default |
+|---|---|---|
+| `theme` | the name of the theme the page renders in: a name | `nil`, the host's |
+| `zone` | a time zone name, `"Europe/Paris"` | `"Etc/UTC"` |
+| `units` | a unit system, one of `Macaw.Data.Quantity.systems/0`, given as the atom or its spelling | `:as_posted` |
+| `shortcuts` | the page shortcuts the viewer remapped or turned off: a map of an action's name to its key, or `false` for off ([10](10-web.md#web-a11y)) | `%{}` |
+
+- **Their scope** is `:viewer` when the host gives `Macaw.State.new/2` the viewer's instance (§2.1), and `:session` otherwise, so an anonymous visitor's preferences last the visit. `identity/2` and `values/2` answer them there, and `follow/3` keeps them with that scope.
+- **They exist undeclared** and start at their defaults. Declaring one is `{:standard, name}` at `[:state, name]`, as `selection` and `window` are; a slot bound to one is `{:standard, name}` at its source. A setting may bind `theme` or `zone` as `:text` and `units` as a `:category` of the unit systems; `shortcuts` binds nothing.
+- **Written as any state:** a theme chooser is a control whose cell action sets `theme` ([11](11-themes.md#themes-runtime)), and an owner's value is put with `put/2`. Each is judged by its kind: a theme that isn't a name `{:type, :name}`, a zone that isn't a zone's name `{:type, :zone}`, units no system `{:enum, systems}`, shortcuts that aren't a map of names to a key or `false` `{:type, :shortcuts}`, each at `[:state, name]`; `nil` is the default.
+- **Persisted, never snapshotted:** `persist/3` writes a changed preference as text (shortcuts as a map of each action to its key, `""` for off) and `restore/3` reads it back, under the carrier the host gives for their scope (§3.2); a snapshot holds none, since it restores for whoever restores it (§4).
+- **They reach every component in its context:** each cell's context carries `preferences: %{zone, units, shortcuts}` from the state it renders at, and `affected/2` renders every cell again when one changes. **`Macaw.State.preferences/1`** answers them, `%{theme, zone, units, shortcuts}`: the host swaps the root's theme class and renders with the theme `theme` names as `theme:` ([11](11-themes.md#themes-runtime)).
+
+```test:preferences-held
+the four preferences exist undeclared at their defaults, at :viewer scope with a viewer and :session without; each round-trips through put/2, persist/3 and restore/3 and is never in a snapshot; a cell action sets the theme; a bad value of each is refused by its kind; declaring one is {:standard, name}; every cell's context carries zone, units and shortcuts, and a change renders every cell
+```
+
+#### 1.7.4 `window`'s reset {#state-window-reset}
+
+**A reset is its own event:** a `"reset"` event with no identity, from a component declaring `writes` of `window`, takes `window` back to its initial value, whatever value it carries (macaw_frame's double-click, [macaw_frame 05 §6.1](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md#data-brush)). It runs as the standard writes do (§1.2), before the cell's actions; a window already at its initial value changes nothing. A page control resets the window by a cell action of its own, a `set` of `window` to `nil` (§1.3).
+
+```test:window-reset-event
+a reset event from a component writing window takes the window back to its initial value whatever it carries, through apply/2 and the wire, and changes nothing when the window is already there
+```
+
+#### 1.7.5 Recording a state {#state-record}
+
+<!-- surfex: deferred #166: recording, with records -->
+
+**`record:`** is the lowest capture level at which a state may be recorded, and omitted means never ([08](08-records.md#records-stores)). It comes with records (#166).
+
+#### 1.7.6 A scene's camera {#state-camera}
+
+<!-- surfex: deferred #394: the Scene, its camera and breakpoints -->
+
+A scene's **`camera`** and **`breakpoints`** are standard state sources its component writes (`Macaw.Component.State.standard/0`). They come with the Scene ([05 §5.10](05-components.md#components-scene), #394).
+
+#### 1.7.7 The selection in a pure component's context {#state-selection-pure}
+
+<!-- surfex: deferred dco-tek/macaw/macaw_component#83: the context's selection field -->
+
+A `:pure` component draws the selection from its context, where the core puts it as it hands it to a contained cell (§1.7): the same shape, for each pure cell whose slots' sources declare identity fields, and `affected/2` renders those cells again when `selection` changes. It needs macaw_component's context to carry a `selection` field (macaw_component#83).
+
+#### 1.7.8 A page param's value in every held scope {#state-param-scopes}
+
+**`initial: {:param, name}` starts a state at a page param's value in any held scope** ([06 §5](06-pages.md#pages-param-initial)): `Macaw.State.new/2` reads it from `params:` for a source of each of the six held scopes, `:surface`, `:page`, `:region`, `:session`, `:viewer` and `:shared`, and the state holds it under its scope's identity. A param it isn't given is `{:missing_param, name}`. A `:local` source is never held (§2.1), so its param is never asked.
+
+```test:param-initial-scopes
+a state with initial {:param, name} resolves to the page's param in each of the six held scopes, identified at its scope, and a missing param is {:missing_param, name}; a :local one is never asked and never held
 ```
 
 ## 2. Scopes {#state-scopes}

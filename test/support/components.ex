@@ -249,11 +249,13 @@ end
 
 defmodule Macaw.Test.Brush do
   @moduledoc false
-  # A pure component that writes the standard window from its brush event (spec/03 §1.2).
+  # A pure component that writes the standard window from its brush event, and resets it
+  # with its reset event (spec/03 §1.2, §1.7.4).
   use Macaw.Component, name: "test.brush", kinds: [:content]
 
   @impl true
-  def declarations(_settings), do: {:ok, events: ["brush"], writes: %{"window" => :window}}
+  def declarations(_settings),
+    do: {:ok, events: ["brush", "reset"], writes: %{"window" => :window}}
 
   @impl true
   def render(:content, _assigns), do: {:safe, "<p>brush</p>"}

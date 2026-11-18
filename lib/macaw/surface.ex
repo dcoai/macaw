@@ -29,7 +29,8 @@ defmodule Macaw.Surface do
 
   A surface may declare state sources (`state:`, each a `Macaw.State.Source`), and its
   cells bind settings, request params and slots to them (`{:state, name}`) and set them
-  from their components' events (`actions:`) (spec/03 §1.1, §1.3, §1.4). Its `links:` say
+  from their components' events (`actions:`) (spec/03 §1.1, §1.3, §1.4). Its `variables:`
+  are parameters, each held as a state source of its name (spec/03 §1.7.2). Its `links:` say
   which differently named identity fields are one identity, each field to its canonical
   name, so a `selection` written in one source's field is read in another's (spec/03 §7).
   Its `exports:` name the state it makes public, each a path to state, and a cell's
@@ -54,7 +55,14 @@ defmodule Macaw.Surface do
   alias Macaw.Surface.{Cell, Words}
 
   @enforce_keys [:name, :cells]
-  defstruct name: nil, title: nil, layout: :grid, cells: %{}, state: %{}, links: %{}, exports: %{}
+  defstruct name: nil,
+            title: nil,
+            layout: :grid,
+            cells: %{},
+            state: %{},
+            variables: %{},
+            links: %{},
+            exports: %{}
 
   @type t :: %__MODULE__{
           name: String.t(),
@@ -66,7 +74,7 @@ defmodule Macaw.Surface do
           exports: %{String.t() => String.t()}
         }
 
-  @keys [:name, :title, :layout, :cells, :state, :links, :exports]
+  @keys [:name, :title, :layout, :cells, :state, :variables, :links, :exports]
   @name ~r/\A[a-z][a-z0-9_]*\z/
 
   @doc """
@@ -142,11 +150,12 @@ defmodule Macaw.Surface do
     {layout, module, l} = layout(layout_given)
     {cells, c} = if unnamed?, do: {%{}, []}, else: cells(given, if(d == [], do: module))
     {state, st} = state(Map.get(attrs, :state, %{}), Map.keys(cells))
+    {variables, va} = Macaw.Surface.Variables.build(Map.get(attrs, :variables, %{}), state)
     {links, k} = Macaw.Surface.Links.new(Map.get(attrs, :links, %{}))
     {exports, e} = Macaw.Surface.Exports.new(Map.get(attrs, :exports, %{}), [:exports], true)
     {_all, twice} = Macaw.Surface.Exports.all(exports, cells)
 
-    case Fault.sort(unknown ++ n ++ t ++ o ++ d ++ l ++ c ++ st ++ k ++ e ++ twice) do
+    case Fault.sort(unknown ++ n ++ t ++ o ++ d ++ l ++ c ++ st ++ va ++ k ++ e ++ twice) do
       [] ->
         {:ok,
          %__MODULE__{
@@ -155,6 +164,7 @@ defmodule Macaw.Surface do
            layout: layout,
            cells: cells,
            state: state,
+           variables: variables,
            links: links,
            exports: exports
          }}
@@ -196,7 +206,7 @@ defmodule Macaw.Surface do
         qualified != nil and elem(qualified, 0) not in cells ->
           {acc, faults ++ [{[:state, spelled], {:unknown_cell, elem(qualified, 0)}}]}
 
-        spelled in Macaw.State.standard() ->
+        spelled in Macaw.State.standard() or spelled in Macaw.State.preferences() ->
           {acc, faults ++ [{[:state, spelled], {:standard, spelled}}]}
 
         true ->
@@ -887,6 +897,10 @@ defmodule Macaw.Surface do
           Map.put(node, :state, Map.new(surface.state, fn {n, s} -> {n, StateSource.node(s)} end))
     end)
     |> then(fn node ->
+      # Written only when not empty, as `state` is (spec/03 §1.7.2).
+      if surface.variables == %{}, do: node, else: Map.put(node, :variables, surface.variables)
+    end)
+    |> then(fn node ->
       # Written only when not empty, as `state` is.
       if surface.links == %{}, do: node, else: Map.put(node, :links, surface.links)
     end)
@@ -1049,6 +1063,7 @@ defmodule Macaw.Surface do
   @impl Form
   def name_map?([:surface, :cells]), do: true
   def name_map?([:surface, :state]), do: true
+  def name_map?([:surface, :variables]), do: true
   def name_map?([:surface, :links]), do: true
   def name_map?([:surface, :exports]), do: true
   def name_map?([:surface, :cells, _cell, :exports]), do: true
@@ -1137,7 +1152,10 @@ defmodule Macaw.Surface do
   @impl Macaw.Layers.Fragment
   def key(:surface_document, :surface), do: %{merge: :override, node: :surface}
   def key(:surface_document, :version), do: %{merge: :override}
-  def key(:surface, key) when key in [:cells, :state, :links, :exports], do: %{merge: :union}
+
+  def key(:surface, key) when key in [:cells, :state, :variables, :links, :exports],
+    do: %{merge: :union}
+
   def key(:surface, key) when key in [:name, :title, :layout], do: %{merge: :override}
   def key(_kind, _key), do: nil
 

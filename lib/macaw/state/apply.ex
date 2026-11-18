@@ -7,7 +7,7 @@ defmodule Macaw.State.Apply do
   alias Macaw.Data.Event
   alias Macaw.Layers.Fault
   alias Macaw.State
-  alias Macaw.State.{Bound, Selection, Source}
+  alias Macaw.State.{Bound, Preferences, Selection, Source}
 
   @scopes Source.scopes() -- [:local]
 
@@ -74,7 +74,7 @@ defmodule Macaw.State.Apply do
   def apply(%State{} = state, %Event{} = event, scopes, legal \\ %{}) do
     with {:ok, cell} <- cell(state, event) do
       writes =
-        for {name, _value} = write <- standard(cell, event) ++ actions(cell, event),
+        for {name, _value} = write <- standard(state, cell, event) ++ actions(cell, event),
             scope(state, name) in scopes,
             do: write
 
@@ -139,11 +139,18 @@ defmodule Macaw.State.Apply do
     end
   end
 
-  # A state's scope: its declared source's, or `:surface` for a standard one (spec/03 §1.2).
-  defp scope(state, name) do
+  @doc false
+  # A state's scope: its declared source's; a preference's, the viewer's when the host
+  # gives the viewer and the visit's otherwise (spec/03 §1.7.3); `:surface` for the other
+  # standard ones (§1.2).
+  @spec scope(State.t(), String.t()) :: atom()
+  def scope(state, name) do
     case Map.fetch(state.declared, name) do
-      {:ok, %Source{scope: scope}} -> scope
-      :error -> :surface
+      {:ok, %Source{scope: scope}} ->
+        scope
+
+      :error ->
+        if name in Preferences.names(), do: Preferences.scope(state.instances), else: :surface
     end
   end
 
@@ -197,8 +204,17 @@ defmodule Macaw.State.Apply do
     end
   end
 
-  # The standard writes (spec/03 §1.2), by the rule the wire reads values by.
-  defp standard(cell, %Event{identity: identity, value: value}) do
+  # The standard writes (spec/03 §1.2), by the rule the wire reads values by. A `"reset"`
+  # from a component writing `window` is the window's reset, an event of its own: the
+  # window goes back to its initial value, whatever the event carries (§1.7.4).
+  defp standard(state, %{writes: writes}, %Event{name: "reset", identity: nil})
+       when is_list(writes) do
+    if "window" in writes,
+      do: [{"window", Map.fetch!(state.initial, "window")}],
+      else: []
+  end
+
+  defp standard(_state, cell, %Event{identity: identity, value: value}) do
     case write_kind(cell.writes, identity, value) do
       "selection" -> [{"selection", identity}]
       "window" -> [{"window", value}]
@@ -260,8 +276,14 @@ defmodule Macaw.State.Apply do
   @spec judge(State.t(), String.t(), term()) :: {:ok, term()} | {:error, term()}
   def judge(state, name, value) do
     case Map.fetch(state.declared, name) do
-      {:ok, source} -> Source.judge(source, value)
-      :error -> linked(state, name, standard_value(name, value))
+      {:ok, source} ->
+        Source.judge(source, value)
+
+      :error when name in ["shortcuts", "theme", "units", "zone"] ->
+        Preferences.judge(name, value)
+
+      :error ->
+        linked(state, name, standard_value(name, value))
     end
   end
 

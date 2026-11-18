@@ -106,7 +106,9 @@ defmodule Macaw.State.Bound do
               do: {name, entry}
         end)
 
-      for(name <- settings ++ handed, do: {name, {:render, {i, cell}}}) ++ slots
+      # A preference reaches every cell in its context (§1.7.3), so it renders every cell.
+      prefs = Macaw.State.Preferences.names()
+      for(name <- settings ++ handed ++ prefs, do: {name, {:render, {i, cell}}}) ++ slots
     end)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
     |> Map.new(fn {name, entries} ->

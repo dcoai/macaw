@@ -21,19 +21,19 @@ defmodule Macaw.StateHeldScopesTest do
     "agg" => %{type: :category, values: ["max", "mean"], initial: "max", scope: :page},
     "scroll" => %{type: :number, scope: :region},
     "menu" => %{type: :text, scope: :session},
-    "units" => %{type: :category, values: ["metric", "imperial"], scope: :viewer},
+    "measures" => %{type: :category, values: ["metric", "imperial"], scope: :viewer},
     "pick" => %{type: :text, scope: :shared},
     "hover" => %{type: :time, scope: :local, initial: {:host, "hover"}}
   }
 
-  @held ~w(sort filter scroll menu units pick)
+  @held ~w(sort filter scroll menu measures pick)
   @scope_of %{
     "sort" => :surface,
     "filter" => :page,
     "agg" => :page,
     "scroll" => :region,
     "menu" => :session,
-    "units" => :viewer,
+    "measures" => :viewer,
     "pick" => :shared
   }
 
@@ -121,7 +121,7 @@ defmodule Macaw.StateHeldScopesTest do
     assert State.identity(s, "filter") == {:ok, {:page, "/p/exio", "filter"}}
     assert State.identity(s, "scroll") == {:ok, {:region, "sidebar", "scroll"}}
     assert State.identity(s, "menu") == {:ok, {:session, "visit-1", "menu"}}
-    assert State.identity(s, "units") == {:ok, {:viewer, "viewer-7", "units"}}
+    assert State.identity(s, "measures") == {:ok, {:viewer, "viewer-7", "measures"}}
     assert State.identity(s, "pick") == {:ok, {:shared, "status", "pick"}}
     assert State.identity(s, "selection") == {:ok, {:surface, "status", "selection"}}
     assert State.identity(s, "nope") == :error
@@ -173,7 +173,7 @@ defmodule Macaw.StateHeldScopesTest do
   test "each held scope applies, puts, persists, restores and reaches affected/2" do
     s = state()
     values = %{"sort" => "v", "filter" => "b", "scroll" => 40, "menu" => "open"}
-    values = Map.merge(values, %{"units" => "imperial", "pick" => "api"})
+    values = Map.merge(values, %{"measures" => "imperial", "pick" => "api"})
 
     base = Map.take(State.values(s), @held)
 
