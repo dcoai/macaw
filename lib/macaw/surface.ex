@@ -32,7 +32,9 @@ defmodule Macaw.Surface do
   from their components' events (`actions:`) (spec/03 §1.1, §1.3, §1.4). Its `links:` say
   which differently named identity fields are one identity, each field to its canonical
   name, so a `selection` written in one source's field is read in another's (spec/03 §7).
-  A surface with no state and no links is the value, and writes the document, it always
+  Its `exports:` name the state it makes public, each a path to state, and a cell's
+  `exports:` its own; another surface reads one only through a mirror, a state source
+  declaring `from: {:export, surface, name}` (spec/03 §5). A surface with no state and no links is the value, and writes the document, it always
   did.
 
   Names are strings, an atom read as its spelling; no atom is made from a document.
@@ -52,7 +54,7 @@ defmodule Macaw.Surface do
   alias Macaw.Surface.{Cell, Words}
 
   @enforce_keys [:name, :cells]
-  defstruct name: nil, title: nil, layout: :grid, cells: %{}, state: %{}, links: %{}
+  defstruct name: nil, title: nil, layout: :grid, cells: %{}, state: %{}, links: %{}, exports: %{}
 
   @type t :: %__MODULE__{
           name: String.t(),
@@ -60,10 +62,11 @@ defmodule Macaw.Surface do
           layout: Macaw.Layout.spec(),
           cells: %{String.t() => Cell.t()},
           state: %{String.t() => StateSource.t()},
-          links: %{String.t() => String.t()}
+          links: %{String.t() => String.t()},
+          exports: %{String.t() => String.t()}
         }
 
-  @keys [:name, :title, :layout, :cells, :state, :links]
+  @keys [:name, :title, :layout, :cells, :state, :links, :exports]
   @name ~r/\A[a-z][a-z0-9_]*\z/
 
   @doc """
@@ -140,8 +143,10 @@ defmodule Macaw.Surface do
     {cells, c} = if unnamed?, do: {%{}, []}, else: cells(given, if(d == [], do: module))
     {state, st} = state(Map.get(attrs, :state, %{}), Map.keys(cells))
     {links, k} = Macaw.Surface.Links.new(Map.get(attrs, :links, %{}))
+    {exports, e} = Macaw.Surface.Exports.new(Map.get(attrs, :exports, %{}), [:exports], true)
+    {_all, twice} = Macaw.Surface.Exports.all(exports, cells)
 
-    case Fault.sort(unknown ++ n ++ t ++ o ++ d ++ l ++ c ++ st ++ k) do
+    case Fault.sort(unknown ++ n ++ t ++ o ++ d ++ l ++ c ++ st ++ k ++ e ++ twice) do
       [] ->
         {:ok,
          %__MODULE__{
@@ -150,7 +155,8 @@ defmodule Macaw.Surface do
            layout: layout,
            cells: cells,
            state: state,
-           links: links
+           links: links,
+           exports: exports
          }}
 
       faults ->
@@ -808,6 +814,10 @@ defmodule Macaw.Surface do
       # Written only when not empty, as `state` is.
       if surface.links == %{}, do: node, else: Map.put(node, :links, surface.links)
     end)
+    |> then(fn node ->
+      # Written only when not empty, as `state` is (spec/03 §5.1).
+      if surface.exports == %{}, do: node, else: Map.put(node, :exports, surface.exports)
+    end)
   end
 
   defp cell_node({name, %Cell{} = cell}) do
@@ -824,6 +834,7 @@ defmodule Macaw.Surface do
     # Written only when given: a kind left to its placement stays so (spec/06 §2.6).
     node = if cell.kind, do: Map.put(node, :kind, cell.kind), else: node
     node = if cell.actions == nil, do: node, else: Map.put(node, :actions, cell.actions)
+    node = if cell.exports == %{}, do: node, else: Map.put(node, :exports, cell.exports)
     {name, if(cell.source, do: Map.merge(node, shorthand(cell.source)), else: node)}
   end
 
@@ -959,6 +970,8 @@ defmodule Macaw.Surface do
   def name_map?([:surface, :cells]), do: true
   def name_map?([:surface, :state]), do: true
   def name_map?([:surface, :links]), do: true
+  def name_map?([:surface, :exports]), do: true
+  def name_map?([:surface, :cells, _cell, :exports]), do: true
   def name_map?([:surface, :cells, _cell, :slots]), do: true
   def name_map?([:surface, :cells, _cell, :slots, _slot, :fields]), do: true
   def name_map?([:surface, :cells, _cell, :slots, _slot, :params | _]), do: true
@@ -976,6 +989,9 @@ defmodule Macaw.Surface do
   def encode_value({:state, name}) when is_binary(name), do: {:ok, %{"$state" => name}}
   def encode_value({:host, key}) when is_binary(key), do: {:ok, %{"$host" => key}}
   def encode_value({:param, name}) when is_binary(name), do: {:ok, %{"$param" => name}}
+
+  def encode_value({:export, surface, name}) when is_binary(surface) and is_binary(name),
+    do: {:ok, %{"$export" => [surface, name]}}
 
   def encode_value({:event, word}) when is_atom(word),
     do: {:ok, %{"$event" => Atom.to_string(word)}}
@@ -1002,6 +1018,11 @@ defmodule Macaw.Surface do
   def decode_value("$host", _other), do: :default
   def decode_value("$param", name) when is_binary(name), do: {:ok, {:param, name}}
   def decode_value("$param", _other), do: :default
+
+  def decode_value("$export", [surface, name]) when is_binary(surface) and is_binary(name),
+    do: {:ok, {:export, surface, name}}
+
+  def decode_value("$export", _other), do: :default
 
   # An event path's first word reads back as the atom it was, and only one of the five
   # paths' (spec/03 §1.3); a key or field is the name it is.
@@ -1036,7 +1057,7 @@ defmodule Macaw.Surface do
   @impl Macaw.Layers.Fragment
   def key(:surface_document, :surface), do: %{merge: :override, node: :surface}
   def key(:surface_document, :version), do: %{merge: :override}
-  def key(:surface, key) when key in [:cells, :state, :links], do: %{merge: :union}
+  def key(:surface, key) when key in [:cells, :state, :links, :exports], do: %{merge: :union}
   def key(:surface, key) when key in [:name, :title, :layout], do: %{merge: :override}
   def key(_kind, _key), do: nil
 

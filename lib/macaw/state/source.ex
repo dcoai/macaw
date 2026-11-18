@@ -18,7 +18,10 @@ defmodule Macaw.State.Source do
     * `persist`, whether a host's persistence keeps it (spec/03 §3): `true` by default,
       `false` to keep it out (a typed search, anything personal);
     * `snapshot`, whether a state snapshot holds it (spec/03 §4): `true` by default,
-      `false` to keep it out of snapshots even when it persists.
+      `false` to keep it out of snapshots even when it persists;
+    * `from`, `nil`, or `{:export, surface, name}` for a **mirror** of another surface's
+      export (spec/03 §5.2): its value the export's, put by the page, never set by an
+      action, never persisted or snapshotted, at `:surface` scope and with no `initial`.
 
   A literal given as an atom, for a `:category` or `:text` source, is read as its
   spelling, and no atom is made.
@@ -33,7 +36,8 @@ defmodule Macaw.State.Source do
             initial: nil,
             scope: :surface,
             persist: true,
-            snapshot: true
+            snapshot: true,
+            from: nil
 
   @type t :: %__MODULE__{
           type: :time | :number | :category | :text | :color | :point,
@@ -41,12 +45,13 @@ defmodule Macaw.State.Source do
           initial: term() | {:host, String.t()} | {:param, String.t()} | nil,
           scope: :local | :surface | :page | :region | :session | :viewer | :shared,
           persist: boolean(),
-          snapshot: boolean()
+          snapshot: boolean(),
+          from: {:export, String.t(), String.t()} | nil
         }
 
   @types [:time, :number, :category, :text, :color, :point]
   @scopes [:local, :surface, :page, :region, :session, :viewer, :shared]
-  @keys [:type, :values, :initial, :scope, :persist, :snapshot]
+  @keys [:type, :values, :initial, :scope, :persist, :snapshot, :from]
 
   @doc """
   The scopes a state source may live in (spec/03 §2.1), the seven: `:local`, `:surface`,
@@ -64,7 +69,7 @@ defmodule Macaw.State.Source do
   fault at once, by path from the entry.
 
       iex> Macaw.State.Source.new(%{type: :category, values: ["asc", "desc"], initial: :asc})
-      {:ok, %Macaw.State.Source{type: :category, values: ["asc", "desc"], initial: "asc", scope: :surface, persist: true, snapshot: true}}
+      {:ok, %Macaw.State.Source{type: :category, values: ["asc", "desc"], initial: "asc", scope: :surface, persist: true, snapshot: true, from: nil}}
       iex> Macaw.State.Source.new(%{type: :number, initial: "high", scope: :global})
       {:error, [{[:initial], {:type, :number}}, {[:scope], {:enum, [:local, :surface, :page, :region, :session, :viewer, :shared]}}]}
   """
@@ -82,8 +87,10 @@ defmodule Macaw.State.Source do
 
     {persist, p} = boolean(attrs, :persist)
     {snapshot, n} = boolean(attrs, :snapshot)
+    {from, m} = from(Map.get(attrs, :from), attrs)
+    {persist, snapshot} = if from, do: {false, false}, else: {persist, snapshot}
 
-    case Macaw.Layers.Fault.sort(unknown ++ t ++ v ++ i ++ s ++ p ++ n) do
+    case Macaw.Layers.Fault.sort(unknown ++ t ++ v ++ i ++ s ++ p ++ n ++ m) do
       [] ->
         {:ok,
          %__MODULE__{
@@ -92,7 +99,8 @@ defmodule Macaw.State.Source do
            initial: initial,
            scope: scope,
            persist: persist,
-           snapshot: snapshot
+           snapshot: snapshot,
+           from: from
          }}
 
       faults ->
@@ -101,6 +109,35 @@ defmodule Macaw.State.Source do
   end
 
   def new(_other), do: {:error, [{[], {:type, :map}}]}
+
+  # A mirror of an export (spec/03 §5.2): `{:export, surface, name}` of two names, and
+  # with it no `initial`, no scope but `:surface`, and neither `persist` nor `snapshot`
+  # given `true`, since its value is its export's.
+  defp from(nil, _attrs), do: {nil, []}
+
+  defp from({:export, surface, name}, attrs) do
+    {s, n} = {Names.name(surface), Names.name(name)}
+
+    if name?(s) and name?(n) do
+      mirrored =
+        for {key, refused?} <- [
+              initial: Map.get(attrs, :initial) != nil,
+              scope: Map.get(attrs, :scope, :surface) != :surface,
+              persist: Map.get(attrs, :persist) == true,
+              snapshot: Map.get(attrs, :snapshot) == true
+            ],
+            refused?,
+            do: {[key], :mirrored}
+
+      {{:export, s, n}, mirrored}
+    else
+      {nil, [{[:from], {:type, :export}}]}
+    end
+  end
+
+  defp from(_other, _attrs), do: {nil, [{[:from], {:type, :export}}]}
+
+  defp name?(name), do: is_binary(name) and Regex.match?(~r/\A[a-z][a-z0-9_]*\z/, name)
 
   # A boolean key, `true` unless given.
   defp boolean(attrs, key) do
@@ -212,6 +249,7 @@ defmodule Macaw.State.Source do
     |> put_unless(:scope, source.scope, :surface)
     |> put_unless(:persist, source.persist, true)
     |> put_unless(:snapshot, source.snapshot, true)
+    |> put_unless(:from, source.from, nil)
   end
 
   defp put_unless(map, _key, default, default), do: map

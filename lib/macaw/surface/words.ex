@@ -41,7 +41,9 @@ defmodule Macaw.Surface.Words do
     :on,
     :set,
     :value,
-    :navigate
+    :navigate,
+    :exports,
+    :from
   ]
 
   # A state source's type and scope are the document's own words (spec/03 §1.1).
@@ -74,6 +76,7 @@ defmodule Macaw.Surface.Tags do
       "$state",
       "$host",
       "$param",
+      "$export",
       "$event" | Macaw.Layers.Color.Form.tags()
     ]
 end

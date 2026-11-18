@@ -61,9 +61,15 @@ defmodule Macaw.Page.Validated do
       targets = Map.put(pages, page.name, page)
       navigate_faults = navigate_faults(indexed, targets)
       param_faults = param_faults(indexed, page.params)
+      export_faults = Macaw.Page.Exports.faults(indexed, on_page(page))
 
       case Fault.sort(
-             stack_faults ++ fill_faults ++ surface_faults ++ navigate_faults ++ param_faults
+             stack_faults ++
+               fill_faults ++
+               surface_faults ++
+               navigate_faults ++
+               param_faults ++
+               export_faults
            ) do
         [] ->
           {:ok,
@@ -219,6 +225,10 @@ defmodule Macaw.Page.Validated do
 
   defp surface({:ok, _other}, name, _registry, _sources, _placement),
     do: {:error, :surface, {:bad_surface, name}}
+
+  # The surfaces the page names, valid or not.
+  defp on_page(%Page{regions: regions}),
+    do: for({_region, fill} <- regions, %{surface: name} <- fill, uniq: true, do: name)
 
   # -- navigate and page params ------------------------------------------------------------
 

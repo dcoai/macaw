@@ -581,8 +581,6 @@ restore_snapshot/2 drops by path each value the current declaration refuses, a s
 
 ## 5. Exports {#state-exports}
 
-<!-- surfex: deferred #368: exports, with the page DAG -->
-
 Surfaces, containers and cells publish **exports**: named state others may bind to. Exports are declared by the **placement document** (the surface, the container's settings, the cell), naming paths to state; a component never declares them, since what a placement makes public is the page author's choice.
 
 ```yaml
@@ -592,7 +590,50 @@ exports:
   window: window
 ```
 
-**Others bind only to exports, never to internals.** Encapsulation keeps a surface reusable: it can be rearranged inside without breaking anything that depends on it. An aggregate over several exports is a derived source at the scope where it is defined ([macaw_data 02](https://github.com/dcoai/macaw_data/blob/main/spec/02-derived.md)). (macaw_compose#2.)
+**Others bind only to exports, never to internals.** Encapsulation keeps a surface reusable: it can be rearranged inside without breaking anything that depends on it. An aggregate over several exports is a derived source at the scope where it is defined ([macaw_data 02](https://github.com/dcoai/macaw_data/blob/main/spec/02-derived.md)), the page's (§6). (macaw_compose#2.)
+
+### 5.1 Declaring exports {#state-exports-declare}
+
+- **A surface's `exports`** is a map of an export's name to a path to its state: the name of a state source the surface holds, a declared one, a standard one (`selection`, `window`) or a cell's own (`<cell>.<param>`, §1.3). `%{}` by default, and written only when not empty, so a surface without exports is the document it was. Like `state`, it round-trips through the map and JSON forms (a name map), and as a fragment it is a `:union` by name ([06 §3.1](06-pages.md#pages-surface-document)).
+- **A cell's `exports`** is a map of an export's name to one of its own parameters: the cell's state for it, `<cell>.<param>`, is exported under that name. It is the surface's export as if the surface had declared `name: "<cell>.<param>"`, so a reader can't tell which declared it, and the cell's placement, never its component, makes its state public. Written only when not empty.
+- **Containers' exports** are their settings' (#369): they wait for containers.
+- **`Macaw.Surface.new/1` refuses,** every fault at once: `exports` that aren't a map, `{:type, :map}` at `[:exports]`; a name that is no name or a path that is no state's name, `{:type, :name}` at `[:exports, name]`; a cell's `exports` not a map, `{:type, :map}` at `[:cells, cell, :exports]`, a name or a parameter that is no name `{:type, :name}` at `[:cells, cell, :exports, name]`; and one name exported by the surface and a cell, or by two cells, `{:duplicate, name}` at the later cell's `[:cells, cell, :exports, name]`, cells in name order.
+- **`Macaw.Surface.validate/3`** judges each path against the surface's state, beside its other faults: a state the surface doesn't hold, `{:unknown_state, name}` at `[:exports, export]` (at `[:cells, cell, :exports, export]` for a cell's); a `:local` one, `{:local_state, name}` there, since it never reaches the server (§2.1). **`%Macaw.Surface.Validated{}` gains `exports`,** every export of the surface and its cells, `%{export => state}`.
+
+```test:exports-declare
+a surface's and a cell's exports build, validate and round-trip through the map and JSON forms, written only when not empty, a cell's export naming its own state; exports that aren't a map, a name or a path that is no name, a name exported twice, an unknown state and a :local one are faults at their paths, all at once; Validated holds every export by name
+```
+
+### 5.2 Binding to an export: mirrors {#state-exports-mirror}
+
+**A surface reads another's export through a mirror:** a state source it declares with **`from: {:export, surface, name}`**, written `{"$export": [surface, name]}`. Its own cells then bind to it as to any state source (§1.4), a setting, a request param or a slot, so the surface validates alone, its types its own, and the page checks that the mirror and the export agree. The mirror is the reader's end of the binding: [macaw_live 04 §6](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-exports)'s reader binds to its mirror as to any source.
+
+```yaml
+surface: notes
+state:
+  service: {type: category, from: {$export: [service_health, selected_service]}}
+cells:
+  - component: macaw.table
+    source: notes
+    params: {service: {$state: service}}
+```
+
+- **A mirror changes only with its export.** Its value is the export's, put by the page (§6.3) with `Macaw.State.put/2`, so:
+  - it starts `nil`, and declares no `initial`: one given is `:mirrored` at `[:initial]`;
+  - it lives at `:surface` scope, the reading surface's, so another `scope` is `:mirrored` at `[:scope]`;
+  - it is never persisted or snapshotted, its value its export's: `persist` and `snapshot` are `false`, and either given `true` is `:mirrored` at its key;
+  - no action sets it: a `set` of a mirror is `{:mirrored, name}` at `[:cells, cell, :actions, i, :set]` from `Macaw.Surface.validate/3`, so `Macaw.State.apply/2` never writes it.
+- **`Macaw.State.Source.new/1` refuses** a `from` that isn't `{:export, surface, name}` of two names, `{:type, :export}` at `[:from]`, beside the faults above.
+- **`Macaw.Page.validate/3` resolves each mirror** against the page's surfaces, every fault at `[:regions, region, i, :state, name, :from]`:
+  - a surface the page doesn't hold, `{:unknown_surface, surface}`;
+  - **binding to an internal is a fault:** a name the surface holds as state but doesn't export, `{:not_exported, surface, name}`; one it holds no state by, `{:unknown_export, surface, name}`;
+  - an export whose state's type isn't the mirror's, `{:export_type, surface, name, export_type, type}`. `selection` is a scalar or a map of fields, so a mirror of any type may read it, and a value its type refuses is dropped where it lands (§6.3); `window` has no state source's type, so no mirror reads it;
+  - a mirror with `values` and an export with none, or with values not all among the mirror's, `{:export_values, surface, name}`.
+  - A surface's mirror of its own export is a binding like any other.
+
+```test:exports-mirror
+a mirror declares from: {:export, surface, name}, round-trips as $export, starts nil and is bound by its own surface's cells as any state; an initial, a scope, a persist or snapshot true and a from that isn't an export are faults; a set of a mirror is {:mirrored, name}; page validation refuses an unknown surface, an internal state as {:not_exported, surface, name}, an unknown export, an export of another type and one with values outside the mirror's, each at the mirror's from
+```
 
 ## 6. The page DAG {#state-dag}
 

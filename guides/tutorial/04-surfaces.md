@@ -86,7 +86,7 @@ which knows the component's parameters and the sources' descriptions:
 alias Macaw.Surface.Cell
 
 Cell.keys()
-#=> [:component, :kind, :settings, :slots, :source, :fields, :params, :place, :actions]
+#=> [:component, :kind, :settings, :slots, :source, :fields, :params, :place, :actions, :exports]
 
 {:ok, cell} = Cell.new(component: "macaw.table", settings: %{"since" => ~D[2026-01-01]})
 cell.settings

@@ -31,6 +31,9 @@ defmodule Macaw.Surface.Validated do
   `Macaw.State.event/3` reads the one cell an event names, at the same cost on any number
   of cells.
 
+  `exports` is every export of the surface and its cells by name, each the name of the
+  state it makes public (spec/03 §5.1), judged against the state the surface holds.
+
   Rendering takes only a validated surface, so nothing renders that hasn't passed.
   """
 
@@ -40,13 +43,23 @@ defmodule Macaw.Surface.Validated do
   alias Macaw.Data.Source.Description
   alias Macaw.Layers.Fault
   alias Macaw.{Layout, Registry, Surface}
-  alias Macaw.Surface.{Defaults, Links, Sources}
+  alias Macaw.Surface.{Defaults, Exports, Links, Sources}
   alias Macaw.Component.Slot
 
   @standard Macaw.State.standard()
 
   @enforce_keys [:surface, :cells, :layout, :order, :state, :readers, :identities, :events]
-  defstruct [:surface, :cells, :layout, :order, :state, :readers, :identities, :events]
+  defstruct [
+    :surface,
+    :cells,
+    :layout,
+    :order,
+    :state,
+    :readers,
+    :identities,
+    :events,
+    exports: %{}
+  ]
 
   @type slot :: %{
           source: String.t() | {:state, String.t()},
@@ -74,7 +87,8 @@ defmodule Macaw.Surface.Validated do
           state: %{String.t() => Macaw.State.Source.t()},
           readers: %{String.t() => map()},
           identities: %{String.t() => %{String.t() => [String.t(), ...]}},
-          events: %{String.t() => map()}
+          events: %{String.t() => map()},
+          exports: %{String.t() => String.t()}
         }
 
   @doc false
@@ -135,8 +149,10 @@ defmodule Macaw.Surface.Validated do
 
     {layout, placement} = layout(surface, registry)
     links = Links.faults(surface.links, for({_name, {:ok, d}} <- described, do: d))
+    {all, _twice} = Exports.all(surface.exports, surface.cells)
+    {exports, export_faults} = Exports.validate(all, Map.merge(surface.state, per_cell))
 
-    case Fault.sort(placement ++ faults ++ links) do
+    case Fault.sort(placement ++ faults ++ links ++ export_faults) do
       [] ->
         {module, options} = layout
         order = module.order(surface.cells, options)
@@ -151,7 +167,8 @@ defmodule Macaw.Surface.Validated do
            state: Map.merge(surface.state, per_cell),
            readers: Macaw.State.Bound.readers(order, cells, identities),
            identities: identities,
-           events: Macaw.State.Wire.cells(surface.name, cells)
+           events: Macaw.State.Wire.cells(surface.name, cells),
+           exports: exports
          }}
 
       all ->
@@ -380,6 +397,12 @@ defmodule Macaw.Surface.Validated do
     end
   end
 
+  # A `set` of an unknown state, or of a mirror, whose value only its export changes
+  # (spec/03 §5.2).
+  defp set_faults({:unknown, fault}, _name, _at), do: [fault]
+  defp set_faults({:declared, %{from: {:export, _, _}}}, name, at), do: [{at, {:mirrored, name}}]
+  defp set_faults(_known, _name, _at), do: []
+
   # A cell's actions (spec/03 §1.3): each `set` names a state source, which needs only the
   # surface; each `on` an event the component declares, which needs its declarations. A
   # cell whose declarations can't be had has its actions unchecked, as its slots do.
@@ -391,7 +414,7 @@ defmodule Macaw.Surface.Validated do
     sets =
       for {action, i} <- Enum.with_index(actions),
           Map.has_key?(action, :set),
-          {:unknown, f} <- [known(state, action.set, at ++ [i, :set])],
+          f <- set_faults(known(state, action.set, at ++ [i, :set]), action.set, at ++ [i, :set]),
           do: f
 
     ons =

@@ -14,7 +14,10 @@ defmodule Macaw.Surface.Cell do
     * `actions`, what its component's events do: a list, each `%{on: event, set: state,
       value: {:event, path}}` (spec/03 §1.3) or `%{on: event, navigate: page, params:
       %{name => value}}` (spec/06 §5); `nil`, the default, for its component's default
-      actions, and `[]` for none.
+      actions, and `[]` for none;
+    * `exports`, its own state it makes public (spec/03 §5.1): a map of an export's name
+      to one of its parameters, whose per-cell state `<cell>.<param>` the surface exports
+      under that name; `%{}` by default.
 
   A setting, a request param or a slot's source may be `{:state, name}`, a binding to a
   state source (spec/03 §1.4), its name read as its spelling.
@@ -33,7 +36,8 @@ defmodule Macaw.Surface.Cell do
             slots: %{},
             source: nil,
             place: nil,
-            actions: nil
+            actions: nil,
+            exports: %{}
 
   @typedoc "Where a cell sits, as its layout reads it: `%{x, y, w, h}` on the grid."
   @type place :: term()
@@ -59,10 +63,22 @@ defmodule Macaw.Surface.Cell do
           slots: %{String.t() => slot()},
           source: slot() | nil,
           place: place() | nil,
-          actions: [action()] | nil
+          actions: [action()] | nil,
+          exports: %{String.t() => String.t()}
         }
 
-  @keys [:component, :kind, :settings, :slots, :source, :fields, :params, :place, :actions]
+  @keys [
+    :component,
+    :kind,
+    :settings,
+    :slots,
+    :source,
+    :fields,
+    :params,
+    :place,
+    :actions,
+    :exports
+  ]
   @action_keys [:on, :set, :value]
   @navigate_keys [:navigate, :params]
   @slot_keys [:source, :fields, :params]
@@ -97,6 +113,7 @@ defmodule Macaw.Surface.Cell do
     {source, so} = source(attrs, slots)
     {place, p} = place(Map.get(attrs, :place), layout)
     {actions, a} = actions(Map.get(attrs, :actions))
+    {exports, e} = Macaw.Surface.Exports.new(Map.get(attrs, :exports, %{}), [:exports], false)
 
     cell = %__MODULE__{
       component: component,
@@ -105,10 +122,11 @@ defmodule Macaw.Surface.Cell do
       slots: slots,
       source: source,
       place: place,
-      actions: actions
+      actions: actions,
+      exports: exports
     }
 
-    answer(unknown ++ c ++ k ++ s ++ sl ++ so ++ p ++ a, cell)
+    answer(unknown ++ c ++ k ++ s ++ sl ++ so ++ p ++ a ++ e, cell)
   end
 
   def new(_other, _layout), do: {:error, [{[], {:type, :map}}]}
