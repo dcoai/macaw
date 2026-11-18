@@ -23,6 +23,11 @@ defmodule Macaw.Page.Validated do
     * `surfaces`, every surface the page holds, its containers' panes among them, in page
       order (spec/05 §5.1): `Macaw.Page.surfaces/1`'s answer. The plan, the navigations
       and the page params state reads are read over them, so a pane counts as any surface.
+    * `index`, the surfaces found by what names them, built here once, so rendering a
+      page's containers searches no list (spec/05 §5.2, #414): `surfaces`, each entry by
+      its surface's name; `panes`, each pane's entry by `{surface, cell, pane}`; and
+      `initial`, each surface's state at its initial values, `Macaw.State.new/1`'s answer,
+      for a surface rendered with no state given.
 
   How an observation reaches the host, and the policy header itself, are the web's
   (#167); the page gives the plans.
@@ -34,7 +39,17 @@ defmodule Macaw.Page.Validated do
   alias Macaw.Page.Param
 
   @enforce_keys [:page, :stack, :regions, :plan, :targets, :navigations, :surfaces]
-  defstruct [:page, :stack, :regions, :plan, :targets, :navigations, :surfaces, graph: nil]
+  defstruct [
+    :page,
+    :stack,
+    :regions,
+    :plan,
+    :targets,
+    :navigations,
+    :surfaces,
+    graph: nil,
+    index: %{surfaces: %{}, panes: %{}, initial: %{}}
+  ]
 
   @typedoc "One surface the page holds, as `Macaw.Page.surfaces/1` answers it."
   @type entry :: %{
@@ -55,7 +70,14 @@ defmodule Macaw.Page.Validated do
           targets: %{String.t() => Page.t()},
           navigations: %{String.t() => [map()]},
           graph: Macaw.Page.Graph.t() | nil,
-          surfaces: [entry()]
+          surfaces: [entry()],
+          index: %{
+            surfaces: %{String.t() => entry()},
+            panes: %{{String.t(), String.t(), String.t()} => entry()},
+            initial: %{
+              String.t() => {:ok, Macaw.State.t()} | {:error, [Fault.t(), ...]}
+            }
+          }
         }
 
   @env [:surfaces, :sources, :pages, :derived]
@@ -112,13 +134,29 @@ defmodule Macaw.Page.Validated do
              targets: targets,
              navigations: navigations(entries),
              surfaces: entries,
-             graph: graph
+             graph: graph,
+             index: index(entries)
            }}
 
         faults ->
           {:error, faults}
       end
     end
+  end
+
+  # The surfaces by name and the panes by `{surface, cell, pane}`, each the first entry so
+  # named in page order, and each surface's initial state.
+  defp index(entries) do
+    surfaces =
+      Enum.reduce(entries, %{}, fn entry, acc -> Map.put_new(acc, entry.surface, entry) end)
+
+    panes =
+      for %{container: %{surface: s, cell: c, pane: p}} = entry <- :lists.reverse(entries),
+          into: %{},
+          do: {{s, c, p}, entry}
+
+    initial = Map.new(surfaces, fn {name, entry} -> {name, Macaw.State.new(entry.validated)} end)
+    %{surfaces: surfaces, panes: panes, initial: initial}
   end
 
   # -- the env -----------------------------------------------------------------------------

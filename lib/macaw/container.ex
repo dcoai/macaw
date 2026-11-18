@@ -26,6 +26,7 @@ defmodule Macaw.Container do
   alias Macaw.Layers.Fault
   alias Macaw.{Page, State, Surface}
   alias Macaw.State.Bound
+  alias Macaw.Surface.{Cells, Fetch, Judged}
 
   @doc "The panes the container takes, `{min, max}`, `max` a count or `:infinity`."
   @callback panes() :: {pos_integer(), pos_integer() | :infinity}
@@ -59,15 +60,22 @@ defmodule Macaw.Container do
   end
 
   @doc false
-  # The panes a container module shows for its settings in a mode: every pane in a mode
-  # where nothing can open one, else its `shown/2`, else the pane `open` names, else the
-  # first; always a sublist of `names`, in order.
-  @spec shown_names(module(), map(), [String.t()], atom()) :: [String.t()]
-  def shown_names(_module, _settings, names, mode) when mode in @quiet, do: names
+  # Whether a container module chooses its shown panes, `shown/2`: read once, when its
+  # cell is validated (#414).
+  @spec shows?(module()) :: boolean()
+  def shows?(module), do: exported?(module, :shown, 2)
 
-  def shown_names(module, settings, names, _mode) do
+  @doc false
+  # The panes a validated container cell shows for its settings in a mode: every pane in a
+  # mode where nothing can open one, else its module's `shown/2` when it has one (`shows`,
+  # read at validation), else the pane `open` names, else the first; always a sublist of
+  # `names`, in order.
+  @spec shown_names(map(), map(), [String.t()], atom()) :: [String.t()]
+  def shown_names(_cell, _settings, names, mode) when mode in @quiet, do: names
+
+  def shown_names(%{module: module, shows: shows}, settings, names, _mode) do
     picked =
-      if exported?(module, :shown, 2),
+      if shows,
         do: module.shown(settings, names),
         else: default_shown(settings, names)
 
@@ -128,7 +136,7 @@ defmodule Macaw.Container do
         {:ok, built} = container
         {:ok, state} = state
         names = Enum.map(built.panes, & &1.name)
-        {:ok, shown_names(built.module, Bound.settings(built, state.values), names, mode)}
+        {:ok, shown_names(built, Bound.settings(built, state.values), names, mode)}
 
       all ->
         {:error, all}
@@ -168,8 +176,7 @@ defmodule Macaw.Container do
 
   defp render_judged(page, name, env) do
     {states, env} = Keyword.pop(env, :states, %{})
-
-    entry = Enum.find(page.surfaces, &(&1.surface == name))
+    entry = Map.get(page.index.surfaces, name)
 
     faults =
       if(is_map(states) and not is_struct(states),
@@ -183,19 +190,32 @@ defmodule Macaw.Container do
     end
   end
 
-  # One surface: its state, its readers' env, its fetch, then each container's shown
-  # panes rendered first and handed to it.
+  # One surface: its state, the env judged once (`Macaw.Surface.Judged`), its fetch, then
+  # each container's shown panes rendered first and handed to it. A surface with no state
+  # given renders at the initial state its page built once.
   defp rendered(page, %{surface: name, validated: v}, env, states) do
-    with {:ok, state} <- at(State.resolve(v, Map.get(states, name)), [:states, name], [:state]),
-         env = Keyword.put(env, :state, state),
-         {:ok, _readers} <- at(Surface.readers(v, env), [:surfaces, name]),
-         fetched = Surface.fetch(v, env),
+    with {:ok, state} <- at(state(page, v, name, states), [:states, name], [:state]),
+         judged =
+           Judged.judge(
+             v,
+             env |> Keyword.delete(:panes) |> Keyword.put(:state, state),
+             [:readers, :chrome, :cells]
+           ),
+         :ok <- at(judged.readers, [:surfaces, name]),
+         fetched = Fetch.judged(v, judged),
          {:ok, panes} <- panes(page, v, state, env, states),
-         env = Keyword.put(env, :panes, panes),
+         judged = Judged.put_panes(judged, v, panes),
          {:ok, %{open: {:safe, open}, close: {:safe, close}}} <-
-           at(Surface.chrome(v, env), [:surfaces, name]),
-         {:ok, cells} <- at(Surface.cells(v, fetched, env), [:surfaces, name]) do
+           at(Cells.judged_chrome(v, judged), [:surfaces, name]),
+         {:ok, cells} <- at(Cells.judged_cells(v, v.order, fetched, judged), [:surfaces, name]) do
       {:ok, {:safe, open ++ [Enum.map(cells, &cell/1), close]}}
+    end
+  end
+
+  defp state(page, v, name, states) do
+    case Map.get(states, name) do
+      nil -> Map.fetch!(page.index.initial, name)
+      given -> State.resolve(v, given)
     end
   end
 
@@ -216,7 +236,7 @@ defmodule Macaw.Container do
       case Map.fetch!(v.cells, cell) do
         %{kind: :container, panes: [_ | _] = panes} = built ->
           names = Enum.map(panes, & &1.name)
-          shown = shown_names(built.module, Bound.settings(built, state.values), names, mode)
+          shown = shown_names(built, Bound.settings(built, state.values), names, mode)
           pane_env = pane_env(v, cell, env)
 
           case render_panes(page, v.surface.name, cell, panes, shown, pane_env, states) do
@@ -233,11 +253,7 @@ defmodule Macaw.Container do
   defp render_panes(page, surface, cell, panes, shown, env, states) do
     Enum.reduce_while(panes, {:ok, %{}}, fn pane, {:ok, acc} ->
       if pane.name in shown do
-        entry =
-          Enum.find(
-            page.surfaces,
-            &(&1.container == %{surface: surface, cell: cell, pane: pane.name})
-          )
+        entry = Map.fetch!(page.index.panes, {surface, cell, pane.name})
 
         case rendered(page, entry, env, states) do
           {:ok, markup} -> {:cont, {:ok, Map.put(acc, pane.name, markup)}}
@@ -273,6 +289,7 @@ defmodule Macaw.Container do
 
   defp at(result, prefix, strip \\ [])
   defp at({:ok, _value} = ok, _prefix, _strip), do: ok
+  defp at(:ok, _prefix, _strip), do: :ok
 
   defp at({:error, faults}, prefix, strip) do
     n = length(strip)

@@ -104,6 +104,7 @@ defmodule Macaw.Surface.Validated do
           module: module(),
           kind: Component.kind(),
           panes: [Macaw.Surface.Cell.pane(), ...] | nil,
+          shows: boolean(),
           settings: map(),
           layers: [{Macaw.Preset.layer(), map()}, ...],
           declarations: Component.Declarations.t(),
@@ -386,6 +387,9 @@ defmodule Macaw.Surface.Validated do
          Map.merge(built, %{
            kind: kind,
            panes: cell.panes,
+           # Whether a container's module chooses its shown panes (`shown/2`), read once
+           # here rather than on every render (#414).
+           shows: kind == :container and Macaw.Container.shows?(built.module),
            layers: layers(configured, preset, own),
            bound: Map.merge(bound, defaults.bound),
            actions: actions ++ defaults.actions

@@ -285,7 +285,7 @@ defmodule Macaw.Surface.Cells do
   defp panes(settings, %{kind: :container, panes: [_ | _] = panes} = cell, name, env) do
     handed = env |> Keyword.get(:panes, %{}) |> Map.get(name, %{})
     names = Enum.map(panes, & &1.name)
-    shown = Macaw.Container.shown_names(cell.module, settings, names, env[:mode])
+    shown = Macaw.Container.shown_names(cell, settings, names, env[:mode])
 
     Map.put(
       settings,

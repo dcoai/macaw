@@ -27,7 +27,7 @@ defmodule Macaw.Surface.Judged do
   ]
 
   @enforce_keys [:env, :level, :chrome, :readers, :cells]
-  defstruct [:env, :level, :state, :chrome, :readers, :cells]
+  defstruct [:env, :level, :state, :chrome, :readers, :cells, cell_faults: [], resolved: :unread]
 
   @type judgment :: :ok | {:error, [Macaw.Layers.Fault.t(), ...]}
   @type t :: %__MODULE__{
@@ -36,7 +36,9 @@ defmodule Macaw.Surface.Judged do
           state: State.t() | nil,
           chrome: judgment() | nil,
           readers: judgment() | nil,
-          cells: judgment() | nil
+          cells: judgment() | nil,
+          cell_faults: [Macaw.Layers.Fault.t()],
+          resolved: {:ok, State.t()} | {:error, [Macaw.Layers.Fault.t(), ...]} | :unread
         }
 
   @doc false
@@ -87,7 +89,26 @@ defmodule Macaw.Surface.Judged do
       state: state,
       chrome: if(:chrome in wanted, do: judgment(chrome, :ok)),
       readers: if(:readers in wanted, do: judgment(readers, resolved)),
-      cells: if(:cells in wanted, do: judgment(cells, resolved))
+      cells: if(:cells in wanted, do: judgment(cells, resolved)),
+      cell_faults: cells,
+      resolved: resolved
+    }
+  end
+
+  @doc false
+  # The judgment with `panes` handed in its env (spec/05 §5.2), as if the env had given
+  # them: the cells' judgment again with the panes' faults, the rest as it was. A container
+  # renders its panes after its surface is fetched, so it hands them in here, judging the
+  # env once (#414).
+  @spec put_panes(t(), Validated.t(), map()) :: t()
+  def put_panes(%__MODULE__{} = judged, %Validated{} = validated, panes) do
+    faults = sorted(judged.cell_faults ++ panes_faults(validated, panes))
+
+    %{
+      judged
+      | env: Keyword.put(judged.env, :panes, panes),
+        cells: judgment(faults, judged.resolved),
+        cell_faults: faults
     }
   end
 
