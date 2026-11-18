@@ -57,6 +57,14 @@ defmodule Macaw.StateLinksTest do
     assert_raise MatchError, fn ->
       Surface.render(validated, env(links: [to: "/"], mode: :live))
     end
+
+    # render/3 of a fetch writes the links show/2 writes.
+    fetched = Surface.fetch(validated, env([]))
+    assert html(Surface.render(validated, fetched, env(links: links))) == html(socketless)
+
+    assert_raise MatchError, fn ->
+      Surface.render(validated, fetched, env(links: [to: "/"], mode: :live))
+    end
   end
 
   @tag verifies: "state-persist-links"

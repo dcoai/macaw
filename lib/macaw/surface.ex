@@ -759,10 +759,14 @@ defmodule Macaw.Surface do
           {:ok, chrome()} | {:error, [Fault.t(), ...]}
   defdelegate chrome(validated, env), to: Macaw.Surface.Cells
 
-  @doc "Fetches and renders in one call: `render(validated, fetch(validated, env), env)`."
+  @doc """
+  Fetches and renders in one call: `render(validated, fetch(validated, env), env)`, the env
+  judged once for both (spec/06 §3.6): its keys checked for one given twice, its state
+  resolved and the viewer's preferences built once.
+  """
   @spec render(Macaw.Surface.Validated.t(), keyword()) :: Phoenix.HTML.safe()
-  def render(%Macaw.Surface.Validated{} = validated, env),
-    do: render(validated, fetch(validated, env), env)
+  def render(%Macaw.Surface.Validated{} = validated, env) when is_list(env),
+    do: Macaw.Surface.Render.fetch_render(validated, env)
 
   @doc """
   A surface validated, fetched and rendered in one call (spec/06 §3.7): `{:ok, html}`, a

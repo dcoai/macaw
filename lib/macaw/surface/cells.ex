@@ -25,9 +25,7 @@ defmodule Macaw.Surface.Cells do
   alias Macaw.State
   alias Macaw.State.Bound
   alias Macaw.State.Persistence.Url
-  alias Macaw.Surface.{Env, Validated}
-
-  @defaults [mode: :socketless, heading_level: 2, width: 1200, row_height: 64]
+  alias Macaw.Surface.{Judged, Validated}
 
   @doc false
   @spec cells(Validated.t(), map(), keyword()) ::
@@ -97,12 +95,13 @@ defmodule Macaw.Surface.Cells do
       else: {:error, [{[:name], {:unknown_cell, name}}]}
   end
 
-  # What every cell is built from, judged once, at a cost independent of the surface's
-  # cells: the arguments' types, the env's values as a cell's context would refuse them,
-  # every fault at once, then the state resolved, the link builder and the cells' level.
+  # What every cell is built from, judged once (`Macaw.Surface.Judged`), at a cost
+  # independent of the surface's cells: the arguments' types, the env's values as a cell's
+  # context would refuse them, every fault at once, then the state resolved, the link
+  # builder and the cells' level.
   defp given(%Validated{} = validated, fetched, env) when is_map(fetched) and is_list(env) do
     if Keyword.keyword?(env),
-      do: judged(validated, fetched, Keyword.merge(@defaults, env)),
+      do: judged(validated, fetched, Judged.judge(validated, env, [:cells])),
       else: {:error, [{[], {:type, :keyword}}]}
   end
 
@@ -112,72 +111,31 @@ defmodule Macaw.Surface.Cells do
   defp given(%Validated{}, _fetched, _env), do: {:error, [{[:fetched], {:type, :map}}]}
   defp given(_validated, _fetched, _env), do: {:error, [{[:validated], {:type, :validated}}]}
 
-  defp judged(validated, fetched, env) do
-    faults =
-      required(env, :now) ++
-        Env.duplicate_faults(env) ++
-        Env.render_faults(env) ++
-        Env.fetch_faults(Keyword.take(env, [:now, :width, :row_height])) ++
-        values_faults(Keyword.get(env, :values, %{})) ++
-        panes_faults(validated, Keyword.get(env, :panes, %{}))
-
-    with [] <- faults |> Enum.uniq() |> Enum.sort(),
-         {:ok, state} <- State.resolve(validated, Keyword.get(env, :state)) do
-      {env, level} = context_env(validated, env, state)
-
-      {:ok,
-       %{
-         validated: validated,
-         fetched: fetched,
-         level: level,
-         env: env,
-         values: state.values
-       }}
-    else
-      {:error, faults} -> {:error, faults}
-      faults -> {:error, faults}
-    end
+  @doc false
+  # The cells of `names` built from an env judged already (`render/2`'s, #412): `{:ok,
+  # cells}`, or the cells' judgment's faults.
+  @spec judged_cells(Validated.t(), [String.t()], map(), Judged.t()) ::
+          {:ok, [Macaw.Surface.cell_spec()]} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def judged_cells(validated, names, fetched, judged) do
+    with {:ok, given} <- judged(validated, fetched, judged), do: some(given, names)
   end
+
+  defp judged(validated, fetched, %Judged{cells: :ok} = judged) do
+    {:ok,
+     %{
+       validated: validated,
+       fetched: fetched,
+       level: judged.level,
+       env: judged.env,
+       values: judged.state.values
+     }}
+  end
+
+  defp judged(_validated, _fetched, %Judged{cells: {:error, faults}}), do: {:error, faults}
 
   # One cell of a known name, built from what was judged: its cost is its own.
   defp one(%{validated: validated, fetched: fetched} = given, name),
     do: entry(validated, name, fetched, given.level, given.env, given.values)
-
-  defp required(env, key),
-    do: if(Keyword.has_key?(env, key), do: [], else: [{[key], :required}])
-
-  defp values_faults(%{} = values) when not is_struct(values), do: []
-  defp values_faults(_values), do: [{[:values], {:type, :map}}]
-
-  # The panes a host hands (spec/05 §5.2): by container cell, each pane's markup, a safe
-  # value, every fault at once.
-  defp panes_faults(validated, %{} = panes) when not is_struct(panes) do
-    for {cell, given} <- panes, fault <- cell_panes_faults(validated, cell, given), do: fault
-  end
-
-  defp panes_faults(_validated, _panes), do: [{[:panes], {:type, :map}}]
-
-  defp cell_panes_faults(validated, cell, given) do
-    case Map.fetch(validated.cells, cell) do
-      {:ok, %{kind: :container, panes: [_ | _] = panes}} when is_map(given) ->
-        names = Enum.map(panes, & &1.name)
-
-        for {pane, markup} <- given,
-            fault <- [
-              pane not in names && {[:panes, cell, pane], {:unknown_pane, pane}},
-              (pane in names and not match?({:safe, _}, markup)) &&
-                {[:panes, cell, pane], {:type, :safe}}
-            ],
-            fault,
-            do: fault
-
-      {:ok, %{kind: :container, panes: [_ | _]}} ->
-        [{[:panes, cell], {:type, :map}}]
-
-      _other ->
-        [{[:panes, cell], {:not_a_container, cell}}]
-    end
-  end
 
   # The cells' link builder (spec/03 §3.3): with `links:` and in `:socketless`, an event's
   # href is the host's `to` of the params a visit arrived with, the state the event would
@@ -273,12 +231,11 @@ defmodule Macaw.Surface.Cells do
   defp selection(_cell, _handed), do: []
 
   @doc false
-  # The env every cell's context is built from, its defaults filled in and the link
-  # builder of the resolved state put in, and the cells' heading level: one below the
-  # surface's title when it has one.
+  # The env every cell's context is built from, the link builder of the resolved state put
+  # in, and the cells' heading level: one below the surface's title when it has one. `env`
+  # holds its defaults filled in already (`Macaw.Surface.Judged`), which calls this once.
   @spec context_env(Validated.t(), keyword(), State.t()) :: {keyword(), pos_integer()}
   def context_env(validated, env, state) do
-    env = Keyword.merge(@defaults, env)
     env = Keyword.put(env, :link, link(state, env))
     # The viewer's preferences reach every cell's context (spec/03 §1.7.3).
     env = Keyword.put(env, :preferences, Macaw.State.Preferences.context(state.values))
@@ -401,37 +358,37 @@ defmodule Macaw.Surface.Cells do
           {:ok, Macaw.Surface.chrome()} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def chrome(%Validated{} = validated, env) when is_list(env) do
     if Keyword.keyword?(env),
-      do: chromed(validated, Keyword.merge(@defaults, env)),
+      do: judged_chrome(validated, Judged.judge(validated, env, [:chrome])),
       else: {:error, [{[], {:type, :keyword}}]}
   end
 
   def chrome(%Validated{}, _env), do: {:error, [{[], {:type, :keyword}}]}
   def chrome(_validated, _env), do: {:error, [{[:validated], {:type, :validated}}]}
 
-  defp chromed(validated, env) do
-    case Env.duplicate_faults(env) ++ Env.render_faults(Keyword.take(env, [:heading_level])) do
-      [] ->
-        surface = validated.surface
-        {layout, options} = validated.layout
-        level = env[:heading_level]
-        title = if surface.title, do: title(surface.title, level), else: []
+  @doc false
+  # The chrome from an env judged already (`render/2`'s, #412).
+  @spec judged_chrome(Validated.t(), Judged.t()) ::
+          {:ok, Macaw.Surface.chrome()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def judged_chrome(validated, %Judged{chrome: :ok, env: env}) do
+    surface = validated.surface
+    {layout, options} = validated.layout
+    level = env[:heading_level]
+    title = if surface.title, do: title(surface.title, level), else: []
 
-        {:ok,
-         %{
-           open:
-             {:safe,
-              [
-                ~s(<div class="mw-surface" id="#{surface.name}">),
-                title,
-                ~s(<div class="#{layout.container(options)}">)
-              ]},
-           close: {:safe, "</div></div>"}
-         }}
-
-      faults ->
-        {:error, faults}
-    end
+    {:ok,
+     %{
+       open:
+         {:safe,
+          [
+            ~s(<div class="mw-surface" id="#{surface.name}">),
+            title,
+            ~s(<div class="#{layout.container(options)}">)
+          ]},
+       close: {:safe, "</div></div>"}
+     }}
   end
+
+  def judged_chrome(_validated, %Judged{chrome: {:error, faults}}), do: {:error, faults}
 
   defp title(text, level),
     do: [~s(<h#{level} class="mw-surface-title">), escape(text), "</h#{level}>"]

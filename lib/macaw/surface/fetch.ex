@@ -10,22 +10,26 @@ defmodule Macaw.Surface.Fetch do
   alias Macaw.Data.{Bounded, Delivery, Source}
   alias Macaw.Data.Source.Finish
   alias Macaw.State.Bound
-  alias Macaw.Surface.{Readers, Sources, Validated}
-
-  @defaults [viewer: nil, width: 1200, row_height: 64, timeout: 5_000]
+  alias Macaw.Surface.{Judged, Readers, Sources, Validated}
 
   @doc false
   @spec fetch(Validated.t(), keyword()) :: %{String.t() => %{deliveries: map(), drawn: Drawn.t()}}
   def fetch(%Validated{} = validated, env) when is_list(env) do
-    env = Keyword.merge(@defaults, env)
-    # Leaving out `now:` or `ceiling:` is a wrong call (spec/00 §4.3).
-    Keyword.fetch!(env, :now)
-    Keyword.fetch!(env, :ceiling)
+    judged(validated, Judged.judge(validated, env, [:readers]))
+  end
 
-    with {:ok, readers} <- Readers.readers(validated, env),
-         {:ok, state} <- Macaw.State.resolve(validated, Keyword.get(env, :state)) do
-      slots(validated, env, readers, state.values)
-    else
+  @doc false
+  # Fetching from an env judged already (`render/2`'s, #412): its readers, and the state
+  # it resolved once.
+  @spec judged(Validated.t(), Judged.t()) ::
+          %{String.t() => %{deliveries: map(), drawn: Drawn.t()}}
+  def judged(validated, judged) do
+    # Leaving out `now:` or `ceiling:` is a wrong call (spec/00 §4.3).
+    Keyword.fetch!(judged.env, :now)
+    Keyword.fetch!(judged.env, :ceiling)
+
+    case Readers.judged(validated, judged) do
+      {:ok, readers} -> slots(validated, judged.env, readers, judged.state.values)
       {:error, _faults} -> refused(validated)
     end
   end
@@ -40,13 +44,15 @@ defmodule Macaw.Surface.Fetch do
 
   defp slots(validated, env, readers, values) do
     sources = Keyword.get(env, :sources)
+    # Only the timeout reaches each fetch's process, not the env and its link builder.
+    timeout = Keyword.fetch!(env, :timeout)
 
     outcomes =
       readers
       |> Enum.filter(&fetched?/1)
       |> Enum.group_by(&key/1)
       |> Task.async_stream(
-        fn {key, group} -> {key, fetch_group(validated, sources, key, group, env)} end,
+        fn {key, group} -> {key, fetch_group(validated, sources, key, group, timeout)} end,
         timeout: :infinity,
         ordered: true
       )
@@ -78,13 +84,16 @@ defmodule Macaw.Surface.Fetch do
   # delivery's first rows are first in one order only.
   defp key(%{reader: {_kind, name, request}}), do: {name, %{request | budget: nil}}
 
-  defp fetch_group(validated, sources, {name, request}, group, env) do
+  defp fetch_group(validated, sources, {name, request}, group, timeout) do
     request = %{request | budget: Finish.pooled(Enum.map(group, &budget/1))}
 
     case Sources.entry(sources, name) do
-      {:ok, struct, _context} -> fetched(struct, description(validated, hd(group)), request, env)
+      {:ok, struct, _context} ->
+        fetched(struct, description(validated, hd(group)), request, timeout)
+
       # A source gone since the readers were read: its cells are invalid.
-      _gone -> {:invalid, [{[:sources, name], :unknown_source}]}
+      _gone ->
+        {:invalid, [{[:sources, name], :unknown_source}]}
     end
   end
 
@@ -96,8 +105,8 @@ defmodule Macaw.Surface.Fetch do
   # A fetch's outcome: the delivery finished against the description, or the status of a
   # source that failed, crashed or hung. A delivery that doesn't pack, or that finishing
   # refuses, is `invalid`.
-  defp fetched(struct, description, request, env) do
-    case Bounded.run(fn -> Source.fetch(struct, description, request) end, timeout: env[:timeout]) do
+  defp fetched(struct, description, request, timeout) do
+    case Bounded.run(fn -> Source.fetch(struct, description, request) end, timeout: timeout) do
       {:ok, {:ok, %Delivery{} = delivery}, _spent} ->
         with {:ok, packed} <- pack(delivery),
              {:ok, finished} <- Finish.finish(packed, description, request) do

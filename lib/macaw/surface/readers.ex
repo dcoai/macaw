@@ -18,41 +18,30 @@ defmodule Macaw.Surface.Readers do
   alias Macaw.Data.Derived.Output
   alias Macaw.Data.Source.{Finish, Order, Request}
   alias Macaw.State.Bound
-  alias Macaw.Surface.{Cells, Env, Sources, Validated}
-
-  @defaults [viewer: nil, width: 1200, row_height: 64, timeout: 5_000]
+  alias Macaw.Surface.{Cells, Judged, Sources, Validated}
 
   @doc false
   @spec readers(Validated.t(), keyword()) ::
           {:ok, [Macaw.Surface.reader_entry()]} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def readers(%Validated{} = validated, env) when is_list(env) do
     if Keyword.keyword?(env),
-      do: judged(validated, env),
+      do: judged(validated, Judged.judge(validated, env, [:readers])),
       else: {:error, [{[], {:type, :keyword}}]}
   end
 
   def readers(%Validated{}, _env), do: {:error, [{[], {:type, :keyword}}]}
   def readers(_validated, _env), do: {:error, [{[:validated], {:type, :validated}}]}
 
-  # The env's values judged as fetching judges them, and those a cell's context reads as
-  # rendering judges them, then the state resolved: a value that can't fetch is a fault,
-  # never a reader.
-  defp judged(validated, env) do
-    env = Keyword.merge(@defaults, env)
-    required = for key <- [:ceiling, :now], not Keyword.has_key?(env, key), do: {[key], :required}
+  @doc false
+  # The readers of an env judged already (`Macaw.Surface.Judged`): the env's values judged
+  # as fetching judges them, and those a cell's context reads as rendering judges them,
+  # then the state resolved, so a value that can't fetch is a fault, never a reader.
+  @spec judged(Validated.t(), Judged.t()) ::
+          {:ok, [Macaw.Surface.reader_entry()]} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def judged(validated, %Judged{readers: :ok} = judged),
+    do: {:ok, entries(validated, judged.env, judged.level, judged.state.values)}
 
-    faults =
-      required ++ Env.duplicate_faults(env) ++ Env.fetch_faults(env) ++ Env.render_faults(env)
-
-    with [] <- faults |> Enum.uniq() |> Enum.sort(),
-         {:ok, state} <- Macaw.State.resolve(validated, Keyword.get(env, :state)) do
-      {env, level} = Cells.context_env(validated, env, state)
-      {:ok, entries(validated, env, level, state.values)}
-    else
-      {:error, faults} -> {:error, faults}
-      faults -> {:error, faults}
-    end
-  end
+  def judged(_validated, %Judged{readers: {:error, faults}}), do: {:error, faults}
 
   # One reader per bound slot, in reading order: each cell in the surface's order, its
   # slots by name.

@@ -1,0 +1,137 @@
+defmodule Macaw.Surface.Judged do
+  @moduledoc false
+  # An env judged once (spec/06 §3.5, §3.6, #412): its defaults merged, its keys checked
+  # once for one given twice (#385), its values judged as fetching and as rendering read
+  # them, its state resolved, and the env every cell's context is built from (the link
+  # builder and the viewer's preferences put in) and the cells' heading level built from
+  # it, once. Fetching, the readers, the chrome and the cells each read their own judgment
+  # of it, so `render/2` judges its env once for its fetch and its render.
+  #
+  # Each judgment is `:ok` or `{:error, faults}`, each fault once, as its reader alone
+  # judged them before: the chrome judges the heading level; the readers need the ceiling
+  # and judge every value fetching reads; the cells judge what a cell's context reads, the
+  # values and the panes. The readers and the cells resolve the state, so a state they
+  # can't render at is their fault; the chrome reads none.
+
+  alias Macaw.State
+  alias Macaw.Surface.{Cells, Env, Validated}
+
+  # Fetching's defaults and rendering's, which share the sizes.
+  @defaults [
+    viewer: nil,
+    timeout: 5_000,
+    mode: :socketless,
+    heading_level: 2,
+    width: 1200,
+    row_height: 64
+  ]
+
+  @enforce_keys [:env, :level, :chrome, :readers, :cells]
+  defstruct [:env, :level, :state, :chrome, :readers, :cells]
+
+  @type judgment :: :ok | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @type t :: %__MODULE__{
+          env: keyword(),
+          level: pos_integer() | nil,
+          state: State.t() | nil,
+          chrome: judgment() | nil,
+          readers: judgment() | nil,
+          cells: judgment() | nil
+        }
+
+  @doc false
+  # A keyword list `env` judged for `validated`, for the readers of it `wanted` names (a
+  # judgment not wanted is `nil`); `env` holds the defaults, and the link builder and the
+  # preferences once a state resolves. The state is resolved only for a wanted reader of
+  # it the env's values pass.
+  @spec judge(Validated.t(), keyword(), [:chrome | :readers | :cells]) :: t()
+  def judge(%Validated{} = validated, env, wanted) when is_list(env) and is_list(wanted) do
+    env = Keyword.merge(@defaults, env)
+    duplicates = Env.duplicate_faults(env)
+    fetching = Env.fetch_faults(env)
+    rendering = Env.render_faults(env)
+    now = required(env, :now)
+
+    chrome = duplicates ++ for({[:heading_level], _reason} = f <- rendering, do: f)
+
+    readers = sorted(required(env, :ceiling) ++ now ++ duplicates ++ fetching ++ rendering)
+
+    cells =
+      sorted(
+        now ++
+          duplicates ++
+          rendering ++
+          for({[key], _reason} = f <- fetching, key in [:now, :width, :row_height], do: f) ++
+          values_faults(Keyword.get(env, :values, %{})) ++
+          panes_faults(validated, Keyword.get(env, :panes, %{}))
+      )
+
+    resolved =
+      if (:readers in wanted and readers == []) or (:cells in wanted and cells == []),
+        do: State.resolve(validated, Keyword.get(env, :state)),
+        else: :unread
+
+    {env, level, state} =
+      case resolved do
+        {:ok, state} ->
+          {env, level} = Cells.context_env(validated, env, state)
+          {env, level, state}
+
+        _other ->
+          {env, nil, nil}
+      end
+
+    %__MODULE__{
+      env: env,
+      level: level,
+      state: state,
+      chrome: if(:chrome in wanted, do: judgment(chrome, :ok)),
+      readers: if(:readers in wanted, do: judgment(readers, resolved)),
+      cells: if(:cells in wanted, do: judgment(cells, resolved))
+    }
+  end
+
+  defp required(env, key),
+    do: if(Keyword.has_key?(env, key), do: [], else: [{[key], :required}])
+
+  defp sorted(faults), do: faults |> Enum.uniq() |> Enum.sort()
+
+  # A judgment: its faults, else the state's.
+  defp judgment([], {:ok, _state}), do: :ok
+  defp judgment([], :ok), do: :ok
+  defp judgment([], {:error, faults}), do: {:error, faults}
+  defp judgment(faults, _resolved), do: {:error, faults}
+
+  defp values_faults(%{} = values) when not is_struct(values), do: []
+  defp values_faults(_values), do: [{[:values], {:type, :map}}]
+
+  # The panes a host hands (spec/05 §5.2): by container cell, each pane's markup, a safe
+  # value, every fault at once.
+  defp panes_faults(validated, %{} = panes) when not is_struct(panes) do
+    for {cell, given} <- panes, fault <- cell_panes_faults(validated, cell, given), do: fault
+  end
+
+  defp panes_faults(_validated, _panes), do: [{[:panes], {:type, :map}}]
+
+  defp cell_panes_faults(validated, cell, given) do
+    case Map.fetch(validated.cells, cell) do
+      {:ok, %{kind: :container, panes: [_ | _] = panes}} when is_map(given) ->
+        names = Enum.map(panes, & &1.name)
+
+        for {pane, markup} <- given,
+            fault <- [
+              pane not in names && {[:panes, cell, pane], {:unknown_pane, pane}},
+              (pane in names and not match?({:safe, _}, markup)) &&
+                {[:panes, cell, pane], {:type, :safe}}
+            ],
+            fault,
+            do: fault
+
+      {:ok, %{kind: :container, panes: [_ | _]}} ->
+        [{[:panes, cell], {:type, :map}}]
+
+      _other ->
+        [{[:panes, cell], {:not_a_container, cell}}]
+    end
+  end
+end

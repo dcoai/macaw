@@ -572,7 +572,7 @@ a source error, a crashed fetch, a hung fetch, a capped or reduced delivery and 
 - **One `div` per cell, in reading order,** with the grid's classes and the instance's id; nothing inline. The surface is not a landmark: regions and the page own landmarks ([10 §4](10-web.md#web-a11y)).
 - **Each cell renders with its context** ([macaw_component 02 §2](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-context)): `mode`, `instance` `"<surface>-<cell>"`, `size` its declared size (`measured: false`), `heading_level` one below the surface's title (the title's own level without a title), `theme`, the default `preferences`, `now`, `link`, the link builder `links:` gives in `:socketless` (`nil` otherwise), `bindings`, each slot's resolved binding, so the component reads the field bound to a role with `Context.field/3` (#194), and `schemas`, each slot's source schema as its description gives it, so the component reads a field's label and unit with `Context.label/3` and `unit/3` (#219); its assigns are its settings, declarations, drawn state, and its deliveries (a `:pure` component) or its value through `init/2`, `delivery/3` and `size/2` (a `:contained` one).
 - **A component's raise is the caller's to take**, as the contract says ([macaw_component 01 §1](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-behavior)): a host isolates a component by process (`macaw_live`'s contained cell); this render does not catch it.
-- `Macaw.Surface.render/2` fetches and renders in one call.
+- `Macaw.Surface.render/2` fetches and renders in one call, **judging its env once** for both: its defaults filled in, its keys checked once for one given twice, its state resolved and the viewer's preferences built once, never once for the fetch and again for the render. Each fault of the env is still its reader's, answered once at its key.
 
 **`Macaw.Surface.cells/3`** of a validated surface, `fetch/2`'s answer and `render/3`'s `env` answers each cell as `render/3` renders it, in reading order: `{:ok, [%{name:, module:, kind:, classes:, instance:, assigns:}]}`, each with its component's module and kind, its layout's classes, its instance id and its six assigns ([macaw_component 02 §1](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-assigns)) by the rules above. **A contained cell's value is taken from `values:` when given**, a map of cell name to value, as it is and with no transition run, so a runtime renders the value its cell holds; without it the value is built by the transitions above, and a pure cell has none. Unlike `render/3` it has faults to answer, never a raise: `{[:now], :required}`, a value a cell's context refuses by its key (`now:`, `width:`, `row_height:`, `mode:`, `theme:`, `heading_level:`, `links:`), `{[:values], {:type, :map}}`, `{[key], :duplicate}` for any key given twice (§3.5), a state it can't render at, a cell `fetched` lacks or holds in no shape at `[:fetched, name]`, and `{[], {:type, :keyword}}` for an `env` that isn't a keyword list.
 
@@ -614,6 +614,10 @@ over generated surfaces and names, cells/4 is cells/3's entry of each name in th
 
 ```test:render-values-once
 values/3 is each contained cell's value cells/3 builds, over generated surfaces, and a render given it as values: is the render without it, byte for byte; such a render runs no init and costs fewer reductions; its faults are cells/3's, never a raise
+```
+
+```test:render-judged-once
+render/2 checks its env for a key given twice once, resolves its state once and builds the viewer's preferences once, for its fetch and its render; judged once, each fault of the env is still answered once, at its key, by the reader that reads it
 ```
 
 ```test:render-cells-faults

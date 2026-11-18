@@ -6,17 +6,38 @@ defmodule Macaw.Surface.Render do
   # of its kind and assigns, then the chrome's closing. A runtime rendering each cell on
   # its own from the same two answers renders this markup by construction.
 
-  alias Macaw.Surface.{Cells, Validated}
+  alias Macaw.Surface.{Cells, Fetch, Judged, Validated}
 
   @doc false
   @spec render(Validated.t(), map(), keyword()) :: Phoenix.HTML.safe()
   def render(%Validated{} = validated, fetched, env) when is_map(fetched) and is_list(env) do
-    # Rendering has no fault to answer (spec/00 §4.3): leaving out `now:` is a wrong call,
-    # and so is a value it can't build a cell's context from, or a state it can't render
-    # at, refused by the matches below.
+    # Rendering has no fault to answer (spec/00 §4.3): leaving out `now:` is a wrong call.
     Keyword.fetch!(env, :now)
-    {:ok, %{open: {:safe, open}, close: {:safe, close}}} = Cells.chrome(validated, env)
-    {:ok, cells} = Cells.cells(validated, fetched, env)
+    {:ok, judged} = judged(validated, env, [:chrome, :cells])
+    rendered(validated, fetched, judged)
+  end
+
+  @doc false
+  # Fetches and renders on one judgment of the env (`render/2`, #412): judged once, the
+  # fetch reads its readers' judgment and the render its chrome's and cells', so the env's
+  # keys are checked, its state resolved and the viewer's preferences built once.
+  @spec fetch_render(Validated.t(), keyword()) :: Phoenix.HTML.safe()
+  def fetch_render(%Validated{} = validated, env) when is_list(env) do
+    judged = Judged.judge(validated, env, [:readers, :chrome, :cells])
+    rendered(validated, Fetch.judged(validated, judged), judged)
+  end
+
+  defp judged(validated, env, wanted) do
+    if Keyword.keyword?(env),
+      do: {:ok, Judged.judge(validated, env, wanted)},
+      else: {:error, [{[], {:type, :keyword}}]}
+  end
+
+  # A value it can't build a cell's context from, or a state it can't render at, is a
+  # wrong call, refused by the matches below.
+  defp rendered(validated, fetched, judged) do
+    {:ok, %{open: {:safe, open}, close: {:safe, close}}} = Cells.judged_chrome(validated, judged)
+    {:ok, cells} = Cells.judged_cells(validated, validated.order, fetched, judged)
 
     {:safe, open ++ [Enum.map(cells, &cell/1), close]}
   end

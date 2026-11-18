@@ -5,7 +5,7 @@ defmodule Macaw.SurfaceCellTest do
   use ExUnitProperties
 
   alias Macaw.{Registry, State, Surface}
-  alias Macaw.Test.{Calls, Rows}
+  alias Macaw.Test.{Calls, Rows, Work}
 
   @now ~U[2026-11-16 12:00:00Z]
   @registry Registry.new!([Macaw.Builtin, Macaw.Test.SurfacePackage])
@@ -294,6 +294,46 @@ defmodule Macaw.SurfaceCellTest do
 
     assert Surface.values(v, fetched, [:x]) == {:error, [{[], {:type, :keyword}}]}
     assert Surface.values(:x, fetched, env) == {:error, [{[:validated], {:type, :validated}}]}
+  end
+
+  @tag verifies: "render-judged-once"
+  test "render/2 judges its env once, resolves its state once and builds the preferences once" do
+    {v, _fetched, env} = wide(10)
+    # Without state:, the state is built from its initial values, once.
+    env = Keyword.delete(env, :state)
+    calls = fn mfa -> elem(Calls.count(mfa, fn -> Surface.render(v, env) end), 1) end
+
+    assert calls.({Macaw.Surface.Env, :duplicate_faults, 1}) == 1
+    assert calls.({Macaw.State, :resolve, 2}) == 1
+    assert calls.({Macaw.State.Preferences, :context, 1}) == 1
+
+    {work, html} = Work.reductions(fn -> Surface.render(v, env) end)
+    assert Phoenix.HTML.safe_to_string(html) =~ ~s(id="s-series")
+    # Measured 2026-11-18: 73,204 reductions judging the env three times, 70,542 judging it
+    # once; the bound is about twice it.
+    assert work <= 145_000, "render/2 of 10 cells cost #{work} reductions"
+  end
+
+  @tag verifies: "render-judged-once"
+  test "judged once, each fault of the env is still answered once, at its key" do
+    {v, fetched, env} = wide(10)
+
+    for {bad, fault} <- [
+          {[now: @now], {[:now], :duplicate}},
+          {[width: 0], {[:width], {:type, :pos_number}}},
+          {[heading_level: 9], {[:heading_level], :not_a_level}}
+        ] do
+      assert Surface.cells(v, fetched, env ++ bad) == {:error, [fault]}, inspect(bad)
+      assert Surface.readers(v, env ++ bad) == {:error, [fault]}, inspect(bad)
+    end
+
+    assert Surface.chrome(v, env ++ [heading_level: 9]) ==
+             {:error, [{[:heading_level], :not_a_level}]}
+
+    # A value only fetching reads is fetching's fault alone.
+    unbounded = Keyword.delete(env, :ceiling) ++ [ceiling: 0]
+    assert Surface.readers(v, unbounded) == {:error, [{[:ceiling], {:type, :pos_integer}}]}
+    assert {:ok, _cells} = Surface.cells(v, fetched, unbounded)
   end
 
   # A surface of `n` cells on the grid: one series over `lat`, the cell measured, and
