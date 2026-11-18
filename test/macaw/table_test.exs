@@ -63,7 +63,10 @@ defmodule Macaw.TableTest do
         value: nil
       )
 
-    assigns |> then(&Table.render(:content, &1)) |> Phoenix.HTML.safe_to_string()
+    assigns
+    |> then(&Table.render(:content, &1))
+    |> Phoenix.HTML.Safe.to_iodata()
+    |> IO.iodata_to_binary()
   end
 
   @tag verifies: "table-declares"

@@ -95,7 +95,11 @@ defmodule Macaw.TableCappedSortTest do
 
     sorts = fn delivery ->
       assigns = Renders.assigns(Table, Keyword.put(fetched, :deliveries, %{"rows" => delivery}))
-      run = fn -> Table.render(:content, assigns) |> Phoenix.HTML.safe_to_string() end
+
+      run = fn ->
+        Table.render(:content, assigns) |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
+      end
+
       Calls.count({Enum, :sort_by, :_}, run)
     end
 

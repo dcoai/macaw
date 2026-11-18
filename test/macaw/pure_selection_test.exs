@@ -129,7 +129,9 @@ defmodule Macaw.PureSelectionTest do
     {:ok, cells} = Surface.cells(v, Surface.fetch(v, env), env)
 
     Map.new(cells, fn %{name: name, module: module, assigns: assigns} ->
-      html = module.render(:content, assigns) |> Phoenix.HTML.safe_to_string()
+      html =
+        module.render(:content, assigns) |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
+
       {name, %{context: assigns.context, html: html}}
     end)
   end
@@ -289,7 +291,7 @@ defmodule Macaw.PureSelectionTest do
         value: nil
       )
 
-    module.render(:content, assigns) |> Phoenix.HTML.safe_to_string()
+    module.render(:content, assigns) |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
   end
 
   @web [selection: [%{fields: ["host"], value: "web"}]]

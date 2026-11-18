@@ -189,7 +189,10 @@ defmodule Macaw.PackedReadsTest do
       opts = [settings: settings, bindings: %{"rows" => binding}, deliveries: %{"rows" => packed}]
       opts = if module == Macaw.Builtin.Record, do: record_schema(opts), else: opts
       assigns = Renders.assigns(module, opts)
-      render = fn -> module.render(:content, assigns) |> Phoenix.HTML.safe_to_string() end
+
+      render = fn ->
+        module.render(:content, assigns) |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
+      end
 
       {html, maps} = Calls.count({Macaw.Data.Table, :rows, :_}, render)
       {_html, one} = Calls.count({Macaw.Data.Table, :row, :_}, render)
@@ -305,7 +308,7 @@ defmodule Macaw.PackedReadsTest do
     assigns = Renders.assigns(Table, opts)
 
     Calls.count({Enum, :sort_by, :_}, fn ->
-      Table.render(:content, assigns) |> Phoenix.HTML.safe_to_string()
+      Table.render(:content, assigns) |> Phoenix.HTML.Safe.to_iodata() |> IO.iodata_to_binary()
     end)
   end
 end

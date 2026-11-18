@@ -23,7 +23,10 @@ defmodule Macaw.Test.Renders do
 
   @doc "One render of `module`'s `:content` as a binary, from `opts`."
   def render(module, opts),
-    do: module.render(:content, assigns(module, opts)) |> Phoenix.HTML.safe_to_string()
+    do:
+      module.render(:content, assigns(module, opts))
+      |> Phoenix.HTML.Safe.to_iodata()
+      |> IO.iodata_to_binary()
 
   @doc "The assigns `render/2` renders `module` from: settings, context, deliveries and what it prepares."
   def assigns(module, opts) do

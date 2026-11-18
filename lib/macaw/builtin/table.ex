@@ -22,12 +22,17 @@ defmodule Macaw.Builtin.Table do
       `select` button in each row's first cell and the row's id from its identity; handed
       a selection in its context (spec/03 §1.7.7), the row holding it `mw-selected` with
       `aria-current`, every other `mw-muted`;
+    * **keyed rows:** a table's render is `Macaw.Builtin.Table.Rows`, its head, each row
+      as `{key, markup}` and its tail, safe HTML that flattens to the markup above in
+      every mode, each row keyed by its identity's spelling, else its position in the
+      delivery, so a runtime placing rows by key sends only the rows that changed;
     * **stylesheet:** `stylesheet/0`, served at `stylesheet_path/0`, its content address.
   """
 
   use Macaw.Component, name: "macaw.table", kinds: [:content]
 
   alias Macaw.Builtin.{Columns, Selection, Text}
+  alias Macaw.Builtin.Table.Rows
   alias Macaw.Component.{Client, Context, Drawn, Mode}
   alias Macaw.Data.{Delivery, Table}
 
@@ -105,15 +110,17 @@ defmodule Macaw.Builtin.Table do
   @spec stylesheet_path() :: String.t()
   def stylesheet_path, do: Macaw.Component.Stylesheet.path(stylesheet())
 
-  # Capped and stale rows are still rows: the notice, then the table.
+  # Capped and stale rows are still rows: the notice, then the table, the notice opening
+  # its keyed parts' head.
   @impl true
   def render(:content, %{drawn: drawn, deliveries: %{"rows" => %Delivery{}}} = assigns)
       when drawn in [:capped, :stale] do
-    {:safe,
-     [
-       Drawn.render(drawn, assigns.context) |> Phoenix.HTML.Safe.to_iodata(),
-       render(:content, %{assigns | drawn: :live}) |> Phoenix.HTML.Safe.to_iodata()
-     ]}
+    notice = Drawn.render(drawn, assigns.context) |> Phoenix.HTML.Safe.to_iodata()
+
+    case render(:content, %{assigns | drawn: :live}) do
+      %Rows{head: head} = rows -> %Rows{rows | head: [notice | head]}
+      other -> {:safe, [notice, Phoenix.HTML.Safe.to_iodata(other)]}
+    end
   end
 
   # The delivery's packed table (packed once, at fetch: #381); rows that don't pack draw as
@@ -157,29 +164,41 @@ defmodule Macaw.Builtin.Table do
       selection: Selection.read(context, table)
     }
 
-    body =
+    # Each row keyed (#434): `{key, markup}` in the order drawn, the keys unique within
+    # the render, which the set of identities drawn so far makes so.
+    rows =
       case order(table, delivery, sort, settings["order"], context) do
-        :delivered -> rows_from(0, size, shared)
-        {present, missing} -> [rows_at(present, shared), rows_at(missing, shared)]
+        :delivered ->
+          rows_from(0, size, shared, %{})
+
+        {present, missing} ->
+          {rows, seen} = rows_at(present, shared, %{})
+          {rest, _seen} = rows_at(missing, shared, seen)
+          rows ++ rest
       end
 
-    {:safe,
-     [
-       ~s(<table class="mw-table"><caption>),
-       escape(settings["caption"]),
-       "</caption><thead><tr>",
-       Enum.map(columns, &header(&1, sort, settings["order"], context)),
-       "</tr></thead><tbody>",
-       body,
-       "</tbody></table>"
-     ]}
+    %Rows{
+      head: [
+        ~s(<table class="mw-table"><caption>),
+        escape(settings["caption"]),
+        "</caption><thead><tr>",
+        Enum.map(columns, &header(&1, sort, settings["order"], context)),
+        "</tr></thead><tbody>"
+      ],
+      rows: rows,
+      tail: "</tbody></table>"
+    }
   end
 
   # The rows in delivered order, walked with a counter.
-  defp rows_from(i, size, _shared) when i == size, do: []
-  defp rows_from(i, size, shared), do: [row(i, shared) | rows_from(i + 1, size, shared)]
+  defp rows_from(i, size, _shared, _seen) when i == size, do: []
 
-  defp rows_at(indexes, shared), do: Enum.map(indexes, &row(&1, shared))
+  defp rows_from(i, size, shared, seen) do
+    {row, seen} = row(i, shared, seen)
+    [row | rows_from(i + 1, size, shared, seen)]
+  end
+
+  defp rows_at(indexes, shared, seen), do: Enum.map_reduce(indexes, seen, &row(&1, shared, &2))
 
   # A column's header reads its field's label, its unit's display symbol after it, from the
   # source's schema (`Macaw.Builtin.Text.heading/3`); the sort button's value stays the field.
@@ -217,7 +236,8 @@ defmodule Macaw.Builtin.Table do
     end
   end
 
-  defp row(i, %{identity: identity} = shared) do
+  # A row's keyed part, `{key, markup}`, and the identities drawn so far.
+  defp row(i, %{identity: identity} = shared, seen) do
     case identity && {elem(identity, 0), Columns.at(elem(identity, 1), i)} do
       {field, value} when value != nil and value != false ->
         spelled = Text.value(value)
@@ -236,11 +256,17 @@ defmodule Macaw.Builtin.Table do
 
         id = [shared.id | Base.url_encode64(spelled, padding: false)]
         mark = Selection.attributes(Selection.at(shared.selection, i))
-        [~s(<tr id="), id, ?", mark, ?> | cells_at(shared.cells, i, select)]
+        markup = [~s(<tr id="), id, ?", mark, ?> | cells_at(shared.cells, i, select)]
+
+        # Keyed by its identity's spelling, which its id already spells; an identity
+        # drawn already keys the row by its position, so no two rows share a key.
+        if is_map_key(seen, spelled),
+          do: {{i, markup}, seen},
+          else: {{spelled, markup}, Map.put(seen, spelled, true)}
 
       _ ->
         mark = Selection.attributes(Selection.at(shared.selection, i))
-        ["<tr", mark, ?> | cells_at(shared.cells, i, [])]
+        {{i, ["<tr", mark, ?> | cells_at(shared.cells, i, [])]}, seen}
     end
   end
 
