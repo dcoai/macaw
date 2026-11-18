@@ -117,6 +117,59 @@ defmodule Macaw.PackedReadsTest do
     assert drawn == [["no_data"], ["no_data"], ["no_data"], ["no_data"]]
   end
 
+  # A source answering rows with no names to read them by: tuple rows, and no `names:`.
+  defmodule Nameless do
+    @behaviour Macaw.Data.Source
+    defstruct [:rows]
+    @impl true
+    def describe(_source, _context) do
+      schema = Schema.new!(%{"v" => %{type: :number}, "host" => %{type: :category}})
+      Macaw.Data.Source.Description.new(schema: schema)
+    end
+
+    @impl true
+    def fetch(%__MODULE__{rows: rows}, _request), do: Delivery.new(rows)
+  end
+
+  @tag verifies: "fetch-packed"
+  test "rows with no names draw their cells invalid, macaw_data's fault at the rows' path" do
+    rows = [{2.0, "a"}, {1.0, "b"}]
+
+    for settings <- [%{}, %{"sort" => "v", "order" => "desc"}] do
+      # macaw_data#357: such rows pack to no table, but the fault at the rows' own path.
+      {:ok, delivery} = Delivery.new(rows)
+      assert Delivery.table(delivery) == {:error, [{[], :unnamed}]}
+
+      sources = %{"lat" => {%Nameless{rows: rows}, nil}}
+      cell = %{name: "tbl", component: "macaw.table", source: "lat", settings: settings}
+      {:ok, surface} = Surface.new(name: "ops", cells: [cell])
+      {:ok, validated} = Surface.validate(surface, @registry, sources)
+      env = [sources: sources, now: @now, ceiling: 100]
+
+      # The pack's fault draws the cell, and finishing never sees the rows.
+      {fetched, packs} =
+        Calls.returns({Delivery, :table, 2}, fn -> Surface.fetch(validated, env) end)
+
+      assert packs == [{:error, [{[], :unnamed}]}], inspect(settings)
+
+      {_fetched, finishes} =
+        Calls.returns({Macaw.Data.Source.Finish, :finish, 3}, fn ->
+          Surface.fetch(validated, env)
+        end)
+
+      assert finishes == [], inspect(settings)
+      assert %{"tbl" => %{drawn: :invalid, deliveries: deliveries}} = fetched
+      assert deliveries == %{}
+
+      html =
+        Surface.render(validated, Surface.fetch(validated, env), env)
+        |> Phoenix.HTML.safe_to_string()
+
+      assert Regex.scan(~r/data-mw-drawn="([a-z_]+)"/, html, capture: :all_but_first) ==
+               [["invalid"]]
+    end
+  end
+
   @tag verifies: "builtins-packed-reads"
   test "every row-reading built-in renders 1,000 packed rows building no row map and packing nothing" do
     rows = Renders.thousand_rows()

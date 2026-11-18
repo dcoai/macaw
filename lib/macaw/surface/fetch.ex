@@ -7,7 +7,7 @@ defmodule Macaw.Surface.Fetch do
   # rule. A state reader is delivered from the state, never fetched.
 
   alias Macaw.Component.Drawn
-  alias Macaw.Data.{Bounded, Delivery, Source, Table}
+  alias Macaw.Data.{Bounded, Delivery, Source}
   alias Macaw.Data.Source.Finish
   alias Macaw.State.Bound
   alias Macaw.Surface.{Readers, Sources, Validated}
@@ -94,12 +94,15 @@ defmodule Macaw.Surface.Fetch do
     do: Map.fetch!(Map.fetch!(validated.cells, cell).slots, slot).description
 
   # A fetch's outcome: the delivery finished against the description, or the status of a
-  # source that failed, crashed or hung. A delivery finishing refuses is `invalid`.
+  # source that failed, crashed or hung. A delivery that doesn't pack, or that finishing
+  # refuses, is `invalid`.
   defp fetched(struct, description, request, env) do
     case Bounded.run(fn -> Source.fetch(struct, description, request) end, timeout: env[:timeout]) do
       {:ok, {:ok, %Delivery{} = delivery}, _spent} ->
-        case Finish.finish(packed(delivery), description, request) do
-          {:ok, finished} -> {:ok, finished}
+        with {:ok, packed} <- pack(delivery),
+             {:ok, finished} <- Finish.finish(packed, description, request) do
+          {:ok, finished}
+        else
           {:error, faults} -> {:invalid, faults}
         end
 
@@ -118,8 +121,12 @@ defmodule Macaw.Surface.Fetch do
   defp slot_outcome(_validated, %{reader: {:invalid, faults}}, _outcomes, _values),
     do: {{:invalid, faults}, nil}
 
-  defp slot_outcome(_validated, %{reader: {:state, name}}, _outcomes, values),
-    do: {:live, packed(Bound.delivery(name, values))}
+  defp slot_outcome(_validated, %{reader: {:state, name}}, _outcomes, values) do
+    case pack(Bound.delivery(name, values)) do
+      {:ok, delivery} -> {:live, delivery}
+      {:error, faults} -> {{:invalid, faults}, nil}
+    end
+  end
 
   defp slot_outcome(validated, reader, outcomes, _values) do
     case Map.fetch!(outcomes, key(reader)) do
@@ -138,21 +145,21 @@ defmodule Macaw.Surface.Fetch do
 
   # A delivery packed into its table once, at fetch (#381): finishing, reducing and every
   # reader then read one `%Table{}`, which `Delivery.table/2` answers as it is, so no render
-  # packs the rows again. Rows that don't pack stay as the source gave them, for the
-  # finishing to judge and each reader to draw as no data, as before. Rows with no names to
-  # be read by (tuple rows or a tensor without `names:`) are never packed: macaw_data packs
-  # them into a table of no columns, where finishing refuses them as rows it can't read by
-  # name (`Delivery.named_rows/1`), which draws the cell invalid.
-  defp packed(%Delivery{rows: rows, names: nil} = delivery) when not is_struct(rows, Table) do
-    if Table.unnamed?(rows), do: delivery, else: pack(delivery)
-  end
-
-  defp packed(%Delivery{} = delivery), do: pack(delivery)
-
-  defp pack(delivery) do
+  # packs the rows again. Every delivery is packed here, by this one path (#406), and
+  # macaw_data's answer decides: rows it can't read as rows at all are faults at the rows'
+  # own path, `[]`, tuple rows or a tensor without `names:` `{[], :unnamed}`
+  # (macaw_data#357), and draw the slot `invalid`. Rows whose values don't pack as their
+  # types say (faults at a column's values) stay as the source gave them, for finishing to
+  # judge and each reader to draw as no data.
+  defp pack(%Delivery{} = delivery) do
     case Delivery.table(delivery) do
-      {:ok, table} -> %{delivery | rows: table}
-      {:error, _faults} -> delivery
+      {:ok, table} ->
+        {:ok, %{delivery | rows: table}}
+
+      {:error, faults} ->
+        if Enum.any?(faults, &match?({[], _why}, &1)),
+          do: {:error, faults},
+          else: {:ok, delivery}
     end
   end
 

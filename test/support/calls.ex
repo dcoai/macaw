@@ -33,4 +33,43 @@ defmodule Macaw.Test.Calls do
       {:count, ^me} -> send(me, {:calls, n})
     end
   end
+
+  # What a function answered while `fun` runs, in this process and every process it
+  # spawns, as a fetch's tasks are: a trace session of its own, the returns in the order
+  # each process gave them, once every trace message is delivered.
+  @spec returns({module(), atom(), arity() | :_}, (-> result)) :: {result, [term()]}
+        when result: term()
+  def returns({module, function, arity}, fun) do
+    me = self()
+    collector = spawn_link(fn -> returned(me, module, function, []) end)
+    session = :trace.session_create(:macaw_test_returns, collector, [])
+    Code.ensure_loaded!(module)
+
+    matched =
+      :trace.function(session, {module, function, arity}, [{:_, [], [{:return_trace}]}], [:local])
+
+    true = matched > 0
+    :trace.process(session, me, true, [:call, :set_on_spawn])
+    result = fun.()
+    :trace.process(session, me, false, [:call, :set_on_spawn])
+    ref = :trace.delivered(session, :all)
+    receive do: ({:trace_delivered, :all, ^ref} -> :ok)
+    send(collector, {:returns, me})
+    values = receive do: ({:returned, values} -> values)
+    true = :trace.session_destroy(session)
+    {result, values}
+  end
+
+  defp returned(me, module, function, values) do
+    receive do
+      {:trace, _pid, :call, {^module, ^function, _args}} ->
+        returned(me, module, function, values)
+
+      {:trace, _pid, :return_from, {^module, ^function, _arity}, value} ->
+        returned(me, module, function, [value | values])
+
+      {:returns, ^me} ->
+        send(me, {:returned, Enum.reverse(values)})
+    end
+  end
 end
