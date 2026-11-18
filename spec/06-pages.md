@@ -792,6 +792,11 @@ params:
 - **`values_from` is checked at request time** ([07 §2](07-documents.md#documents-validation-time)), against the source's current values at that moment, which is I/O and so not `params/2`'s. **`Macaw.Page.values_from/1`** answers the hook, every param with legal values from data, `%{name => {source, field}}`: `params/2` judges such a param's type and nothing more, and **`Macaw.Page.check/3`** checks its value against the source's current values, an illegal one `{:not_found, faults}` ([07 §2.2](07-documents.md#documents-request-check)).
 - State sources read them with `initial: {:param, name}`, and a request param bound to such a state reads them too (below).
 - A `navigate` action's params are validated against them (§5).
+- **What a request reads, `Macaw.Page.new/1` builds once** (#417): the params as the parameters `params/2` judges values by, the path pattern's segments `match/2` compares, and each `values_from` param's source and field, so a request pays for its own values only. `params/2` reads each given name once, an atom key as its spelling, and a router trying a request's path against many pages splits no page's pattern. A step reads its target's params once, for its `href` and its `params` both, and `Macaw.Page.Graph.crossing/1` answers the crossing edges the graph found when it was built ([03 §6.4](03-state.md#state-dag-processes)).
+
+```test:page-request-built
+params/2, match/2 and values_from/1 read what Page.new/1 built, rebuilding no parameters map and splitting no page's pattern, at a bounded cost; a step reads its target's params once; crossing/1 filters no edge; over generated params a name given as an atom reads as its string, and href/2's path and query read back through match/2 and params/2
+```
 
 ```test:page-params
 a page's params build as parameters with defaults, values and values_from, every bad key a fault at its path, a path param's default and a component's keys refused; match/2 reads the path params of a matching path, decoded, and :error for another; params/2 reads text by type, fills defaults and ignores undeclared names

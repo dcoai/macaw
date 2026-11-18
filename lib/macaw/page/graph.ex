@@ -41,7 +41,17 @@ defmodule Macaw.Page.Graph do
   alias Macaw.Layers.Fault
 
   @enforce_keys [:order, :ranks, :edges, :readers, :inputs, :homes, :engine]
-  defstruct [:order, :ranks, :edges, :readers, :inputs, :homes, :engine, shared: %{}]
+  defstruct [
+    :order,
+    :ranks,
+    :edges,
+    :readers,
+    :inputs,
+    :homes,
+    :engine,
+    shared: %{},
+    crossing: []
+  ]
 
   @type node_id ::
           {:feed, String.t()}
@@ -68,7 +78,8 @@ defmodule Macaw.Page.Graph do
           inputs: %{(node_id() | cell()) => [edge()]},
           homes: %{(node_id() | cell()) => holder() | nil},
           engine: Engine.t() | nil,
-          shared: %{{:page, String.t()} => [String.t(), ...]}
+          shared: %{{:page, String.t()} => [String.t(), ...]},
+          crossing: [edge()]
         }
 
   # -- the derived sources (spec/03 §6.1) --------------------------------------------------
@@ -262,7 +273,8 @@ defmodule Macaw.Page.Graph do
            inputs: inputs,
            homes: homes,
            engine: engine,
-           shared: shared(indexed)
+           shared: shared(indexed),
+           crossing: Enum.filter(edges, & &1.crosses)
          }}
 
       faults ->
@@ -518,8 +530,8 @@ defmodule Macaw.Page.Graph do
   @doc """
   Every edge whose two ends different processes hold (spec/03 §6.4), each with its
   `crosses`, in the graph's order: the bindings a live runtime carries between processes,
-  and no other.
+  and no other. They are found once, when the graph is built (#417).
   """
   @spec crossing(t()) :: [edge()]
-  def crossing(%__MODULE__{edges: edges}), do: Enum.filter(edges, & &1.crosses)
+  def crossing(%__MODULE__{crossing: crossing}), do: crossing
 end

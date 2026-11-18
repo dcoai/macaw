@@ -95,20 +95,23 @@ defmodule Macaw.Page.Param do
 
   @doc false
   # The given values read against the params (spec/06 §5): text by type, other terms as
-  # they are, the empty string and an undeclared name not given.
-  @spec read(%{String.t() => map()}, term()) :: {:ok, map()} | {:not_found, [Fault.t(), ...]}
-  def read(params, given) when is_map(given) and not is_struct(given) do
+  # they are, the empty string and an undeclared name not given. `parameters` are the
+  # params as `Macaw.Data.Parameter` judges values, built once with the page (#417), and
+  # the given names are read once: an atom key as its spelling, a string key first.
+  @spec read(%{String.t() => map()}, %{String.t() => Parameter.t()}, term()) ::
+          {:ok, map()} | {:not_found, [Fault.t(), ...]}
+  def read(params, parameters, given) when is_map(given) and not is_struct(given) do
+    given = named(given)
+
     {values, unread} =
       Enum.reduce(params, {%{}, []}, fn {name, param}, {values, unread} ->
-        case fetch(given, name) do
+        case Map.fetch(given, name) do
           :error -> {values, unread}
           {:ok, ""} -> {values, unread}
           {:ok, text} when is_binary(text) -> text(param, name, text, values, unread)
           {:ok, value} -> {Map.put(values, name, value), unread}
         end
       end)
-
-    parameters = Map.new(params, fn {name, param} -> {name, parameter(param)} end)
 
     case Parameter.validate(parameters, values) do
       {:ok, read} when unread == [] -> {:ok, read}
@@ -117,7 +120,15 @@ defmodule Macaw.Page.Param do
     end
   end
 
-  def read(_params, _given), do: {:not_found, [{[], {:type, :map}}]}
+  def read(_params, _parameters, _given), do: {:not_found, [{[], {:type, :map}}]}
+
+  # The given values by name: an atom key as its spelling, a string key over it.
+  defp named(given) do
+    case for({key, value} <- given, is_atom(key), do: {Atom.to_string(key), value}) do
+      [] -> given
+      atoms -> Map.merge(Map.new(atoms), given)
+    end
+  end
 
   defp text(param, name, text, values, unread) do
     source = %Macaw.State.Source{type: param.type, values: Map.get(param, :values)}
@@ -125,19 +136,6 @@ defmodule Macaw.Page.Param do
     case Text.read(source, text) do
       {:ok, value} -> {Map.put(values, name, value), unread}
       :error -> {values, unread ++ [{[name], {:type, param.type}}]}
-    end
-  end
-
-  # A given value by its name, a string key or an atom key spelled as it.
-  defp fetch(given, name) do
-    case Map.fetch(given, name) do
-      {:ok, value} ->
-        {:ok, value}
-
-      :error ->
-        Enum.find_value(given, :error, fn {key, value} ->
-          if is_atom(key) and Atom.to_string(key) == name, do: {:ok, value}
-        end)
     end
   end
 end

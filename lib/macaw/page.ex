@@ -40,7 +40,14 @@ defmodule Macaw.Page do
   alias Macaw.Page.{Param, Words}
 
   @enforce_keys [:name, :path, :title, :h1, :template]
-  defstruct name: nil, path: nil, title: nil, h1: nil, template: [], regions: %{}, params: %{}
+  defstruct name: nil,
+            path: nil,
+            title: nil,
+            h1: nil,
+            template: [],
+            regions: %{},
+            params: %{},
+            read: nil
 
   @typedoc "One surface a region holds, in its flow."
   @type entry :: %{surface: String.t()}
@@ -52,7 +59,19 @@ defmodule Macaw.Page do
           h1: String.t(),
           template: [String.t(), ...],
           regions: %{String.t() => [entry(), ...]},
-          params: %{String.t() => map()}
+          params: %{String.t() => map()},
+          read: read() | nil
+        }
+
+  @typedoc """
+  What a request reads of the page, built by `new/1` once (#417), never per request: its
+  params as the parameters `params/2` judges values by, its path pattern's segments (`nil`
+  for `/`), and each `values_from` param's `{source, field}`.
+  """
+  @type read :: %{
+          parameters: %{String.t() => Macaw.Data.Parameter.t()},
+          segments: [String.t()] | nil,
+          values_from: %{String.t() => {String.t(), String.t()}}
         }
 
   @keys [:name, :path, :title, :h1, :template, :regions, :params]
@@ -104,7 +123,8 @@ defmodule Macaw.Page do
            h1: h1,
            template: template,
            regions: regions,
-           params: params
+           params: params,
+           read: read(path, params)
          }}
 
       faults ->
@@ -113,6 +133,26 @@ defmodule Macaw.Page do
   end
 
   def new(_other), do: {:error, [{[], {:type, :map}}]}
+
+  # What a request reads of the page, built once.
+  defp read(path, params) do
+    %{
+      parameters: Map.new(params, fn {name, param} -> {name, Param.parameter(param)} end),
+      segments: segments(path),
+      values_from:
+        for {name, %{values_from: from}} <- params, into: %{} do
+          [source, field] = String.split(from, ".")
+          {name, {source, field}}
+        end
+    }
+  end
+
+  defp segments("/"), do: nil
+  defp segments("/" <> pattern), do: String.split(pattern, "/")
+
+  # The page's read, `new/1`'s, or built now for a page made some other way.
+  defp read_of(%__MODULE__{read: nil} = page), do: read(page.path, page.params)
+  defp read_of(%__MODULE__{read: read}), do: read
 
   defp declared?(params, name),
     do: Enum.any?(Map.keys(params), &(Names.name(&1) == name))
@@ -240,8 +280,8 @@ defmodule Macaw.Page do
   def match(%__MODULE__{path: "/"}, "/"), do: {:ok, %{}}
   def match(%__MODULE__{path: "/"}, _other), do: :error
 
-  def match(%__MODULE__{path: "/" <> pattern}, "/" <> given) do
-    pattern = String.split(pattern, "/")
+  def match(%__MODULE__{} = page, "/" <> given) do
+    pattern = read_of(page).segments
     given = String.split(given, "/")
 
     if length(pattern) == length(given) do
@@ -280,7 +320,8 @@ defmodule Macaw.Page do
       {:not_found, [{["limit"], {:type, :number}}, {["order"], {:enum, ["asc", "desc"]}}]}
   """
   @spec params(t(), map()) :: {:ok, map()} | {:not_found, [Fault.t(), ...]}
-  def params(%__MODULE__{params: params}, given), do: Param.read(params, given)
+  def params(%__MODULE__{params: params} = page, given),
+    do: Param.read(params, read_of(page).parameters, given)
 
   @doc """
   The params whose legal values come from data, `%{name => {source, field}}`: the hook a
@@ -292,12 +333,7 @@ defmodule Macaw.Page do
       %{"service" => {"services", "name"}}
   """
   @spec values_from(t()) :: %{String.t() => {String.t(), String.t()}}
-  def values_from(%__MODULE__{params: params}) do
-    for {name, %{values_from: from}} <- params, into: %{} do
-      [source, field] = String.split(from, ".")
-      {name, {source, field}}
-    end
-  end
+  def values_from(%__MODULE__{} = page), do: read_of(page).values_from
 
   @doc """
   The request-time check of the page's params (spec/07 §2.2, spec/06 §5), before anything
@@ -366,6 +402,11 @@ defmodule Macaw.Page do
   """
   @spec href(t(), map()) :: {:ok, String.t()} | {:not_found, [Fault.t(), ...]}
   def href(%__MODULE__{} = page, given) do
+    with {:ok, href, _values} <- href_values(page, given), do: {:ok, href}
+  end
+
+  # The URL and the params it was written from, read once: `href/2`'s, and a step's.
+  defp href_values(page, given) do
     with {:ok, values} <- params(page, given) do
       texts =
         Map.new(values, fn {name, value} ->
@@ -374,8 +415,12 @@ defmodule Macaw.Page do
         end)
 
       case for({name, :error} <- texts, do: {[name], :no_text}) do
-        [] -> {:ok, url(page, Map.new(texts, fn {name, {:ok, text}} -> {name, text} end), values)}
-        faults -> {:not_found, Enum.sort(faults)}
+        [] ->
+          texts = Map.new(texts, fn {name, {:ok, text}} -> {name, text} end)
+          {:ok, url(page, texts, values), values}
+
+        faults ->
+          {:not_found, Enum.sort(faults)}
       end
     end
   end
@@ -443,9 +488,8 @@ defmodule Macaw.Page do
       end
       |> Map.reject(fn {_name, value} -> value == nil end)
 
-    case href(target, given) do
-      {:ok, href} ->
-        {:ok, params} = params(target, given)
+    case href_values(target, given) do
+      {:ok, href, params} ->
         {:ok, %{to: target.name, params: params, href: href}}
 
       {:not_found, faults} ->
