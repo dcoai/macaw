@@ -532,7 +532,7 @@ defmodule Macaw.Surface do
   of `env` that can't fetch: a `ceiling:` that isn't a positive integer, a `now:` that isn't
   a `DateTime`, a `width:` or `row_height:` that isn't a positive number, a `timeout:` that
   isn't a non-negative integer, a `mode:`, `theme:`, `heading_level:` or `links:` a cell's
-  context refuses, a `state:` that isn't one of this surface, or no `state:`
+  context refuses, any key given twice, a `state:` that isn't one of this surface, or no `state:`
   for a surface whose initial values need the host's. A bound param the source refuses
   draws its cell `invalid`. Leaving out `now:` or `ceiling:` is a wrong call, and raises.
   """
@@ -615,7 +615,8 @@ defmodule Macaw.Surface do
 
   Its faults: `{[:now], :required}`, a value a cell's context refuses by its key (`[:now]`,
   `[:width]`, `[:row_height]`, `[:mode]`, `[:theme]`, `[:heading_level]`, `[:links]`),
-  `{[:values], {:type, :map}}`, a state it can't render at (`{[:state], …}` or
+  `{[:values], {:type, :map}}`, `{[key], :duplicate}` for a key given twice, a state it
+  can't render at (`{[:state], …}` or
   `Macaw.State.new/2`'s), and a cell `fetched` lacks or holds in no shape, at `[:fetched,
   name]`; an `env` that isn't a keyword list is `{[], {:type, :keyword}}`.
   """
@@ -640,7 +641,8 @@ defmodule Macaw.Surface do
   The surface's markup around its cells (spec/06 §3.6): `{:ok, %{open:, close:}}`, two
   safe values, the surface's `div`, its title at `heading_level:` (`2`) and its layout's
   container, then their closing tags. `render/3` is `open`, each of `cells/3`'s cells in
-  its `div`, then `close`. A `heading_level:` that isn't one is its fault; an `env` that
+  its `div`, then `close`. A `heading_level:` that isn't one is its fault, and so is a key
+  given twice, `{[key], :duplicate}`; an `env` that
   isn't a keyword list is `{[], {:type, :keyword}}`.
   """
   @spec chrome(Macaw.Surface.Validated.t(), keyword()) ::
@@ -681,8 +683,8 @@ defmodule Macaw.Surface do
   :non_neg_integer}}`, and a context's faults at `[:mode]`, `[:theme]` and
   `[:heading_level]`, a `links:` it can't use by key (`{[:links], {:type, :keyword}}`,
   `{[:links, key], :unknown_key}`, `{[:links, :params], {:type, :map}}`, `{[:links, :to],
-  :required}` and `{[:links, :to], :not_a_function}`), and `{[:state], {:type, :state}}`.
-  An env that isn't a keyword list
+  :required}` and `{[:links, :to], :not_a_function}`), `{[:state], {:type, :state}}`, and
+  `{[key], :duplicate}` for any key given twice. An env that isn't a keyword list
   is `{[], {:type, :keyword}}`. Then validation's faults; then a
   state of another surface, `{[:state], {:surface_mismatch, name}}`, or, with no state,
   `Macaw.State.new/2`'s faults.
@@ -720,7 +722,10 @@ defmodule Macaw.Surface do
       end
 
     c = if Keyword.has_key?(env, :ceiling), do: [], else: [{[:ceiling], :required}]
-    values = Macaw.Surface.Env.fetch_faults(env) ++ Macaw.Surface.Env.render_faults(env)
+
+    values =
+      Macaw.Surface.Env.duplicate_faults(env) ++
+        Macaw.Surface.Env.fetch_faults(env) ++ Macaw.Surface.Env.render_faults(env)
 
     t =
       case Keyword.get(env, :state) do

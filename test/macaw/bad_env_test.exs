@@ -88,6 +88,23 @@ defmodule Macaw.BadEnvTest do
     end
   end
 
+  # #385: the judging step read a key's first entry and a context its last, so a key given
+  # twice passed judging and raised in rendering (ci/stress.exs, seed 525232).
+  @tag verifies: "fetch-bad-env"
+  test "a key given twice draws the cell invalid with nothing fetched, whichever entry is good" do
+    validated = validated()
+
+    for twice <- [
+          [heading_level: nil, heading_level: 1],
+          [heading_level: 1, heading_level: nil],
+          [ceiling: 10, ceiling: 20]
+        ] do
+      fetched = Surface.fetch(validated, env([]) ++ twice)
+      assert fetched["c"].drawn == :invalid, inspect(twice)
+      refute_received {:fetched, _slot, _budget, _params}
+    end
+  end
+
   @tag verifies: "fetch-bad-env"
   test "a cell with no slots has nothing to refuse, and draws as it always does" do
     assert Surface.fetch(validated(), env(ceiling: :nope))["n"] == %{
@@ -182,6 +199,27 @@ defmodule Macaw.BadEnvTest do
                 {[:now], {:type, :time}},
                 {[:theme], :not_a_theme}
               ]}
+  end
+
+  # The shrunk case of #385 (ci/stress.exs, seed 525232): show/2 judged the first entry and
+  # rendering read the last, so it raised a MatchError in render/3 rather than answer.
+  @tag verifies: "surface-show"
+  test "show/2 answers a key given twice as its fault, never a raise" do
+    twice = [heading_level: nil, heading_level: 1]
+    shown = Surface.show(surface(), [registry: @registry] ++ env(twice))
+    assert shown == {:error, [{[:heading_level], :duplicate}]}
+
+    assert Surface.show(
+             surface(),
+             [registry: @registry] ++ env(heading_level: 1, heading_level: nil)
+           ) ==
+             {:error, [{[:heading_level], :duplicate}, {[:heading_level], :not_a_level}]}
+
+    assert Surface.show(
+             surface(),
+             [registry: @registry, registry: @registry] ++ env(now: nil, now: @now)
+           ) ==
+             {:error, [{[:now], :duplicate}, {[:now], {:type, :time}}, {[:registry], :duplicate}]}
   end
 
   @tag verifies: "surface-show"

@@ -40,7 +40,9 @@ defmodule Macaw.Surface.Readers do
   defp judged(validated, env) do
     env = Keyword.merge(@defaults, env)
     required = for key <- [:ceiling, :now], not Keyword.has_key?(env, key), do: {[key], :required}
-    faults = required ++ Env.fetch_faults(env) ++ Env.render_faults(env)
+
+    faults =
+      required ++ Env.duplicate_faults(env) ++ Env.fetch_faults(env) ++ Env.render_faults(env)
 
     with [] <- faults |> Enum.uniq() |> Enum.sort(),
          {:ok, state} <- Macaw.State.resolve(validated, Keyword.get(env, :state)) do

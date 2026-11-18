@@ -338,6 +338,10 @@ defmodule Macaw.ReadersTest do
     assert Surface.readers(v, Keyword.put(env, :state, :nope)) ==
              {:error, [{[:state], {:type, :state}}]}
 
+    # #385: a key given twice is its fault, whichever entry is good.
+    assert Surface.readers(v, env ++ [heading_level: nil, heading_level: 1]) ==
+             {:error, [{[:heading_level], :duplicate}]}
+
     assert Surface.readers(v, [:x]) == {:error, [{[], {:type, :keyword}}]}
     assert Surface.readers(v, %{}) == {:error, [{[], {:type, :keyword}}]}
     assert Surface.readers(:nope, env) == {:error, [{[:validated], {:type, :validated}}]}

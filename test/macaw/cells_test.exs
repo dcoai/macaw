@@ -210,6 +210,13 @@ defmodule Macaw.CellsTest do
     assert {:ok, %{open: {:safe, _}, close: {:safe, "</div></div>"}}} = Surface.chrome(v, env)
     assert Surface.chrome(v, heading_level: 9) == {:error, [{[:heading_level], :not_a_level}]}
     assert Surface.chrome(v, %{}) == {:error, [{[], {:type, :keyword}}]}
+
+    # #385: a key given twice is its fault, so no reader judges one entry and uses the other.
+    twice = [heading_level: nil, heading_level: 1]
+    assert {:error, faults} = Surface.cells(v, fetched, env ++ twice)
+    assert {[:heading_level], :duplicate} in faults
+    assert Surface.cell(v, "n", fetched, env ++ twice) == Surface.cells(v, fetched, env ++ twice)
+    assert Surface.chrome(v, twice) == {:error, [{[:heading_level], :duplicate}]}
     assert Surface.chrome(:x, []) == {:error, [{[:validated], {:type, :validated}}]}
 
     {:ok, %{open: open}} = Surface.chrome(v, heading_level: 3)

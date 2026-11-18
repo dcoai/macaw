@@ -71,6 +71,7 @@ defmodule Macaw.Surface.Cells do
   defp judged(validated, fetched, env) do
     faults =
       required(env, :now) ++
+        Env.duplicate_faults(env) ++
         Env.render_faults(env) ++
         Env.fetch_faults(Keyword.take(env, [:now, :width, :row_height])) ++
         values_faults(Keyword.get(env, :values, %{}))
@@ -293,7 +294,7 @@ defmodule Macaw.Surface.Cells do
   def chrome(_validated, _env), do: {:error, [{[:validated], {:type, :validated}}]}
 
   defp chromed(validated, env) do
-    case Env.render_faults(Keyword.take(env, [:heading_level])) do
+    case Env.duplicate_faults(env) ++ Env.render_faults(Keyword.take(env, [:heading_level])) do
       [] ->
         surface = validated.surface
         {layout, options} = validated.layout

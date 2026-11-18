@@ -6,8 +6,20 @@ defmodule Macaw.Surface.Env do
   # The ceiling is judged with the rest, though `Finish.ceiling/2` refuses a bad one too
   # (macaw_data#195): this is how `show/2` names it in its fault, and how fetching refuses
   # every bound cell at once, where `Finish.ceiling/2` only ever sees one slot's limit.
+  #
+  # A key given twice is its fault, `{[key], :duplicate}` (#385): the readers of an env
+  # read a key's first entry (`Keyword.get/2`) or its last (`Map.new/1`, as a context is
+  # built), so judging one and using the other would pass a value it never judged.
 
   alias Macaw.Component.Context
+
+  @doc false
+  # Each key the env gives more than once, once, in the order first given.
+  @spec duplicate_faults(keyword()) :: [{[atom(), ...], :duplicate}]
+  def duplicate_faults(env) do
+    keys = Keyword.keys(env)
+    for key <- Enum.uniq(keys -- Enum.uniq(keys)), do: {[key], :duplicate}
+  end
 
   @doc false
   # What fetching reads.
