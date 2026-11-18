@@ -32,8 +32,11 @@ Operations.registry([Enum])
 registry = Operations.registry!([])
 
 {Operations.transforms(registry), Operations.aggregates(registry)}
-#=> {["aggregate", "bin", "filter", "fold", "lttb", "m4", "sort", "spectrum", "stack", "sum", "take", "window"],
-#    ["count", "delta", "deviation", "distinct", "extent", "max", "mean", "median", "min", "quantile", "slope", "sum", "variance"]}
+#=> {["aggregate", "bin", "bucket", "cumulative", "density", "explode", "filter", "fold",
+#     "lttb", "m4", "outliers", "sort", "spectrum", "stack", "sum", "take", "time_parts",
+#     "unpack", "window"],
+#    ["box", "count", "delta", "deviation", "distinct", "extent", "first", "last", "max",
+#     "mean", "median", "min", "quantile", "slope", "sum", "variance"]}
 ```
 
 The mean latency per host, slowest first, skipping missing readings:

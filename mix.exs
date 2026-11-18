@@ -75,7 +75,19 @@ defmodule Macaw.MixProject do
       # The document kernel, fragments and themes (spec/00 §4).
       {:macaw_layers, "~> 0.5.0"},
       # The data model, sources, deliveries and finishing (spec/00 §4).
-      {:macaw_data, "~> 0.18.0"},
+      # git until macaw_data releases the packed-column reads the built-ins render from
+      # (`Table.packed/2`, `fold_column/4`, `Order.sort_with/4`, its spec/01 §1.1.6,
+      # macaw_data#317, #343, for #381); Hex ~> then. Pinned to its main by commit; CI
+      # fetches it with the job's token, which macaw_data's job token allowlist must name
+      # this project for.
+      {
+        :macaw_data,
+        # macaw_component asks for Hex macaw_data ~> 0.18.0, which a git dependency cannot
+        # satisfy; main is 0.18.0 and the packed reads, so this one serves both.
+        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_data.git",
+        ref: "02ffcca0d379b24d2bc7dd30bc0c61affd2315f9",
+        override: true
+      },
       # The component contract (spec/00 §4). git until macaw_component releases the
       # many-row event form (`Client.events/2`, `Client.row_event/2`, its spec/02 §8.3,
       # macaw_component#80) the built-in table renders its rows with (#382); Hex ~> then.

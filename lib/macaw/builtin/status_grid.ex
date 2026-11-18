@@ -18,7 +18,7 @@ defmodule Macaw.Builtin.StatusGrid do
 
   use Macaw.Component, name: "macaw.status_grid", kinds: [:content]
 
-  alias Macaw.Builtin.Text
+  alias Macaw.Builtin.{Columns, Text}
   alias Macaw.Component.{Context, Drawn}
   alias Macaw.Data.{Delivery, Schema, Table}
   alias Macaw.Data.Source.Order
@@ -95,11 +95,14 @@ defmodule Macaw.Builtin.StatusGrid do
   end
 
   def render(:content, %{drawn: :live, deliveries: %{"rows" => %Delivery{} = delivery}} = assigns) do
-    with {:ok, table} <- Delivery.table(delivery),
-         {:ok, [_ | _] = rows} <- Table.rows(table) do
-      render_grid(rows, assigns)
-    else
-      _no_rows -> Drawn.render(:no_data, assigns.context)
+    case Delivery.table(delivery) do
+      {:ok, table} ->
+        if Table.size(table) > 0,
+          do: render_grid(table, assigns),
+          else: Drawn.render(:no_data, assigns.context)
+
+      {:error, _faults} ->
+        Drawn.render(:no_data, assigns.context)
     end
   end
 
@@ -108,12 +111,20 @@ defmodule Macaw.Builtin.StatusGrid do
 
   # On a surface the required roles are always bound (validation refuses a cell without
   # them); rendered alone, as the kit does, a role reads the column of its own name.
-  defp render_grid(rows, %{context: context, settings: settings}) do
+  # Each role's column is read once from the delivery's packed table (#381), and no row is
+  # built: the tiles are the rows' indexes, ordered by the name column's values.
+  defp render_grid(table, %{context: context, settings: settings}) do
     name = Context.field(context, "rows", "name") || "name"
     status = Context.field(context, "rows", "status") || "status"
     detail = Context.field(context, "rows", "detail")
     schema = Map.get(context.schemas, "rows")
     heading = Context.heading(context, 0)
+
+    columns = %{
+      name: Columns.read(table, name),
+      status: {status, Columns.read(table, status)},
+      detail: detail && {detail, Columns.read(table, detail)}
+    }
 
     {:safe,
      [
@@ -123,27 +134,31 @@ defmodule Macaw.Builtin.StatusGrid do
          else: []
        ),
        "<ul>",
-       rows
-       |> ordered(name, schema)
-       |> Enum.map(&tile(&1, name, status, detail, schema, context)),
+       table
+       |> ordered(name, columns.name, schema)
+       |> Enum.map(&tile(&1, columns, schema, context)),
        "</ul></div>"
      ]}
   end
 
-  # The tiles in the name field's order, compared by its type as a source orders; with no
-  # schema to order by, as delivered.
-  defp ordered(rows, _name, nil), do: rows
+  # The tiles in the name field's order, compared by its type as a source orders
+  # (`Macaw.Data.Source.Order.sort_with/4` over the rows' indexes); with no schema to order
+  # by, as delivered.
+  defp ordered(table, _name, _names, nil), do: Enum.to_list(0..(Table.size(table) - 1)//1)
 
-  defp ordered(rows, name, %Schema{} = schema) do
-    case Order.sort(rows, [{name, :asc}], schema) do
+  defp ordered(table, name, names, %Schema{} = schema) do
+    indexes = Enum.to_list(0..(Table.size(table) - 1)//1)
+
+    case Order.sort_with(indexes, [{name, :asc}], schema, fn i, _field -> Columns.at(names, i) end) do
       {:ok, sorted} -> sorted
-      {:error, _faults} -> rows
+      {:error, _faults} -> indexes
     end
   end
 
-  defp tile(row, name, status, detail, schema, context) do
-    thing = Text.value(Map.get(row, name))
-    state = Map.get(row, status)
+  defp tile(i, columns, schema, context) do
+    thing = Text.value(Columns.at(columns.name, i))
+    {status, states} = columns.status
+    state = Columns.at(states, i)
 
     [
       ~s(<li class="mw-status-tile mw-status-),
@@ -155,15 +170,15 @@ defmodule Macaw.Builtin.StatusGrid do
       ~s(</p><p class="mw-status-state">),
       escape(Text.words(schema, status, state)),
       "</p>",
-      detail(row, detail, context),
+      detail(i, columns.detail, context),
       "</li>"
     ]
   end
 
-  defp detail(_row, nil, _context), do: []
+  defp detail(_i, nil, _context), do: []
 
-  defp detail(row, field, context) do
-    case Map.get(row, field) do
+  defp detail(i, {field, values}, context) do
+    case Columns.at(values, i) do
       nil ->
         []
 

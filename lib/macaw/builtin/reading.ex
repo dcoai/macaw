@@ -56,25 +56,37 @@ defmodule Macaw.Builtin.Reading do
   @spec value(Delivery.t(), Context.t(), String.t()) ::
           {:ok, number() | nil} | :needs_time | :no_rows
   def value(%Delivery{} = delivery, %Context{} = context, reduce) do
-    with {:ok, table} <- Delivery.table(delivery),
-         {:ok, rows} <- Table.rows(table) do
-      field = Context.field(context, "rows", "value") || "value"
-      read(reduce, Enum.map(rows, &Map.get(&1, field)), Context.field(context, "rows", "t"))
-    else
-      {:error, _faults} -> :no_rows
+    case Delivery.table(delivery) do
+      {:ok, table} ->
+        field = Context.field(context, "rows", "value") || "value"
+        read(reduce, table, field, Context.field(context, "rows", "t"))
+
+      {:error, _faults} ->
+        :no_rows
     end
   end
 
-  # Rows come newest first when the order was answered, whoever answered it.
-  defp read(reduce, _values, nil) when reduce in @ordered, do: :needs_time
-  defp read("latest", [newest | _], _time), do: {:ok, newest}
-  defp read("latest", [], _time), do: {:ok, nil}
-  defp read("delta", values, _time), do: statistic("delta", Enum.reverse(values))
-  defp read(reduce, values, _time), do: statistic(reduce, values)
+  # Rows come newest first when the order was answered, whoever answered it. The field is
+  # read from the delivery's packed table (#381): `latest` its first row's value alone, every
+  # other statistic its present values folded from the column, which come newest last, as
+  # `delta` reads them, and are put back in row order for the rest.
+  defp read(reduce, _table, _field, nil) when reduce in @ordered, do: :needs_time
 
-  defp statistic(reduce, values) do
-    readings = Enum.reject(values, &is_nil/1)
+  defp read("latest", table, field, _time),
+    do: {:ok, table |> Table.slice(0, 1) |> Table.fold_column(field, nil, fn v, _ -> v end)}
 
+  defp read(reduce, table, field, _time) do
+    readings = Table.fold_column(table, field, [], &reading/2) || []
+
+    if reduce == "delta",
+      do: statistic(reduce, readings),
+      else: statistic(reduce, :lists.reverse(readings))
+  end
+
+  defp reading(nil, readings), do: readings
+  defp reading(value, readings), do: [value | readings]
+
+  defp statistic(reduce, readings) do
     cond do
       reduce == "count" -> Ops.aggregate(readings, "count")
       readings == [] -> {:ok, nil}

@@ -3,11 +3,11 @@ defmodule Macaw.Surface.Fetch do
   # Fetching a validated surface's slots (spec/06 §3.5), defined over its readers
   # (`Macaw.Surface.Readers`): each source reader's request pooled within the surface by
   # source and request, at the largest budget, each fetch bounded in a process of its own,
-  # finished, reduced to each reader, and drawn by the readers' one rule. A state reader
-  # is delivered from the state, never fetched.
+  # packed into its table, finished, reduced to each reader, and drawn by the readers' one
+  # rule. A state reader is delivered from the state, never fetched.
 
   alias Macaw.Component.Drawn
-  alias Macaw.Data.{Bounded, Delivery, Source}
+  alias Macaw.Data.{Bounded, Delivery, Source, Table}
   alias Macaw.Data.Source.Finish
   alias Macaw.State.Bound
   alias Macaw.Surface.{Readers, Sources, Validated}
@@ -98,7 +98,7 @@ defmodule Macaw.Surface.Fetch do
   defp fetched(struct, description, request, env) do
     case Bounded.run(fn -> Source.fetch(struct, description, request) end, timeout: env[:timeout]) do
       {:ok, {:ok, %Delivery{} = delivery}, _spent} ->
-        case Finish.finish(delivery, description, request) do
+        case Finish.finish(packed(delivery), description, request) do
           {:ok, finished} -> {:ok, finished}
           {:error, faults} -> {:invalid, faults}
         end
@@ -119,7 +119,7 @@ defmodule Macaw.Surface.Fetch do
     do: {{:invalid, faults}, nil}
 
   defp slot_outcome(_validated, %{reader: {:state, name}}, _outcomes, values),
-    do: {:live, Bound.delivery(name, values)}
+    do: {:live, packed(Bound.delivery(name, values))}
 
   defp slot_outcome(validated, reader, outcomes, _values) do
     case Map.fetch!(outcomes, key(reader)) do
@@ -133,6 +133,26 @@ defmodule Macaw.Surface.Fetch do
 
       status ->
         {status, nil}
+    end
+  end
+
+  # A delivery packed into its table once, at fetch (#381): finishing, reducing and every
+  # reader then read one `%Table{}`, which `Delivery.table/2` answers as it is, so no render
+  # packs the rows again. Rows that don't pack stay as the source gave them, for the
+  # finishing to judge and each reader to draw as no data, as before. Rows with no names to
+  # be read by (tuple rows or a tensor without `names:`) are never packed: macaw_data packs
+  # them into a table of no columns, where finishing refuses them as rows it can't read by
+  # name (`Delivery.named_rows/1`), which draws the cell invalid.
+  defp packed(%Delivery{rows: rows, names: nil} = delivery) when not is_struct(rows, Table) do
+    if Table.unnamed?(rows), do: delivery, else: pack(delivery)
+  end
+
+  defp packed(%Delivery{} = delivery), do: pack(delivery)
+
+  defp pack(delivery) do
+    case Delivery.table(delivery) do
+      {:ok, table} -> %{delivery | rows: table}
+      {:error, _faults} -> delivery
     end
   end
 

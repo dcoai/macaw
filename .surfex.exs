@@ -45,6 +45,12 @@
       "macaw_data's d3-format reader, which checks a design's format",
     "Macaw.Data.Format.for_measure/2" => "macaw_data's default format of a measure",
     "Macaw.Data.Source.describer/1" => "macaw_data's describe function",
+    "Macaw.Data.Delivery.table/2" =>
+      "macaw_data's delivery packed into its table, which fetch/2 does once (#381)",
+    "Macaw.Data.Table.fold_column/4" =>
+      "macaw_data's packed-column fold, which the built-ins read columns by (macaw_data#317)",
+    "Macaw.Data.Source.Order.sort_with/4" =>
+      "macaw_data's order over items read by a function, the status grid's row indexes",
     "Macaw.Data.Source.Finish.ceiling/2" => "macaw_data's ceiling rule",
     "Macaw.Data.Source.Finish.finish/4" => "macaw_data's finishing",
     "Macaw.Data.Source.Request" => "macaw_data's request, what a reader asks its source",

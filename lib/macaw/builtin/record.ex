@@ -111,15 +111,16 @@ defmodule Macaw.Builtin.Record do
   end
 
   def render(:content, %{drawn: :live, deliveries: %{"rows" => %Delivery{} = delivery}} = assigns) do
-    with {:ok, table} <- Delivery.table(delivery),
-         {:ok, rows} <- Table.rows(table) do
-      case chosen(rows, assigns.settings, assigns.context) do
-        {:ok, row} -> render_record(row, Table.names(table), assigns)
-        :none -> Drawn.render(:no_data, assigns.context)
-        :invalid -> Drawn.render(:invalid, assigns.context)
-      end
-    else
-      {:error, _faults} -> Drawn.render(:no_data, assigns.context)
+    case Delivery.table(delivery) do
+      {:ok, table} ->
+        case chosen(table, assigns.settings, assigns.context) do
+          {:ok, row} -> render_record(row, Table.names(table), assigns)
+          :none -> Drawn.render(:no_data, assigns.context)
+          :invalid -> Drawn.render(:invalid, assigns.context)
+        end
+
+      {:error, _faults} ->
+        Drawn.render(:no_data, assigns.context)
     end
   end
 
@@ -132,25 +133,44 @@ defmodule Macaw.Builtin.Record do
   defp whole?(_drawn, _delivery, _settings), do: false
 
   # By identity; else the row the order put first, which `last` needs a time field for.
-  defp chosen(rows, %{"identity" => ""} = settings, context) do
+  # Read from the delivery's packed table (#381): the identity's column alone to find the
+  # row, then that one row (`Table.rows_at/2`), never every row.
+  defp chosen(table, %{"identity" => ""} = settings, context) do
     cond do
       settings["pick"] == "last" and Context.field(context, "rows", "t") == nil -> :invalid
-      rows == [] -> :none
-      true -> {:ok, hd(rows)}
+      Table.size(table) == 0 -> :none
+      true -> row_at(table, 0)
     end
   end
 
-  defp chosen(rows, %{"identity" => identity}, context) do
+  defp chosen(table, %{"identity" => identity}, context) do
     case identity_field(context) do
       nil ->
         :invalid
 
       field ->
-        case Enum.find(rows, &(Text.value(Map.get(&1, field)) == identity)) do
+        case index(table, field, identity) do
           nil -> :none
-          row -> {:ok, row}
+          i -> row_at(table, i)
         end
     end
+  end
+
+  # The first row whose identity field's spelling is `identity`, by its index; `nil` for
+  # none, or for a field the table doesn't have.
+  defp index(table, field, identity) do
+    case Table.fold_column(table, field, {0, nil}, &found(&1, &2, identity)) do
+      {_next, at} -> at
+      nil -> nil
+    end
+  end
+
+  defp found(_value, {_i, at} = acc, _identity) when at != nil, do: acc
+  defp found(value, {i, nil}, identity), do: {i + 1, if(Text.value(value) == identity, do: i)}
+
+  defp row_at(table, i) do
+    {:ok, [row]} = Table.rows_at(table, [i])
+    {:ok, row}
   end
 
   # A composite identity has no one value to look up by.

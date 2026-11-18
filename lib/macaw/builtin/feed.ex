@@ -18,7 +18,7 @@ defmodule Macaw.Builtin.Feed do
 
   use Macaw.Component, name: "macaw.feed", kinds: [:content]
 
-  alias Macaw.Builtin.Text
+  alias Macaw.Builtin.{Columns, Text}
   alias Macaw.Component.{Context, Drawn}
   alias Macaw.Data.{Delivery, Table}
 
@@ -111,25 +111,32 @@ defmodule Macaw.Builtin.Feed do
   end
 
   def render(:content, %{drawn: :live, deliveries: %{"rows" => %Delivery{} = delivery}} = assigns) do
-    with {:ok, table} <- Delivery.table(delivery),
-         {:ok, [_ | _] = rows} <- Table.rows(table) do
-      render_feed(rows, assigns)
-    else
-      _no_rows -> Drawn.render(:no_data, assigns.context)
+    case Delivery.table(delivery) do
+      {:ok, table} ->
+        if Table.size(table) > 0, do: render_feed(table, assigns), else: no_data(assigns)
+
+      {:error, _faults} ->
+        no_data(assigns)
     end
   end
 
   def render(:content, %{drawn: :live, context: context}), do: Drawn.render(:no_data, context)
   def render(:content, %{drawn: drawn, context: context}), do: Drawn.render(drawn, context)
 
+  defp no_data(assigns), do: Drawn.render(:no_data, assigns.context)
+
   # On a surface the required roles are always bound (validation refuses a cell without
   # them); rendered alone, as the kit does, a role reads the column of its own name.
-  defp render_feed(rows, %{context: context, settings: settings}) do
+  # The newest `limit` rows' columns are read from the delivery's packed table (#381), each
+  # role's column once, and no row is built.
+  defp render_feed(table, %{context: context, settings: settings}) do
+    shown = Table.slice(table, 0, settings["limit"])
+
     fields = %{
-      t: Context.field(context, "rows", "t") || "t",
-      title: Context.field(context, "rows", "title") || "title",
-      body: Context.field(context, "rows", "body"),
-      level: Context.field(context, "rows", "level")
+      t: Columns.read(shown, Context.field(context, "rows", "t") || "t"),
+      title: Columns.read(shown, Context.field(context, "rows", "title") || "title"),
+      body: role(shown, Context.field(context, "rows", "body")),
+      level: level_role(shown, Context.field(context, "rows", "level"))
     }
 
     schema = Map.get(context.schemas, "rows")
@@ -151,49 +158,61 @@ defmodule Macaw.Builtin.Feed do
          else: []
        ),
        "<ol>",
-       rows |> Enum.take(settings["limit"]) |> Enum.map(&item(&1, fields, schema)),
+       items(0, Table.size(shown), fields, schema),
        "</ol></div>"
      ]}
   end
 
-  defp item(row, fields, schema) do
-    time = Text.value(Map.get(row, fields.t))
+  defp role(_table, nil), do: nil
+  defp role(table, field), do: Columns.read(table, field)
+
+  defp level_role(_table, nil), do: nil
+  defp level_role(table, field), do: {field, Columns.read(table, field)}
+
+  # The items in delivered order, walked with a counter.
+  defp items(i, size, _fields, _schema) when i == size, do: []
+
+  defp items(i, size, fields, schema),
+    do: [item(i, fields, schema) | items(i + 1, size, fields, schema)]
+
+  defp item(i, fields, schema) do
+    time = Text.value(Columns.at(fields.t, i))
 
     [
       ~s(<li class="mw-feed-item),
-      level_class(row, fields.level, schema),
+      level_class(i, fields.level, schema),
       ~s("><time datetime="),
       escape(time),
       ~s(">),
       escape(time),
       ~s(</time><p class="mw-feed-title">),
-      escape(Text.value(Map.get(row, fields.title))),
+      escape(Text.value(Columns.at(fields.title, i))),
       "</p>",
-      level(row, fields.level, schema),
-      body(row, fields.body),
+      level(i, fields.level, schema),
+      body(i, fields.body),
       "</li>"
     ]
   end
 
-  defp level_class(_row, nil, _schema), do: []
+  defp level_class(_i, nil, _schema), do: []
 
-  defp level_class(row, field, schema),
-    do: [" mw-feed-", Text.role(schema, field, Map.get(row, field))]
+  defp level_class(i, {field, values}, schema),
+    do: [" mw-feed-", Text.role(schema, field, Columns.at(values, i))]
 
-  defp level(_row, nil, _schema), do: []
+  defp level(_i, nil, _schema), do: []
 
-  defp level(row, field, schema) do
+  defp level(i, {field, values}, schema) do
     [
       ~s(<p class="mw-feed-level">),
-      escape(Text.words(schema, field, Map.get(row, field))),
+      escape(Text.words(schema, field, Columns.at(values, i))),
       "</p>"
     ]
   end
 
-  defp body(_row, nil), do: []
+  defp body(_i, nil), do: []
 
-  defp body(row, field) do
-    case Map.get(row, field) do
+  defp body(i, values) do
+    case Columns.at(values, i) do
       nil -> []
       value -> [~s(<p class="mw-feed-body">), escape(Text.value(value)), "</p>"]
     end

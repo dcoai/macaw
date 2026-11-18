@@ -25,7 +25,7 @@ defmodule Macaw.Builtin.Table do
 
   use Macaw.Component, name: "macaw.table", kinds: [:content]
 
-  alias Macaw.Builtin.Text
+  alias Macaw.Builtin.{Columns, Text}
   alias Macaw.Component.{Client, Context, Drawn}
   alias Macaw.Data.{Delivery, Table}
 
@@ -111,13 +111,11 @@ defmodule Macaw.Builtin.Table do
      ]}
   end
 
-  # The rows packed into a table for their columns (macaw_data 0.6.0 keeps a delivery's
-  # rows as the source gave them); rows that don't pack draw as no data.
+  # The delivery's packed table (packed once, at fetch: #381); rows that don't pack draw as
+  # no data.
   def render(:content, %{drawn: :live, deliveries: %{"rows" => %Delivery{} = delivery}} = assigns) do
-    with {:ok, table} <- Delivery.table(delivery),
-         {:ok, rows} <- Table.rows(table) do
-      render_table(table, rows, assigns)
-    else
+    case Delivery.table(delivery) do
+      {:ok, table} -> render_table(table, delivery, assigns)
       {:error, _faults} -> Drawn.render(:no_data, assigns.context)
     end
   end
@@ -125,7 +123,7 @@ defmodule Macaw.Builtin.Table do
   def render(:content, %{drawn: :live, context: context}), do: Drawn.render(:no_data, context)
   def render(:content, %{drawn: drawn, context: context}), do: Drawn.render(drawn, context)
 
-  defp render_table(table, rows, assigns) do
+  defp render_table(table, delivery, assigns) do
     settings = assigns.settings
     context = assigns.context
     names = Table.names(table)
@@ -133,17 +131,25 @@ defmodule Macaw.Builtin.Table do
     columns = Context.field(context, "rows", "columns") || names
     sort = if settings["sort"] in names, do: settings["sort"]
     identity = if settings["identity"] in names, do: settings["identity"]
-    rows = sorted(rows, sort, settings["order"])
+    size = Table.size(table)
 
     # What every row shares, built once per render (#382): the select event's instance and
     # name, encoded and escaped (`Client.events/2`), and the rows' id prefix, checked once
     # by `Context.id/2` (`"<instance>-r"`, then `-` and the base64url spelling, which is
-    # letters, digits, `-` and `_` and so needs no check of its own).
+    # letters, digits, `-` and `_` and so needs no check of its own). The columns are read
+    # from the packed table, each cell's text escaped once (#381), and no row is built.
     shared = %{
-      identity: identity,
+      cells: Enum.map(columns, &Columns.read(table, &1, fn v -> escape(Text.value(v)) end)),
+      identity: identity && {identity, Columns.read(table, identity)},
       select: identity && Client.events(context, "select"),
       id: identity && Context.id(context, "r") <> "-"
     }
+
+    body =
+      case order(table, delivery, sort, settings["order"], context) do
+        :delivered -> rows_from(0, size, shared)
+        {present, missing} -> [rows_at(present, shared), rows_at(missing, shared)]
+      end
 
     {:safe,
      [
@@ -152,10 +158,16 @@ defmodule Macaw.Builtin.Table do
        "</caption><thead><tr>",
        Enum.map(columns, &header(&1, sort, settings["order"], context)),
        "</tr></thead><tbody>",
-       Enum.map(rows, &row(&1, columns, shared)),
+       body,
        "</tbody></table>"
      ]}
   end
+
+  # The rows in delivered order, walked with a counter.
+  defp rows_from(i, size, _shared) when i == size, do: []
+  defp rows_from(i, size, shared), do: [row(i, shared) | rows_from(i + 1, size, shared)]
+
+  defp rows_at(indexes, shared), do: Enum.map(indexes, &row(&1, shared))
 
   # A column's header reads its field's label, its unit's display symbol after it, from the
   # source's schema (`Macaw.Builtin.Text.heading/3`); the sort button's value stays the field.
@@ -193,16 +205,16 @@ defmodule Macaw.Builtin.Table do
     end
   end
 
-  defp row(row, columns, %{identity: identity} = shared) do
-    case identity && Map.get(row, identity) do
-      value when value != nil and value != false ->
+  defp row(i, %{identity: identity} = shared) do
+    case identity && {elem(identity, 0), Columns.at(elem(identity, 1), i)} do
+      {field, value} when value != nil and value != false ->
         spelled = Text.value(value)
         picked = picked(value, spelled)
         escaped = escape(spelled)
 
         select = [
           ~s(<button type="button"),
-          Client.row_event(shared.select, value: picked, identity: %{identity => picked}),
+          Client.row_event(shared.select, value: picked, identity: %{field => picked}),
           ~s( value="),
           escaped,
           ~s(">Select ),
@@ -211,23 +223,24 @@ defmodule Macaw.Builtin.Table do
         ]
 
         id = [shared.id | Base.url_encode64(spelled, padding: false)]
-        [~s(<tr id="), id, ~s(">) | cells(columns, row, select)]
+        [~s(<tr id="), id, ~s(">) | cells_at(shared.cells, i, select)]
 
       _ ->
-        ["<tr>" | cells(columns, row, [])]
+        ["<tr>" | cells_at(shared.cells, i, [])]
     end
   end
 
   # A row's cells, the select button in the first shown one; walked once, with no index.
-  defp cells([], _row, _select), do: ["</tr>"]
+  # A column the table doesn't have is an empty cell in every row.
+  defp cells_at([], _i, _select), do: ["</tr>"]
 
-  defp cells([column | rest], row, select),
-    do: ["<td>", select, escape(Text.value(Map.get(row, column))), "</td>" | cells(rest, row)]
+  defp cells_at([column | rest], i, select),
+    do: ["<td>", select, Columns.at(column, i) || [], "</td>" | cells_at(rest, i)]
 
-  defp cells([], _row), do: ["</tr>"]
+  defp cells_at([], _i), do: ["</tr>"]
 
-  defp cells([column | rest], row),
-    do: ["<td>", escape(Text.value(Map.get(row, column))), "</td>" | cells(rest, row)]
+  defp cells_at([column | rest], i),
+    do: ["<td>", Columns.at(column, i) || [], "</td>" | cells_at(rest, i)]
 
   # The attributes that make a button emit an event, macaw_component's client protocol
   # (spec/03 §1.6): rendered in :live and :socketless, none in :neutral and :print.
@@ -256,13 +269,51 @@ defmodule Macaw.Builtin.Table do
 
   def order(_slot, _settings), do: []
 
-  # Sorted by a column, nil last, ties in delivered order; descending keeps nil last too.
-  defp sorted(rows, nil, _order), do: rows
+  # The rows' order: as delivered with no sort, or with a delivery already in the sort's
+  # order, whole and ordered by a source or the runtime by keys the table's agree with
+  # (spec/05 §6.1, #381); else sorted by the column, nil last, ties in delivered order,
+  # descending keeping nil last too: `{present, missing}`, each a list of row indexes,
+  # sorted in one pass over the column and never concatenated.
+  defp order(_table, _delivery, nil, _order, _context), do: :delivered
 
-  defp sorted(rows, column, order) do
-    {present, missing} = Enum.split_with(rows, &(Map.get(&1, column) != nil))
+  defp order(table, delivery, column, order, context) do
     direction = if order == "desc", do: :desc, else: :asc
-    Enum.sort_by(present, &key(Map.get(&1, column)), direction) ++ missing
+
+    if ordered?(table, delivery, column, context) do
+      :delivered
+    else
+      {_i, present, missing} =
+        Table.fold_column(table, column, {0, [], []}, fn
+          nil, {i, present, missing} -> {i + 1, present, [i | missing]}
+          value, {i, present, missing} -> {i + 1, [{key(value), i} | present], missing}
+        end)
+
+      sorted = present |> :lists.reverse() |> Enum.sort_by(&elem(&1, 0), direction)
+      {Enum.map(sorted, &elem(&1, 1)), :lists.reverse(missing)}
+    end
+  end
+
+  # A delivery the source or the runtime put in the slot's order (`order/2`, the table's
+  # sort), not stopped short: in the sort's order already when the order's keys are the
+  # table's, a time's instant, a number's value or a text's string, or a category's
+  # spelling where its schema declares no order of its values (macaw_data's
+  # `Macaw.Data.Source.Order`).
+  defp ordered?(table, %Delivery{served: %{capped: false, ordered: ordered}}, column, context)
+       when ordered in [:source, :runtime, :sample] do
+    case Table.column_type(table, column) do
+      type when type in [:time, :number, :text] -> true
+      :category -> unordered_category?(context, column)
+      _other -> false
+    end
+  end
+
+  defp ordered?(_table, _delivery, _column, _context), do: false
+
+  defp unordered_category?(context, column) do
+    case Map.fetch(context.schemas, "rows") do
+      {:ok, schema} -> Macaw.Data.Schema.values(schema, column) == nil
+      :error -> false
+    end
   end
 
   defp key(%DateTime{} = t), do: DateTime.to_unix(t, :microsecond)
