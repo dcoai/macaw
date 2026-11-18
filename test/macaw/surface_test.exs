@@ -118,7 +118,8 @@ defmodule Macaw.SurfaceTest do
              :params,
              :place,
              :actions,
-             :exports
+             :exports,
+             :panes
            ]
 
     assert {:ok,

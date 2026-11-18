@@ -415,12 +415,31 @@ defmodule Macaw.Page do
   `main`, each surface known and valid with the registry (its faults at
   `[:regions, region, i | path]`), each state that reads a page param against its params,
   and each `navigate` action's target and params against the target's (spec/06 §5), and
-  gathers its plans.
+  gathers its plans. Each container cell's panes are resolved against `surfaces:` and
+  validated where they sit, depth first, to a depth of 3 (spec/05 §5.1, §5.4): a pane's
+  faults are at its path, `[…, :cells, cell, :panes, j | path]`, and a surface the page
+  already holds is `{:duplicate, name}` at its `:surface`.
   """
   @spec validate(t(), Macaw.Registry.t(), keyword()) ::
           {:ok, Macaw.Page.Validated.t()} | {:error, [Fault.t(), ...]}
   def validate(%__MODULE__{} = page, %Macaw.Registry{} = registry, env),
     do: Macaw.Page.Validated.validate(page, registry, env)
+
+  @doc """
+  Every surface a validated page holds, its containers' panes among them, in page order
+  (spec/05 §5.1): the regions by name, each region's surfaces in flow order, each followed
+  depth first by its panes, its container cells in reading order and each one's panes in
+  order.
+
+  Each is `%{surface: name, validated: validated, at: path, depth: depth, container:
+  container}`: `at` its path from the page (`[:regions, region, i]`, a pane's its
+  container's `at` and `[:cells, cell, :panes, j]`), `depth` 1 for a region's and one more
+  per pane, and `container` `nil` for a region's, else `%{surface:, cell:, pane:}`. A pane
+  is listed shown or not: what holds state and computes reads this, and only rendering
+  waits for a pane to show (spec/05 §5.2).
+  """
+  @spec surfaces(Macaw.Page.Validated.t()) :: [Macaw.Page.Validated.entry()]
+  def surfaces(%Macaw.Page.Validated{surfaces: surfaces}), do: surfaces
 
   # -- the forms ---------------------------------------------------------------------------
 

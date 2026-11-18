@@ -267,11 +267,12 @@ under an areas layout, a layer restating the order or the layout so DOM order di
 ```
 
 **Which kind a cell takes** is its placement's (moved from [05 §2](05-components.md#components-kinds)). A cell names its `kind`, or, with none named, takes:
+- `:container` for a cell with panes, wherever it sits;
 - `:navigation` in a region whose role is navigation;
-- the container's pane kind inside a container ([05 §5](05-components.md#components-containers), #369);
+- `:content` for a cell of a container's pane ([05 §5.1](05-components.md#components-panes));
 - `:content` elsewhere, and on a surface validated on its own.
 
-The region allows the kinds its `kinds` lists, or by its role: `[:navigation, :control]` in a navigation region, every kind elsewhere. **`Macaw.Template.placement/2`**, of a stacked template and a region's name, answers `{:ok, [kind: kind, kinds: kinds]}`, the kind a cell in the region takes and the kinds it allows, or `{:error, [{[:region], {:unknown_region, name}}]}`; **`Macaw.Surface.validate/4`** takes them as its options, so a page validates each surface it places in a region with the region's placement: a cell with no kind takes `kind:`, and validation checks both that the component offers the kind (`{:kind_not_offered, kind, kinds}`) and that the region allows it (`{:kind_not_allowed, kind, kinds}` at `[:cells, name, :kind]`). A container passes its pane kind the same way. A region's default content is surface names, so its cells are judged where the page has the surfaces, by this rule.
+The region allows the kinds its `kinds` lists, or by its role: `[:navigation, :control]` in a navigation region, every kind elsewhere. **`Macaw.Template.placement/2`**, of a stacked template and a region's name, answers `{:ok, [kind: kind, kinds: kinds]}`, the kind a cell in the region takes and the kinds it allows, or `{:error, [{[:region], {:unknown_region, name}}]}`; **`Macaw.Surface.validate/4`** takes them as its options, so a page validates each surface it places in a region with the region's placement: a cell with no kind takes `kind:`, and validation checks both that the component offers the kind (`{:kind_not_offered, kind, kinds}`) and that the region allows it (`{:kind_not_allowed, kind, kinds}` at `[:cells, name, :kind]`). A container passes its panes their placement the same way, `[kind: :content, kinds: kinds]` with the kinds its own place allows ([05 §5.1](05-components.md#components-panes)). A region's default content is surface names, so its cells are judged where the page has the surfaces, by this rule.
 
 ```test:stack-kinds
 placement/2 answers a navigation region's kind and kinds and a main's, and an unknown region is a fault; a cell naming no kind takes the region's, validate/4 refusing a kind the component doesn't offer and one the region doesn't allow, and validate/3 is the unplaced placement; bad placement options are faults by key

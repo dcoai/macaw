@@ -260,7 +260,8 @@ defmodule Macaw.FeedTest do
           {"macaw.stat", source: "s", fields: %{"value" => "n"}},
           {"macaw.meter", source: "s", settings: %{"max" => 10}, fields: %{"value" => "n"}},
           {"macaw.record", source: "g", settings: %{"identity" => "a"}},
-          {"macaw.feed", source: "s", fields: %{"title" => "what"}}
+          {"macaw.feed", source: "s", fields: %{"title" => "what"}},
+          {"macaw.tabs", panes: [%{name: "one", label: "One", surface: "elsewhere"}]}
         ]
       )
 
@@ -268,7 +269,7 @@ defmodule Macaw.FeedTest do
     names = for {name, _} <- Registry.components(Registry.new!([Macaw.Builtin])), do: name
 
     assert Enum.sort(names) ==
-             ~w(macaw.feed macaw.meter macaw.record macaw.stat macaw.status_grid macaw.table)
+             ~w(macaw.feed macaw.meter macaw.record macaw.stat macaw.status_grid macaw.table macaw.tabs)
 
     for mode <- [:live, :socketless, :neutral, :print] do
       html =
@@ -276,7 +277,15 @@ defmodule Macaw.FeedTest do
         |> Surface.render(sources: sources, now: @now, ceiling: 1_000, mode: mode)
         |> Phoenix.HTML.safe_to_string()
 
-      for mark <- ["<table", "mw-status-good", "<data", "<meter", "<dl>", "<ol>"],
+      for mark <- [
+            "<table",
+            "mw-status-good",
+            "<data",
+            "<meter",
+            "<dl>",
+            "<ol>",
+            ~s(role="tablist")
+          ],
           do: assert(html =~ mark, "#{mode}: no #{mark}")
 
       refute html =~ "style="

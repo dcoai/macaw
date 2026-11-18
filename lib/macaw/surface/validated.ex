@@ -9,7 +9,8 @@ defmodule Macaw.Surface.Validated do
   Where state is bound is held here (spec/03 §1.4), so nothing walks the document again:
   a cell's `bound` is its settings bound to state, `%{param => state}`, and its `actions`
   its actions; a slot's `bound` is its request params bound to state, and a slot bound to
-  a state source has `{:state, name}` as its source.
+  a state source has `{:state, name}` as its source. A container cell's `panes` are its
+  panes as built (spec/05 §5.1), by their surfaces' names, `nil` for any other cell.
 
   A cell's component's default actions are resolved here (spec/03 §1.3): each that applies
   gives the cell a per-cell state `<cell>.<param>`, the parameter bound to it and the
@@ -72,6 +73,7 @@ defmodule Macaw.Surface.Validated do
   @type cell :: %{
           module: module(),
           kind: Component.kind(),
+          panes: [Macaw.Surface.Cell.pane(), ...] | nil,
           settings: map(),
           declarations: Component.Declarations.t(),
           slots: %{String.t() => slot()},
@@ -247,7 +249,8 @@ defmodule Macaw.Surface.Validated do
   # prerequisite rules out are reported as {:unchecked, prerequisite}, never skipped silently.
   defp cell(name, cell, registry, described, state, placement) do
     path = [:cells, name]
-    kind = cell.kind || placement.kind
+    # A cell with panes is a container wherever it sits (spec/05 §5.1).
+    kind = cell.kind || if(cell.panes, do: :container, else: placement.kind)
 
     allowed =
       if kind in placement.kinds,
@@ -278,8 +281,10 @@ defmodule Macaw.Surface.Validated do
     own = cell.actions || []
     action_faults = actions(path, own, configured, state)
     {defaults, default_faults} = defaults(name, cell, configured, state)
+    pane_faults = panes(path, kind, cell.panes, configured)
 
     case allowed ++
+           pane_faults ++
            binding_faults ++
            unknown ++
            faults ++
@@ -290,6 +295,7 @@ defmodule Macaw.Surface.Validated do
         {:ok,
          Map.merge(built, %{
            kind: kind,
+           panes: cell.panes,
            bound: Map.merge(bound, defaults.bound),
            actions: own ++ defaults.actions
          }), defaults.state}
@@ -298,6 +304,23 @@ defmodule Macaw.Surface.Validated do
         {:error, all}
     end
   end
+
+  # A container cell's panes (spec/05 §5.1): a container has them, a cell of another kind
+  # has none, and their count is one the container takes. Their surfaces are the page's.
+  defp panes(path, :container, nil, _configured), do: [{path ++ [:panes], :required}]
+  defp panes(_path, _kind, nil, _configured), do: []
+
+  defp panes(path, :container, panes, {module, _settings, _declarations}) do
+    {min, max} = Macaw.Container.counts(module)
+    n = length(panes)
+
+    if n >= min and (max == :infinity or n <= max),
+      do: [],
+      else: [{path ++ [:panes], {:pane_count, min, max}}]
+  end
+
+  defp panes(_path, :container, _panes, _unchecked), do: []
+  defp panes(path, kind, _panes, _configured), do: [{path ++ [:panes], {:panes_kind, kind}}]
 
   # The component's default actions for the cell (spec/03 §1.3), resolved once its
   # declarations are known; a cell with per-cell state and a numbered derived name is

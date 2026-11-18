@@ -73,7 +73,14 @@
   # Modules the spec names that the core doesn't have yet, each with its issue.
   documented_absences: %{
     {"Macaw.Edit", "spec/13-writes.md"} => "macaw_edit, a later library (spec/13)",
-    {"Macaw.Edit", "spec/00-overview.md"} => "macaw_edit, a later library (spec/13)"
+    {"Macaw.Edit", "spec/00-overview.md"} => "macaw_edit, a later library (spec/13)",
+    {"Macaw.Builtin.Drawer", "spec/05-components.md"} => "the drawer, built by #393",
+    {"Macaw.Builtin.Drawer.stylesheet/0", "spec/05-components.md"} => "the drawer, built by #393",
+    {"Macaw.Builtin.Accordion", "spec/05-components.md"} => "the accordion, built by #393",
+    {"Macaw.Builtin.Accordion.stylesheet/0", "spec/05-components.md"} =>
+      "the accordion, built by #393",
+    {"Macaw.Builtin.Split", "spec/05-components.md"} => "the split, built by #393",
+    {"Macaw.Builtin.Split.stylesheet/0", "spec/05-components.md"} => "the split, built by #393"
   },
   spec_classes: [
     {"orientation",

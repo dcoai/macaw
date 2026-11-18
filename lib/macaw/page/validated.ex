@@ -19,7 +19,10 @@ defmodule Macaw.Page.Validated do
       here once, so `Macaw.Page.steps/2` reads the one cell an event names;
     * `graph`, the page's DAG, a `Macaw.Page.Graph` (spec/03 §6): its sources, its
       derived sources (`derived:`) and its surfaces' state and exports as nodes, its
-      bindings as edges, acyclic.
+      bindings as edges, acyclic;
+    * `surfaces`, every surface the page holds, its containers' panes among them, in page
+      order (spec/05 §5.1): `Macaw.Page.surfaces/1`'s answer. The plan, the navigations
+      and the page params state reads are read over them, so a pane counts as any surface.
 
   How an observation reaches the host, and the policy header itself, are the web's
   (#167); the page gives the plans.
@@ -30,8 +33,17 @@ defmodule Macaw.Page.Validated do
   alias Macaw.{Page, Registry, Surface, Template}
   alias Macaw.Page.Param
 
-  @enforce_keys [:page, :stack, :regions, :plan, :targets, :navigations]
-  defstruct [:page, :stack, :regions, :plan, :targets, :navigations, graph: nil]
+  @enforce_keys [:page, :stack, :regions, :plan, :targets, :navigations, :surfaces]
+  defstruct [:page, :stack, :regions, :plan, :targets, :navigations, :surfaces, graph: nil]
+
+  @typedoc "One surface the page holds, as `Macaw.Page.surfaces/1` answers it."
+  @type entry :: %{
+          surface: String.t(),
+          validated: Surface.Validated.t(),
+          at: [term(), ...],
+          depth: pos_integer(),
+          container: nil | %{surface: String.t(), cell: String.t(), pane: String.t()}
+        }
 
   @type plan :: %{observes: [atom()], stylesheets: [String.t()], proxy_routes: [term()]}
 
@@ -42,7 +54,8 @@ defmodule Macaw.Page.Validated do
           plan: plan(),
           targets: %{String.t() => Page.t()},
           navigations: %{String.t() => [map()]},
-          graph: Macaw.Page.Graph.t() | nil
+          graph: Macaw.Page.Graph.t() | nil,
+          surfaces: [entry()]
         }
 
   @env [:surfaces, :sources, :pages, :derived]
@@ -64,12 +77,21 @@ defmodule Macaw.Page.Validated do
       {engine, sources, derived_faults} =
         Macaw.Page.Graph.engine(Keyword.get(env, :derived, %{}), sources, surfaces)
 
-      {indexed, surface_faults} = surfaces(page.regions, surfaces, registry, sources, stack)
-      validated = Enum.group_by(indexed, &elem(&1, 0), &elem(&1, 2))
+      {entries, surface_faults} = surfaces(page.regions, surfaces, registry, sources, stack)
+
+      validated =
+        for(%{container: nil, at: [:regions, region, _i]} = e <- entries, do: {region, e})
+        |> Enum.group_by(&elem(&1, 0), &elem(&1, 1).validated)
+
+      # Every surface the page holds, panes among them, by its region and its path, so
+      # a pane's state and exports are nodes of the graph, shown or not (spec/05 §5.2).
+      indexed =
+        for %{at: [:regions, region | _] = at, validated: v} <- entries, do: {region, at, v}
+
       targets = Map.put(pages, page.name, page)
-      navigate_faults = navigate_faults(indexed, targets)
-      param_faults = param_faults(indexed, page.params)
-      export_faults = Macaw.Page.Exports.faults(indexed, on_page(page))
+      navigate_faults = navigate_faults(entries, targets)
+      param_faults = param_faults(entries, page.params)
+      export_faults = Macaw.Page.Exports.faults(indexed, on_page(page, entries))
       {graph, graph_faults} = graph(indexed, stack, engine)
 
       case Fault.sort(
@@ -86,9 +108,10 @@ defmodule Macaw.Page.Validated do
              page: page,
              stack: stack,
              regions: validated,
-             plan: plan(validated),
+             plan: plan(entries),
              targets: targets,
-             navigations: navigations(indexed),
+             navigations: navigations(entries),
+             surfaces: entries,
              graph: graph
            }}
 
@@ -181,39 +204,101 @@ defmodule Macaw.Page.Validated do
   # -- the surfaces ------------------------------------------------------------------------
 
   # Each entry's surface known, named once on the page, and valid; regions in name order,
-  # so a surface named twice is faulted at its later entry.
+  # so a surface named twice is faulted at its later entry. Each valid surface is followed
+  # depth first by its containers' panes (spec/05 §5.1, §5.4), so every surface the page
+  # holds, a pane among them, is named once and judged where it sits.
   defp surfaces(fills, surfaces, registry, sources, stack) do
     entries =
       for {region, fill} <- Enum.sort(fills),
           {%{surface: name}, i} <- Enum.with_index(fill),
           do: {region, i, name}
 
-    {_seen, indexed, faults} =
+    given = %{surfaces: surfaces, registry: registry, sources: sources}
+
+    {_seen, held, faults} =
       Enum.reduce(entries, {MapSet.new(), [], []}, fn {region, i, name}, {seen, acc, faults} ->
         at = [:regions, region, i]
-
-        cond do
-          MapSet.member?(seen, name) ->
-            {seen, acc, faults ++ [{at ++ [:surface], {:duplicate, name}}]}
-
-          true ->
-            seen = MapSet.put(seen, name)
-
-            case surface(
-                   Map.fetch(surfaces, name),
-                   name,
-                   registry,
-                   sources,
-                   placement(stack, region)
-                 ) do
-              {:ok, v} -> {seen, acc ++ [{region, i, v}], faults}
-              {:error, :surface, reason} -> {seen, acc, faults ++ [{at ++ [:surface], reason}]}
-              {:error, more} -> {seen, acc, faults ++ for({p, r} <- more, do: {at ++ p, r})}
-            end
-        end
+        placement = placement(stack, region)
+        place = %{at: at, depth: 1, chain: [], container: nil, placement: placement}
+        {seen, more, f} = held(name, place, seen, given)
+        {seen, acc ++ more, faults ++ f}
       end)
 
-    {indexed, faults}
+    {held, faults}
+  end
+
+  # One surface where it sits, and then its panes: `{seen, entries, faults}`. A pane is
+  # judged for a cycle, then its depth, then whether the page holds its surface already,
+  # before its surface is validated (spec/05 §5.4).
+  defp held(name, place, seen, given) do
+    at = place.at
+    depth = place.depth
+    max = Macaw.Container.max_depth()
+
+    cond do
+      name in place.chain ->
+        cycle = Enum.drop_while(place.chain, &(&1 != name)) ++ [name]
+        {seen, [], [{at ++ [:surface], {:cycle, cycle}}]}
+
+      depth > max ->
+        {seen, [], [{at ++ [:surface], {:too_deep, depth, max}}]}
+
+      MapSet.member?(seen, name) ->
+        {seen, [], [{at ++ [:surface], {:duplicate, name}}]}
+
+      true ->
+        seen = MapSet.put(seen, name)
+
+        case surface(
+               Map.fetch(given.surfaces, name),
+               name,
+               given.registry,
+               given.sources,
+               place.placement
+             ) do
+          {:ok, v} ->
+            entry = %{
+              surface: name,
+              validated: v,
+              at: at,
+              depth: depth,
+              container: place.container
+            }
+
+            {seen, panes, faults} = panes(v, place, seen, given)
+            {seen, [entry | panes], faults}
+
+          {:error, :surface, reason} ->
+            {seen, [], [{at ++ [:surface], reason}]}
+
+          {:error, more} ->
+            {seen, [], for({p, r} <- more, do: {at ++ p, r})}
+        end
+    end
+  end
+
+  # A valid surface's panes, its container cells in reading order and each one's panes in
+  # order, each placed as the container's pane: a cell naming no kind takes `:content`, and
+  # the kinds allowed are the container's own place's (spec/05 §5.1).
+  defp panes(v, place, seen, given) do
+    kinds = Keyword.get(place.placement, :kinds, Macaw.Component.kinds())
+
+    for cell <- v.order,
+        %{panes: [_ | _] = panes} <- [Map.fetch!(v.cells, cell)],
+        {pane, j} <- Enum.with_index(panes),
+        reduce: {seen, [], []} do
+      {seen, acc, faults} ->
+        inner = %{
+          at: place.at ++ [:cells, cell, :panes, j],
+          depth: place.depth + 1,
+          chain: place.chain ++ [v.surface.name],
+          container: %{surface: v.surface.name, cell: cell, pane: pane.name},
+          placement: [kind: :content, kinds: kinds]
+        }
+
+        {seen, more, f} = held(pane.surface, inner, seen, given)
+        {seen, acc ++ more, faults ++ f}
+    end
   end
 
   # Where a region's surfaces are placed (spec/06 §2.6): its kind and the kinds it allows.
@@ -244,9 +329,18 @@ defmodule Macaw.Page.Validated do
     end
   end
 
-  # The surfaces the page names, valid or not.
-  defp on_page(%Page{regions: regions}),
-    do: for({_region, fill} <- regions, %{surface: name} <- fill, uniq: true, do: name)
+  # The surfaces the page names, valid or not: its regions' and its containers' panes'.
+  defp on_page(%Page{regions: regions}, entries) do
+    named = for {_region, fill} <- regions, %{surface: name} <- fill, do: name
+
+    panes =
+      for %{validated: v} <- entries,
+          {_cell, %{panes: [_ | _] = panes}} <- v.cells,
+          %{surface: name} <- panes,
+          do: name
+
+    Enum.uniq(named ++ panes)
+  end
 
   # -- navigate and page params ------------------------------------------------------------
 
@@ -254,12 +348,12 @@ defmodule Macaw.Page.Validated do
   # literal of its param's type and values, and every param the target requires given
   # (spec/06 §5). An event path's value is known only when the event arrives, and is
   # judged then (`Macaw.Page.steps/2`).
-  defp navigate_faults(indexed, targets) do
-    for {region, i, v} <- indexed,
+  defp navigate_faults(entries, targets) do
+    for %{at: at, validated: v} <- entries,
         {cell, %{actions: actions}} <- Enum.sort(v.cells),
         {%{navigate: to, params: params}, j} <- Enum.with_index(actions),
         {path, reason} <- navigate(to, params, Map.get(targets, to)),
-        do: {[:regions, region, i, :cells, cell, :actions, j | path], reason}
+        do: {at ++ [:cells, cell, :actions, j | path], reason}
   end
 
   defp navigate(to, _params, nil), do: [{[:navigate], {:unknown_page, to}}]
@@ -292,11 +386,11 @@ defmodule Macaw.Page.Validated do
   # Each state source reading a page param (`initial: {:param, name}`): a param the page
   # declares, of the source's type, and with legal values among the source's when it has
   # them (spec/06 §5).
-  defp param_faults(indexed, declared) do
-    for {region, i, v} <- indexed,
+  defp param_faults(entries, declared) do
+    for %{at: at, validated: v} <- entries,
         {name, %{initial: {:param, param}} = source} <- Enum.sort(v.state),
         reason <- param_initial(param, source, Map.get(declared, param)),
-        do: {[:regions, region, i, :state, name, :initial], reason}
+        do: {at ++ [:state, name, :initial], reason}
   end
 
   defp param_initial(param, _source, nil), do: [{:unknown_param, param}]
@@ -314,8 +408,8 @@ defmodule Macaw.Page.Validated do
 
   # Each cell's navigate actions by its instance id, every cell of the page's surfaces
   # among them, so a step reads the one cell an event names.
-  defp navigations(indexed) do
-    for {_region, _i, v} <- indexed, {cell, %{actions: actions}} <- v.cells, into: %{} do
+  defp navigations(entries) do
+    for %{validated: v} <- entries, {cell, %{actions: actions}} <- v.cells, into: %{} do
       navigates =
         for {%{navigate: _to} = action, j} <- Enum.with_index(actions),
             do: Map.put(action, :index, j)
@@ -326,8 +420,8 @@ defmodule Macaw.Page.Validated do
 
   # -- the plans ---------------------------------------------------------------------------
 
-  defp plan(regions) do
-    validated = regions |> Enum.sort() |> Enum.flat_map(&elem(&1, 1))
+  defp plan(entries) do
+    validated = Enum.map(entries, & &1.validated)
     declarations = for v <- validated, {_name, cell} <- Enum.sort(v.cells), do: cell.declarations
 
     layouts = for v <- validated, do: elem(Surface.stylesheet(v), 0)

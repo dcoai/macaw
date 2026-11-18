@@ -58,15 +58,161 @@ Moved: [macaw_component 02 §6](https://github.com/dcoai/macaw_component/blob/ma
 
 ## 5. Containers {#components-containers}
 
-<!-- surfex: deferred #369: containers and the Scene -->
+A **container** is a component of kind `:container` whose content is surfaces, its **panes**: tabs, drawer, accordion, split. The contract's half is `macaw_component`'s ([02 §4](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-kind-rules)): the kind, its patterns, and rendering the panes it is handed in `@settings["panes"]`. This section is the core's half (§7): panes as surfaces, rendering them lazily and computing them eagerly, opening one as a step, nesting, exports and the built-in containers.
+- Each pane is a surface, with its own state (§5.1).
+- Panes **render** lazily, but **compute** whatever other nodes depend on ([03](03-state.md#state-dag), §5.2).
+- **Opening a pane is a view change** (a step), never navigation (§5.3).
+- Each container type follows its accessibility pattern ([10](10-web.md#web-a11y), §5.6–5.9).
+- **A container may position its panes by its own coordinate model:** the Scene (§5.10).
+- **Nesting** is only through containers, to a **depth of 3** (surface → container → surface …). A surface's grid never directly contains a grid (§5.4).
 
-A **container** is a component of kind `:container` whose content is surfaces: tabs, drawer, accordion, split.
-- Each pane is a surface, with its own state.
-- Panes **render** lazily, but **compute** whatever other nodes depend on ([03](03-state.md#state-dag)).
-- **Opening a pane is a view change** (a step), never navigation.
-- Each container type follows its accessibility pattern ([10](10-web.md#web-a11y)).
-- **A container may position its panes by its own coordinate model.** Scene is such a container, and belongs to the core or `macaw_live`, since its panes need the core's cell machinery; it draws its own furniture through `Macaw.Draw` ([macaw_frame 01](https://github.com/dcoai/macaw_frame/blob/main/spec/01-components.md#components-scene), #334). A scene is one visual; the live elements embedded in it (a terminal, a chart) are its panes, placed in scene coordinates. Its camera and breakpoints are state sources, and its playhead is the `window` with `as_of` ([03](03-state.md#state-sources)), so they are recorded and shareable like any other state. (macaw_compose#22, R20.)
-- **Nesting** is only through containers, to a **depth of 3** (surface → container → surface …). A surface's grid never directly contains a grid.
+| Container | Registered as | Pattern | Panes | `open` |
+|---|---|---|---|---|
+| tabs (§5.6) | `"macaw.tabs"` | a tab list with roving focus | one or more | the pane shown, the first for `""` or a name of no pane |
+| drawer (§5.7) | `"macaw.drawer"` | a disclosure, or a non-modal dialog | one | the pane when open, `""` when closed |
+| accordion (§5.8) | `"macaw.accordion"` | a heading and a disclosure button per pane, one open at a time | one or more | the pane open, `""` for none |
+| split (§5.9) | `"macaw.split"` | two regions with a separator between, a disclosure collapsing the second | two | `"both"`, or `"first"` with the second collapsed |
+
+**`Macaw.Container`** is the core's side of a container, a behavior its built-ins implement beside `Macaw.Component`, with two optional callbacks a third-party container may also give: **`panes/0`**, `{min, max}`, the panes it takes (`max` a positive integer or `:infinity`), one or more without it; and **`shown/2`**, of its resolved settings and its panes' names in order, the names it shows, without it the pane its `open` setting names, else the first.
+
+### 5.1 Panes {#components-panes}
+
+**A container cell lists its panes** under `panes`, in order, each `%{name:, label:, surface:}`: the pane's name, unique among the cell's panes, the value of `open` that shows it; its label, the text of its tab, button or heading; and the surface it shows, by name. The surface is reusable: the same surface may be a pane on one page and a region's on another (06 §3).
+
+```yaml
+cells:
+  views:
+    component: macaw.tabs
+    settings: {label: "Service views"}
+    panes:
+      - {name: overview, label: "Overview", surface: service_overview}
+      - {name: logs, label: "Logs", surface: service_logs}
+```
+
+- **`Macaw.Surface.Cell.new/2` builds them,** every fault at once: panes that aren't a non-empty list, `{:type, {:list, :map}}` at `[:panes]`; an entry that isn't a map, `{:type, :map}` at `[:panes, i]`; a key it doesn't take, `:unknown_key`; a missing `name`, `label` or `surface`, `:required` at its key; a name or surface that is no name, `{:type, :name}`; a label that isn't non-empty text, `{:type, :string}`; a name given twice, `{:duplicate, name}` at the later's `[:panes, i, :name]`. A cell without panes holds `nil`. Panes round-trip through the map and JSON forms, written only when given, and a layer replacing the cell replaces them with it.
+- **Which kind:** a cell with panes takes `:container` when it names no kind ([06 §2.6](06-pages.md#pages-stack-validate)), and the place it sits in must allow it, as for any kind.
+- **`Macaw.Surface.validate/4` judges the container cell** beside its other faults: a cell of kind `:container` without panes, `:required` at `[:cells, cell, :panes]`; panes on a cell of another kind, `{:panes_kind, kind}` there; a count the container doesn't take, `{:pane_count, min, max}` there. **`%Macaw.Surface.Validated{}`'s cell holds `panes`**, the list as built, `nil` for a cell that isn't a container. A surface validated alone holds its panes by name: their surfaces are the page's to resolve.
+- **`Macaw.Page.validate/3` resolves each pane** against its `surfaces:`, validating the pane's surface placed as the container's pane, `[kind: :content, kinds: kinds]`, a cell naming no kind taking `:content` and the kinds allowed being the container's own place's. Each fault of a pane is at the pane's path, `[:regions, region, i, :cells, cell, :panes, j | path]`, and a pane's pane under its own; a surface the page doesn't hold is `{:unknown_surface, name}` at `[…, :panes, j, :surface]`, and **one the page already holds** (in a region or another pane) is `{:duplicate, name}` there: a surface appears once on a page, since its state and its exports are named by it ([03 §5](03-state.md#state-exports)).
+- **Each pane is a surface with its own state,** `Macaw.State.new/2` of its validated surface, as any surface's: an event on a pane's cell changes that pane's state alone.
+- **`Macaw.Page.surfaces/1`,** of a validated page, answers **every surface it holds**, panes included, in page order: the regions by name, each region's surfaces in flow order, each followed depth first by its panes, its container cells in reading order and each one's panes in order. Each is `%{surface: name, validated: validated, at: path, depth: depth, container: container}`: `at` its path from the page (`[:regions, region, i]`, a pane's its container's `at` and `[:cells, cell, :panes, j]`), `depth` 1 for a region's and one more for each pane, and `container` `nil` for a region's, else `%{surface: s, cell: c, pane: p}`. **`%Macaw.Page.Validated{}` holds it as `surfaces`.** What a page owns over its surfaces reads them all: its plan, its navigations and the page params state reads (06 §1.2, §5), so a pane's components are planned and its navigate actions are steps.
+
+```test:containers-panes
+a cell's panes build, round-trip through the map and JSON forms written only when given, and take :container when no kind is named; panes that aren't a non-empty list, an entry that isn't a map, an unknown key, a missing name, label or surface, a name or surface that is no name, an empty label and a name given twice are faults at their paths, all at once; at validation a container without panes, panes on another kind and a count the container refuses are faults at its panes, and Validated holds them
+```
+
+```test:containers-page
+the page validates each pane's surface placed as the container's pane, its faults under the pane's path, a cell naming no kind taking :content and a kind the container's place refuses being a fault; an unknown surface and one the page already holds are faults at the pane's surface; surfaces/1 answers every surface in page order with its path, depth and container, and the plan and navigations read the panes
+```
+
+```test:containers-own-state
+each pane is a surface with its own state: an event on a pane's cell changes the pane's state and no other surface's
+```
+
+### 5.2 Rendering lazily, computing eagerly {#components-panes-render}
+
+- **Every pane computes.** A pane is in `Macaw.Page.surfaces/1` whether it is shown or not: its state is held, and its state and exports are nodes of the page DAG ([03 §6](03-state.md#state-dag)): `Macaw.Page.Graph` is built over every surface `surfaces/1` answers, and `Macaw.Page.Pulse` takes and runs each one's state, so a closed tab's export still reaches the mirrors and derived sources that read it. Only rendering waits.
+- **A pane renders only when shown.** **`Macaw.Container.shown(validated, cell, opts)`,** of a validated surface and a container cell's name, answers `{:ok, names}`, the panes shown, in pane order: what the container's `shown/2` answers for its settings at `state:`, the surface's `%Macaw.State{}` (each state at its initial value when not given), every bound setting resolved as rendering resolves it. In `mode:` `:print` and `:neutral`, where nothing can open a pane, **every pane is shown**, as print opens disclosures ([06 §2.7](06-pages.md#pages-print)). `opts` is a keyword list of `state:` and `mode:` (`:socketless`). Its faults: a name no cell has, `{[:cell], {:unknown_cell, name}}`; a cell that isn't a container, `{[:cell], {:not_a_container, name}}`; a mode that is none, `{[:mode], {:enum, modes}}`; a state of another surface, `{[:state], {:surface_mismatch, name}}`, or one that is no state, `{[:state], {:type, :state}}`; opts that aren't a keyword list `{[], {:type, :keyword}}`, an unknown one `:unknown_key`.
+- **The host hands the shown panes' markup.** `Macaw.Surface.cells/3`, `cell/4` and `render/3` take **`panes:`**, `%{cell => %{pane => markup}}`, each markup the pane's surface rendered, a safe value. **A container cell's `settings["panes"]`** is then its panes in order, each `%{"name" => name, "label" => label, "open" => shown?, "html" => html}`: a shown pane's markup as handed (empty when none is), and `nil` for one not shown, whose panel the container draws empty and `hidden`, so every `aria-controls` names an element. A component never declares `"panes"`: the core hands it ([macaw_component 02 §4](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-kind-rules)). `cells/3`'s faults gain `panes:` that isn't a map, `{[:panes], {:type, :map}}`; a cell that isn't a container, `{[:panes, cell], {:not_a_container, cell}}`; a pane it doesn't have, `{[:panes, cell, pane], {:unknown_pane, pane}}`; markup that isn't a safe value, `{[:panes, cell, pane], {:type, :safe}}`.
+- **Handed no panes** (a host that holds no surfaces, the kit), a built-in container draws its pattern around one empty pane named `pane`, labeled by its `label`, so its pattern is checked alone.
+- **`Macaw.Container.render(validated, name, env)`,** of a validated page and one of its surfaces' names, renders it with its shown panes, depth first: `{:ok, markup}`. For each container cell it fetches and renders each shown pane, **and no other,** with the pane's own state, its heading level the container's cells' level and its width the container cell's declared width, then hands them to the container. `env` is `Macaw.Surface.fetch/2`'s and `render/3`'s, the same for every surface, with **`states:`**, `%{surface => %Macaw.State{}}`, each surface's state, at its initial values when not given. Its faults: a surface the page doesn't hold, `{[:name], {:unknown_surface, name}}`; `states:` that isn't a map, `{[:states], {:type, :map}}`; a surface's state its surface refuses, at `[:states, surface | path]`; and an env `Macaw.Surface.readers/2` or `cells/3` refuses, at `[:surfaces, surface | path]`. A fault never raises.
+
+```test:containers-lazy
+a closed pane computes but doesn't render: shown/3 answers the open pane only, and every pane in print and neutral; cells/3 hands a shown pane's markup and nil for the rest, every panel present; Macaw.Container.render/3 fetches and renders only the shown panes while surfaces/1 lists every pane, and a closed pane's export reaches a mirror through the page's pulse; bad panes, opts and env are faults by path, never a raise
+```
+
+### 5.3 Opening a pane is a step {#components-panes-open}
+
+- **Every built-in container has `open`,** a bindable parameter, and declares the event `"open"` with the default action `%{on: "open", set: "open", value: {:event, [:value, "open"]}}`, so a container cell holds the per-cell state `<cell>.open` ([03 §1.3](03-state.md#state-default-actions)), at `:surface` scope, its initial value the cell's literal `open`, else the default.
+- **The control that opens a pane emits `open`,** its value `%{"open" => value}` the value it gives, through `Macaw.Component.Client.event/3`; in `:socketless` with the host's `links:`, it is an `<a href>` to the view with that value written in ([03 §3.3](03-state.md#state-persistence-links)), so a pane opens with no socket.
+- **Applying it is a view change:** `Macaw.State.apply/2` changes `<cell>.open`, `Macaw.State.affected/2` names the container's cell to render again, and `Macaw.Page.steps/2` answers no navigation for it ([06 §5](06-pages.md#pages-steps)). The page and its URL's path never change; only the state does, recorded and shareable as any state.
+- **A value naming no pane** shows what the container shows by default, never a fault: state changes at events, and a stale or hand-edited value must still render.
+
+```test:containers-open-step
+opening a pane applies the container's open event as a view change of <cell>.open, which affected/2 renders again and steps/2 takes no navigation for; the next render shows the opened pane; socketless with links, the control is a link to the view with it open
+```
+
+### 5.4 Nesting {#components-nesting}
+
+- **Only through containers.** A cell holds a component, never a surface (a `surface` key on a cell is `:unknown_key`), and a surface holds another only as a container's pane, so a surface's grid never directly contains a grid.
+- **To a depth of 3.** A region's surface is at depth 1, and a pane of a container on a surface at depth `n` at `n + 1`. **`Macaw.Container.max_depth/0`** is `3`. A pane that would be at depth 4 is `{:too_deep, 4, 3}` at its `[…, :panes, j, :surface]`, and its surface is not validated.
+- **No cycle.** A pane whose surface is one it sits in is `{:cycle, names}` at its surface, `names` the surfaces from its region's to it and back to the first, before any other judgment of it.
+
+```test:containers-nesting
+nesting to depth 3 validates and a pane at depth 4 is {:too_deep, 4, 3}; a pane showing a surface it sits in is a cycle naming the chain; a cell can't hold a surface
+```
+
+### 5.5 Containers' exports {#components-container-exports}
+
+A container publishes only what its placement declares ([03 §5](03-state.md#state-exports)):
+- **Its own state** is its cell's: `<cell>.open` is a state the surface holds, exported as any cell's own parameter, `exports: %{"view" => "open"}` on the cell ([03 §5.1](03-state.md#state-exports-declare)).
+- **Each pane's exports are its surface's,** bound by the pane's surface's name, since a pane is a surface the page holds once, under its own name (§5.1). Nothing inside a pane is reachable but through them, and a container adds no export of its own.
+
+```test:containers-exports
+a container's open is the surface state <cell>.open, which its cell exports; each pane is a page surface under its own name in surfaces/1, so a mirror binds its exports by that name, and a mirror of a pane's internal state is not_exported at the mirror's path
+```
+
+### 5.6 The tabs {#components-tabs}
+
+`Macaw.Builtin.Tabs`, registered as `"macaw.tabs"` in the package `Macaw.Builtin`, of kind `:container`, `:pure`, a `Macaw.Container`: the [WAI-ARIA tabs pattern](https://www.w3.org/WAI/ARIA/apg/patterns/tabs/).
+- **Parameters:** `label` (text, `"Views"`), the tab list's name; `open` (text, `""`, bindable), the pane shown, the first for `""` or a name of no pane.
+- **Declarations:** no slots; the event `"open"` and its default action (§5.3); `observes: [:activate]`; reading load `:glance`. **Panes:** one or more; it shows the one `open` names, else the first.
+- **Markup:** a `<div class="mw-tabs">`; a `<div role="tablist" class="mw-tabs-list">` named by `aria-label`, holding a tab per pane, `<button type="button" role="tab">` of its label, with its id `Context.id/2` of `tab-<pane>`, `aria-controls` its panel's id, `aria-selected` `"true"` on the shown pane and `"false"` on the others, and the event `open` with `%{"open" => pane}`, or, given a link for it, `<a role="tab" href>` with the same attributes and no event wire; then a `<div role="tabpanel" class="mw-tabs-panel">` per pane, its id `panel-<pane>`, `aria-labelledby` its tab, `tabindex="0"`, holding the pane's markup when shown and empty and `hidden` when not.
+- **Roving focus:** the tab list is one tab stop. The selected tab has `tabindex="0"` and every other `"-1"`, so Tab enters the list at the selected tab and leaves it to the panel; the arrow, Home and End keys moving focus among the tabs, and Enter or Space opening the focused one, are the client's ([10 §4](10-web.md#web-a11y)). In `:print` and `:neutral` every panel shows, none `hidden`.
+- **Stylesheet:** one static sheet, `Macaw.Builtin.Tabs.stylesheet/0`, at `stylesheet_path/0`, its content address, as the table's (§6.1): every color a theme property with its fallback, no `url(` and no `@import`.
+- **It passes `macaw_component`'s kit.**
+
+```test:tabs-declares
+the tabs' parameters, event, default action, observations, reading load and pane count are as declared, and shown/2 answers the pane open names, else the first
+```
+
+```test:tabs-markup
+the tabs render a named tab list of buttons, the shown one selected and its only tab stop, each controlling its panel; the shown panel holds its pane and the others are empty and hidden; socketless with links each tab is a link; print shows every panel; handed no panes it draws one; it passes the component kit
+```
+
+```test:tabs-stylesheet
+the tabs' stylesheet has a rule for every class they emit, every color a theme property, no url( and no @import, and its path is its content's address
+```
+
+### 5.7 The drawer {#components-drawer}
+
+<!-- surfex: deferred #393: the drawer, the accordion and the split -->
+
+`Macaw.Builtin.Drawer`, registered as `"macaw.drawer"` in `Macaw.Builtin`, of kind `:container`, `:pure`, a `Macaw.Container`: one pane behind a toggle, as a [disclosure](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/) or a non-modal [dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/).
+- **Parameters:** `label` (text, `"Details"`), the drawer's name, the toggle's text; `open` (text, `""`, bindable), the pane's name when open, `""` when closed; `as` (category `"disclosure"` or `"dialog"`, `"disclosure"`), its pattern.
+- **Declarations:** no slots; the event `"open"` and its default action (§5.3); `observes: [:activate]`. **Panes:** exactly one; it shows it when `open` names it.
+- **Markup:** a `<div class="mw-drawer">`; a `<button type="button" class="mw-drawer-toggle">` of its label, its id `Context.id/2` of `toggle`, `aria-expanded` whether the pane shows, `aria-controls` the panel's id, and the event `open` with `%{"open" => pane}` when closed and `%{"open" => ""}` when open, or a link for it; then the panel, its id `panel-<pane>`: as a disclosure a `<div class="mw-drawer-panel" role="region">` named by `aria-labelledby` the toggle; as a dialog a `<dialog class="mw-drawer-panel">` named by `aria-labelledby` the toggle, with the `open` attribute when shown and a close `<button type="button">` emitting `open` with `""` first in it. The panel holds the pane's markup when shown, and is empty and `hidden` when not. Escape closing the dialog is the client's.
+- **Stylesheet:** `Macaw.Builtin.Drawer.stylesheet/0` at `stylesheet_path/0`, as the tabs'. **It passes the kit.**
+
+### 5.8 The accordion {#components-accordion}
+
+<!-- surfex: deferred #393: the drawer, the accordion and the split -->
+
+`Macaw.Builtin.Accordion`, registered as `"macaw.accordion"` in `Macaw.Builtin`, of kind `:container`, `:pure`, a `Macaw.Container`: the [WAI-ARIA accordion pattern](https://www.w3.org/WAI/ARIA/apg/patterns/accordion/), one pane open at a time.
+- **Parameters:** `label` (text, `"Sections"`), its name; `open` (text, `""`, bindable), the pane open, `""` for none.
+- **Declarations:** no slots; the event `"open"` and its default action (§5.3); `observes: [:activate]`. **Panes:** one or more; it shows the one `open` names, else none.
+- **Markup:** a `<div class="mw-accordion" role="group">` named by `aria-label`; per pane, a heading at the context's level (`Context.heading/2`) of class `mw-accordion-heading` holding a `<button type="button">` of its label, its id `head-<pane>`, `aria-expanded` whether it shows and `aria-controls` its panel, emitting `open` with `%{"open" => pane}` when closed and `""` when open, or a link for it; then its panel, a `<div role="region" class="mw-accordion-panel">`, its id `panel-<pane>`, named by `aria-labelledby` its button, holding the pane's markup when shown and empty and `hidden` when not. Buttons, not `<details>`: the server must know which pane opens, since a closed one isn't rendered (§5.2). In `:print` and `:neutral` every panel shows.
+- **Stylesheet:** `Macaw.Builtin.Accordion.stylesheet/0` at `stylesheet_path/0`, as the tabs'. **It passes the kit.**
+
+### 5.9 The split {#components-split}
+
+<!-- surfex: deferred #393: the drawer, the accordion and the split -->
+
+`Macaw.Builtin.Split`, registered as `"macaw.split"` in `Macaw.Builtin`, of kind `:container`, `:pure`, a `Macaw.Container`: two panes side by side or stacked, with a [separator](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/) between them and a disclosure collapsing the second.
+- **Parameters:** `label` (text, `"Split view"`), its name; `orientation` (category `"horizontal"` or `"vertical"`, `"horizontal"`), side by side or stacked; `position` (number, `50`, bindable), the first pane's share in percent, drawn at the nearest step of 10 from 10 to 90; `open` (category `"both"` or `"first"`, `"both"`, bindable), whether the second pane shows.
+- **Declarations:** no slots; the event `"open"` and its default action (§5.3); `observes: [:activate]`. **Panes:** exactly two; it shows both for `"both"` and the first for `"first"`.
+- **Markup:** a `<div class="mw-split mw-split-<orientation> mw-split-<step>" role="group">` named by `aria-label`, `<step>` the drawn position (`mw-split-50`), placed by classes and never inline style; the first pane's `<div role="region" class="mw-split-pane">`, its id `panel-<first>`, named by `aria-label` its label; a `<div role="separator" class="mw-split-separator">` with `aria-orientation` the separator's own (`vertical` between panes side by side), `aria-valuenow` the drawn position, `aria-valuemin="10"`, `aria-valuemax="90"`, `aria-controls` the first pane, a name and `tabindex="0"`, focusable as a window splitter is; a `<button type="button" class="mw-split-toggle">` naming the second pane, `aria-expanded` whether it shows and `aria-controls` its panel, emitting `open` with `"first"` when both show and `"both"` when collapsed, or a link for it; then the second pane's region, its id `panel-<second>`, empty and `hidden` when collapsed. Moving the separator by key or pointer, emitting a change of `position`, is the client's.
+- **Stylesheet:** `Macaw.Builtin.Split.stylesheet/0` at `stylesheet_path/0`, with a rule per orientation and step. **It passes the kit.**
+
+### 5.10 The Scene {#components-scene}
+
+<!-- surfex: deferred #394: the Scene, its camera and breakpoints -->
+
+**A container may position its panes by its own coordinate model.** The Scene is such a container, and belongs to the core or `macaw_live`, since its panes need the core's cell machinery; it draws its own furniture through `Macaw.Draw` ([macaw_frame 01 §8](https://github.com/dcoai/macaw_frame/blob/main/spec/01-components.md#components-scene), #334). A scene is one visual; the live elements embedded in it (a terminal, a chart) are its panes, placed in scene coordinates. Its camera and breakpoints are state sources, and its playhead is the `window` with `as_of` ([03](03-state.md#state-sources)), so they are recorded and shareable like any other state. (macaw_compose#22, R20.)
+- **Its panes are §5.1's,** each a surface with its own state, rendered lazily and computed eagerly (§5.2), nested as §5.4 says, with a `box` beside its name, label and surface: its rectangle in scene coordinates.
+- **What it draws through `Macaw.Draw`:** its **camera**, the transform from scene coordinates to the container's CSS pixels; its **furniture** (backgrounds, grids, connectors between panes and labels) as scene IR, under a Frame's CSP rules; and each pane's box mapped through the camera to the CSS box its surface lays out at, so a pane's components lay out at the size they are shown.
+- **Its state:** `camera` and `breakpoints`, standard state sources its component writes ([03 §1.7](03-state.md#state-later)); the playhead is `window` with `as_of`.
+
+It is its own proposal (#394), split out of #369 because it needs `macaw_frame` as a dependency, released with `Macaw.Draw`'s camera, and the two standard sources with their own value types.
 
 ## 6. Packaging {#components-packaging}
 

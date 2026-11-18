@@ -10,6 +10,10 @@ defmodule Macaw.Surface.Cells do
   # href of the state an event would give, written into the URL (spec/03 §3.3). The chrome
   # is the surface's `div`, its title at its level and its layout's container.
   #
+  # A container cell's settings hold `"panes"`, its panes in order with the markup of the
+  # shown ones the host hands in `panes:` (spec/05 §5.2); a pane not shown is `nil`, so it
+  # is never rendered.
+  #
   # `cell/4` builds one cell at that cell's cost, and `cells/3` is defined over it: what
   # every cell is built from is judged once, and each cell is the one `cell/4` builds.
 
@@ -74,7 +78,8 @@ defmodule Macaw.Surface.Cells do
         Env.duplicate_faults(env) ++
         Env.render_faults(env) ++
         Env.fetch_faults(Keyword.take(env, [:now, :width, :row_height])) ++
-        values_faults(Keyword.get(env, :values, %{}))
+        values_faults(Keyword.get(env, :values, %{})) ++
+        panes_faults(validated, Keyword.get(env, :panes, %{}))
 
     with [] <- faults |> Enum.uniq() |> Enum.sort(),
          {:ok, state} <- State.resolve(validated, Keyword.get(env, :state)) do
@@ -103,6 +108,36 @@ defmodule Macaw.Surface.Cells do
 
   defp values_faults(%{} = values) when not is_struct(values), do: []
   defp values_faults(_values), do: [{[:values], {:type, :map}}]
+
+  # The panes a host hands (spec/05 §5.2): by container cell, each pane's markup, a safe
+  # value, every fault at once.
+  defp panes_faults(validated, %{} = panes) when not is_struct(panes) do
+    for {cell, given} <- panes, fault <- cell_panes_faults(validated, cell, given), do: fault
+  end
+
+  defp panes_faults(_validated, _panes), do: [{[:panes], {:type, :map}}]
+
+  defp cell_panes_faults(validated, cell, given) do
+    case Map.fetch(validated.cells, cell) do
+      {:ok, %{kind: :container, panes: [_ | _] = panes}} when is_map(given) ->
+        names = Enum.map(panes, & &1.name)
+
+        for {pane, markup} <- given,
+            fault <- [
+              pane not in names && {[:panes, cell, pane], {:unknown_pane, pane}},
+              (pane in names and not match?({:safe, _}, markup)) &&
+                {[:panes, cell, pane], {:type, :safe}}
+            ],
+            fault,
+            do: fault
+
+      {:ok, %{kind: :container, panes: [_ | _]}} ->
+        [{[:panes, cell], {:type, :map}}]
+
+      _other ->
+        [{[:panes, cell], {:not_a_container, cell}}]
+    end
+  end
 
   # The cells' link builder (spec/03 §3.3): with `links:` and in `:socketless`, an event's
   # href is the host's `to` of the params a visit arrived with, the state the event would
@@ -201,7 +236,7 @@ defmodule Macaw.Surface.Cells do
   defp built(validated, name, deliveries, drawn, level, env, values) do
     cell = Map.fetch!(validated.cells, name)
     surface_cell = Map.fetch!(validated.surface.cells, name)
-    settings = Bound.settings(cell, values)
+    settings = cell |> Bound.settings(values) |> panes(cell, name, env)
     {layout, options} = validated.layout
     place = surface_cell.place
     instance = instance(validated, name)
@@ -232,6 +267,32 @@ defmodule Macaw.Surface.Cells do
         {:error, for({path, reason} <- faults, do: {[:cells, name | path], reason})}
     end
   end
+
+  # A container cell's panes in its settings (spec/05 §5.2): each its name, its label,
+  # whether it shows and the markup the host handed for it, empty when none was, `nil` for
+  # a pane not shown. Any other cell's settings are as they are.
+  defp panes(settings, %{kind: :container, panes: [_ | _] = panes} = cell, name, env) do
+    handed = env |> Keyword.get(:panes, %{}) |> Map.get(name, %{})
+    names = Enum.map(panes, & &1.name)
+    shown = Macaw.Container.shown_names(cell.module, settings, names, env[:mode])
+
+    Map.put(
+      settings,
+      "panes",
+      for pane <- panes do
+        open = pane.name in shown
+
+        %{
+          "name" => pane.name,
+          "label" => pane.label,
+          "open" => open,
+          "html" => if(open, do: Map.get(handed, pane.name, {:safe, ""}))
+        }
+      end
+    )
+  end
+
+  defp panes(settings, _cell, _name, _env), do: settings
 
   # The selection a cell is handed in its own fields (spec/03 §1.7), `nil` for a cell it
   # isn't handed to or when nothing is selected.

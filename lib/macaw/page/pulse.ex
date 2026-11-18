@@ -72,7 +72,8 @@ defmodule Macaw.Page.Pulse do
   @spec new(Macaw.Page.Validated.t(), term(), keyword()) ::
           {:ok, t()} | {:error, [Fault.t(), ...]}
   def new(%Macaw.Page.Validated{graph: %Graph{} = graph} = validated, states, opts \\ []) do
-    surfaces = for {_region, vs} <- validated.regions, v <- vs, into: %{}, do: {v.surface.name, v}
+    # Every surface the page holds, panes among them: a hidden pane computes (spec/05 §5.2).
+    surfaces = for %{surface: name, validated: v} <- validated.surfaces, into: %{}, do: {name, v}
 
     case Fault.sort(state_faults(states, surfaces) ++ opt_faults(opts)) do
       [] ->

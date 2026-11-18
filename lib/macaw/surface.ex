@@ -835,6 +835,8 @@ defmodule Macaw.Surface do
     node = if cell.kind, do: Map.put(node, :kind, cell.kind), else: node
     node = if cell.actions == nil, do: node, else: Map.put(node, :actions, cell.actions)
     node = if cell.exports == %{}, do: node, else: Map.put(node, :exports, cell.exports)
+    # Written only when given, so a cell that isn't a container is the value it was.
+    node = if cell.panes == nil, do: node, else: Map.put(node, :panes, cell.panes)
     {name, if(cell.source, do: Map.merge(node, shorthand(cell.source)), else: node)}
   end
 

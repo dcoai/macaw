@@ -153,7 +153,7 @@ defmodule Macaw.Page.Graph do
   # cycle named in full, at the `from` of the first mirror in it. `persistent` names the
   # persistent regions, read from the stack.
   @spec build(
-          [{String.t(), non_neg_integer(), Macaw.Surface.Validated.t()}],
+          [{String.t(), [term(), ...], Macaw.Surface.Validated.t()}],
           term(),
           Engine.t() | nil
         ) ::
@@ -170,20 +170,21 @@ defmodule Macaw.Page.Graph do
 
   @doc """
   The graph of a page's validated surfaces (spec/03 §6.2), as `Macaw.Page.validate/3`
-  builds it: `indexed` each surface as `{region, i, validated}`, `persistent` the names of
-  the persistent regions, and `engine` the page's derived sources' engine, or `nil`.
+  builds it: `indexed` each surface the page holds as `{region, at, validated}`, its
+  region and its path from the page (`[:regions, region, i]`, a pane's under its
+  container, spec/05 §5.1), `persistent` the names of the persistent regions, and `engine` the page's derived sources' engine, or `nil`.
   Answers `{:ok, graph}`, or `{:error, faults}`: each cycle, `{:cycle, nodes}`, its nodes
   in order from the first and back to it, at the `from` of the first mirror in it.
   """
   @spec new(
-          [{String.t(), non_neg_integer(), Macaw.Surface.Validated.t()}],
+          [{String.t(), [term(), ...], Macaw.Surface.Validated.t()}],
           Enumerable.t(),
           Engine.t() | nil
         ) ::
           {:ok, t()} | {:error, [Fault.t(), ...]}
   def new(indexed, persistent, engine) do
     persistent = MapSet.new(persistent)
-    places = Map.new(indexed, fn {region, i, v} -> {v.surface.name, {region, i}} end)
+    places = Map.new(indexed, fn {_region, at, v} -> {v.surface.name, at} end)
     derived = if engine, do: engine.derived |> Map.keys() |> Enum.map(&hd/1), else: []
 
     surface_homes =
@@ -417,8 +418,7 @@ defmodule Macaw.Page.Graph do
     |> Enum.zip(tl(cycle))
     |> Enum.find_value(fn
       {{:export, _, _}, {:state, surface, name}} ->
-        {region, i} = Map.fetch!(places, surface)
-        [:regions, region, i, :state, name, :from]
+        Map.fetch!(places, surface) ++ [:state, name, :from]
 
       _other ->
         nil

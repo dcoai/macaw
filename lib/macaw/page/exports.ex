@@ -38,15 +38,15 @@ defmodule Macaw.Page.Exports do
 
   @doc false
   # Every mirror's fault on the page, by path from the page.
-  @spec faults([{String.t(), non_neg_integer(), Macaw.Surface.Validated.t()}], [String.t()]) ::
+  @spec faults([{String.t(), [term(), ...], Macaw.Surface.Validated.t()}], [String.t()]) ::
           [Fault.t()]
   def faults(indexed, on_page) do
     by_name = Map.new(indexed, fn {_region, _i, v} -> {v.surface.name, v} end)
 
-    for {region, i, v} <- indexed,
+    for {_region, at, v} <- indexed,
         {name, %{from: {:export, surface, export}} = mirror} <- Enum.sort(v.state),
         reason <- judged(resolve(by_name, on_page, surface, export), mirror, surface, export),
-        do: {[:regions, region, i, :state, name, :from], reason}
+        do: {at ++ [:state, name, :from], reason}
   end
 
   defp judged(:unjudged, _mirror, _surface, _export), do: []

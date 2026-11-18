@@ -10,6 +10,7 @@ defmodule Macaw.Builtin do
     * `Macaw.Builtin.Meter`, `"macaw.meter"`: one number against its range.
     * `Macaw.Builtin.Record`, `"macaw.record"`: one row as a definition list.
     * `Macaw.Builtin.Feed`, `"macaw.feed"`: time-ordered rows, newest first.
+    * `Macaw.Builtin.Tabs`, `"macaw.tabs"`: a container of panes, one shown at a time.
   """
 
   @doc "The package's members."
@@ -21,6 +22,7 @@ defmodule Macaw.Builtin do
       Macaw.Builtin.Stat,
       Macaw.Builtin.Meter,
       Macaw.Builtin.Record,
-      Macaw.Builtin.Feed
+      Macaw.Builtin.Feed,
+      Macaw.Builtin.Tabs
     ]
 end

@@ -17,7 +17,10 @@ defmodule Macaw.Surface.Cell do
       actions, and `[]` for none;
     * `exports`, its own state it makes public (spec/03 §5.1): a map of an export's name
       to one of its parameters, whose per-cell state `<cell>.<param>` the surface exports
-      under that name; `%{}` by default.
+      under that name; `%{}` by default;
+    * `panes`, a container's panes in order (spec/05 §5.1), each `%{name:, label:,
+      surface:}`: the value of its `open` that shows it, the text naming it, and the
+      surface it shows by name; `nil`, the default, for a cell that isn't a container.
 
   A setting, a request param or a slot's source may be `{:state, name}`, a binding to a
   state source (spec/03 §1.4), its name read as its spelling.
@@ -37,7 +40,8 @@ defmodule Macaw.Surface.Cell do
             source: nil,
             place: nil,
             actions: nil,
-            exports: %{}
+            exports: %{},
+            panes: nil
 
   @typedoc "Where a cell sits, as its layout reads it: `%{x, y, w, h}` on the grid."
   @type place :: term()
@@ -56,6 +60,9 @@ defmodule Macaw.Surface.Cell do
           params: map()
         }
 
+  @typedoc "A container's pane (spec/05 §5.1): its name, its label and its surface's name."
+  @type pane :: %{name: String.t(), label: String.t(), surface: String.t()}
+
   @type t :: %__MODULE__{
           component: String.t(),
           kind: Macaw.Component.kind() | nil,
@@ -64,7 +71,8 @@ defmodule Macaw.Surface.Cell do
           source: slot() | nil,
           place: place() | nil,
           actions: [action()] | nil,
-          exports: %{String.t() => String.t()}
+          exports: %{String.t() => String.t()},
+          panes: [pane(), ...] | nil
         }
 
   @keys [
@@ -77,8 +85,10 @@ defmodule Macaw.Surface.Cell do
     :params,
     :place,
     :actions,
-    :exports
+    :exports,
+    :panes
   ]
+  @pane_keys [:name, :label, :surface]
   @action_keys [:on, :set, :value]
   @navigate_keys [:navigate, :params]
   @slot_keys [:source, :fields, :params]
@@ -114,6 +124,7 @@ defmodule Macaw.Surface.Cell do
     {place, p} = place(Map.get(attrs, :place), layout)
     {actions, a} = actions(Map.get(attrs, :actions))
     {exports, e} = Macaw.Surface.Exports.new(Map.get(attrs, :exports, %{}), [:exports], false)
+    {panes, pa} = panes(Map.get(attrs, :panes))
 
     cell = %__MODULE__{
       component: component,
@@ -123,10 +134,11 @@ defmodule Macaw.Surface.Cell do
       source: source,
       place: place,
       actions: actions,
-      exports: exports
+      exports: exports,
+      panes: panes
     }
 
-    answer(unknown ++ c ++ k ++ s ++ sl ++ so ++ p ++ a ++ e, cell)
+    answer(unknown ++ c ++ k ++ s ++ sl ++ so ++ p ++ a ++ e ++ pa, cell)
   end
 
   def new(_other, _layout), do: {:error, [{[], {:type, :map}}]}
@@ -377,6 +389,65 @@ defmodule Macaw.Surface.Cell do
       spelled when is_binary(spelled) and spelled != "" -> {spelled, []}
       _other -> {nil, [{path, {:type, :name}}]}
     end
+  end
+
+  # A container's panes (spec/05 §5.1): their shape, here, every fault at once; whether
+  # the cell is a container, and the surfaces they show, are validation's and the page's.
+  defp panes(nil), do: {nil, []}
+
+  defp panes([_ | _] = panes) do
+    {built, faults, _names} =
+      panes
+      |> Enum.with_index()
+      |> Enum.reduce({[], [], MapSet.new()}, fn {given, i}, {acc, faults, names} ->
+        {pane, more} = pane(given, [:panes, i])
+
+        cond do
+          more != [] ->
+            {acc, faults ++ more, names}
+
+          MapSet.member?(names, pane.name) ->
+            {acc, faults ++ [{[:panes, i, :name], {:duplicate, pane.name}}], names}
+
+          true ->
+            {acc ++ [pane], faults, MapSet.put(names, pane.name)}
+        end
+      end)
+
+    {built, faults}
+  end
+
+  defp panes(_other), do: {nil, [{[:panes], {:type, {:list, :map}}}]}
+
+  defp pane(given, path) when is_list(given) do
+    if Keyword.keyword?(given) and given != [],
+      do: pane(Map.new(given), path),
+      else: {nil, [{path, {:type, :map}}]}
+  end
+
+  defp pane(%{} = given, path) when not is_struct(given) do
+    unknown = for key <- Map.keys(given), key not in @pane_keys, do: {path ++ [key], :unknown_key}
+    {name, n} = pane_name(Map.fetch(given, :name), path ++ [:name])
+    {surface, s} = pane_name(Map.fetch(given, :surface), path ++ [:surface])
+
+    {label, l} =
+      case Map.fetch(given, :label) do
+        :error -> {nil, [{path ++ [:label], :required}]}
+        {:ok, label} when is_binary(label) and label != "" -> {label, []}
+        {:ok, _other} -> {nil, [{path ++ [:label], {:type, :string}}]}
+      end
+
+    {%{name: name, label: label, surface: surface}, unknown ++ n ++ l ++ s}
+  end
+
+  defp pane(_other, path), do: {nil, [{path, {:type, :map}}]}
+
+  # A pane's name and its surface's are names, as a cell's and a surface's are.
+  defp pane_name(:error, path), do: {nil, [{path, :required}]}
+
+  defp pane_name({:ok, given}, path) do
+    spelled = Names.name(given)
+    if page_name?(spelled), do: {spelled, []}, else: {nil, [{path, {:type, :name}}]}
   end
 
   defp answer([], value), do: {:ok, value}
