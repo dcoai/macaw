@@ -49,6 +49,8 @@
       "macaw_data's delivery packed into its table, which fetch/2 does once (#381)",
     "Macaw.Data.Table.fold_column/4" =>
       "macaw_data's packed-column fold, which the built-ins read columns by (macaw_data#317)",
+    "Macaw.Data.Table.count_valid/2" =>
+      "macaw_data's count of a column's present values, which a count reading reads (#411)",
     "Macaw.Data.Source.Order.sort_with/4" =>
       "macaw_data's order over items read by a function, the status grid's row indexes",
     "Macaw.Data.Source.Finish.ceiling/2" => "macaw_data's ceiling rule",

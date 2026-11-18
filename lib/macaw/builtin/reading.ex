@@ -67,13 +67,16 @@ defmodule Macaw.Builtin.Reading do
   end
 
   # Rows come newest first when the order was answered, whoever answered it. The field is
-  # read from the delivery's packed table (#381): `latest` its first row's value alone, every
-  # other statistic its present values folded from the column, which come newest last, as
-  # `delta` reads them, and are put back in row order for the rest.
+  # read from the delivery's packed table (#381): `latest` its first row's value alone,
+  # `count` its present values counted from the column's validity, listing none (#411),
+  # every other statistic its present values folded from the column, which come newest
+  # last, as `delta` reads them, and are put back in row order for the rest.
   defp read(reduce, _table, _field, nil) when reduce in @ordered, do: :needs_time
 
   defp read("latest", table, field, _time),
     do: {:ok, table |> Table.slice(0, 1) |> Table.fold_column(field, nil, fn v, _ -> v end)}
+
+  defp read("count", table, field, _time), do: {:ok, Table.count_valid(table, field) || 0}
 
   defp read(reduce, table, field, _time) do
     readings = Table.fold_column(table, field, [], &reading/2) || []
@@ -86,13 +89,10 @@ defmodule Macaw.Builtin.Reading do
   defp reading(nil, readings), do: readings
   defp reading(value, readings), do: [value | readings]
 
+  defp statistic(_reduce, []), do: {:ok, nil}
+
   defp statistic(reduce, readings) do
-    cond do
-      reduce == "count" -> Ops.aggregate(readings, "count")
-      readings == [] -> {:ok, nil}
-      true -> Ops.aggregate(readings, reduce)
-    end
-    |> case do
+    case Ops.aggregate(readings, reduce) do
       {:ok, _number} = answer -> answer
       {:error, _faults} -> :no_rows
     end

@@ -206,6 +206,26 @@ defmodule Macaw.PackedReadsTest do
     end
   end
 
+  @tag verifies: "stat-count-packed"
+  test "a count over 100,000 packed rows counts the present values, listing none of them" do
+    values = for i <- 1..100_000, do: if(rem(i, 10) == 0, do: nil, else: i * 1.0)
+    packed = Delivery.new!(Macaw.Data.Table.new!([{"ms", :number, values}]))
+    opts = [bindings: %{"rows" => %{"value" => "ms"}}, deliveries: %{"rows" => packed}]
+    context = Renders.assigns(Macaw.Builtin.Stat, opts).context
+    count = fn -> Macaw.Builtin.Reading.value(packed, context, "count") end
+
+    {words, answer} = Work.words(count)
+    assert answer == Macaw.Data.Ops.aggregate(Enum.reject(values, &is_nil/1), "count")
+    assert answer == {:ok, 90_000}
+    # Measured 2026-11-18: 748,403 words listing the column's values; 254 counting them.
+    assert words <= 2_000, "a count of 100,000 rows allocated #{words} words"
+
+    {reductions, _answer} = Work.reductions(count)
+    # Measured 2026-11-18: 1,338,614 reductions listing them, 12,807 counting them; the
+    # bound is about twice it.
+    assert reductions <= 26_000, "a count of 100,000 rows cost #{reductions} reductions"
+  end
+
   # The record finds a row by identity through its schema's identity field.
   defp record_schema(opts) do
     schema =
