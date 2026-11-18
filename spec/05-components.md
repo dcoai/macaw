@@ -175,17 +175,17 @@ the tabs' stylesheet has a rule for every class they emit, every color a theme p
 
 ### 5.7 The drawer {#components-drawer}
 
-<!-- surfex: deferred #393: the drawer, the accordion and the split -->
-
 `Macaw.Builtin.Drawer`, registered as `"macaw.drawer"` in `Macaw.Builtin`, of kind `:container`, `:pure`, a `Macaw.Container`: one pane behind a toggle, as a [disclosure](https://www.w3.org/WAI/ARIA/apg/patterns/disclosure/) or a non-modal [dialog](https://www.w3.org/WAI/ARIA/apg/patterns/dialog-modal/).
 - **Parameters:** `label` (text, `"Details"`), the drawer's name, the toggle's text; `open` (text, `""`, bindable), the pane's name when open, `""` when closed; `as` (category `"disclosure"` or `"dialog"`, `"disclosure"`), its pattern.
 - **Declarations:** no slots; the event `"open"` and its default action (§5.3); `observes: [:activate]`. **Panes:** exactly one; it shows it when `open` names it.
 - **Markup:** a `<div class="mw-drawer">`; a `<button type="button" class="mw-drawer-toggle">` of its label, its id `Context.id/2` of `toggle`, `aria-expanded` whether the pane shows, `aria-controls` the panel's id, and the event `open` with `%{"open" => pane}` when closed and `%{"open" => ""}` when open, or a link for it; then the panel, its id `panel-<pane>`: as a disclosure a `<div class="mw-drawer-panel" role="region">` named by `aria-labelledby` the toggle; as a dialog a `<dialog class="mw-drawer-panel">` named by `aria-labelledby` the toggle, with the `open` attribute when shown and a close `<button type="button">` emitting `open` with `""` first in it. The panel holds the pane's markup when shown, and is empty and `hidden` when not. Escape closing the dialog is the client's.
 - **Stylesheet:** `Macaw.Builtin.Drawer.stylesheet/0` at `stylesheet_path/0`, as the tabs'. **It passes the kit.**
 
-### 5.8 The accordion {#components-accordion}
+```test:drawer-markup
+the drawer renders a toggle that expands and controls its panel, emitting open with the pane when closed and empty when open; open, the panel holds the pane, closed it is empty and hidden; as a dialog the panel is a dialog named by the toggle with a close button; a count other than one pane is a fault; socketless with links the toggle is a link; it passes the component kit
+```
 
-<!-- surfex: deferred #393: the drawer, the accordion and the split -->
+### 5.8 The accordion {#components-accordion}
 
 `Macaw.Builtin.Accordion`, registered as `"macaw.accordion"` in `Macaw.Builtin`, of kind `:container`, `:pure`, a `Macaw.Container`: the [WAI-ARIA accordion pattern](https://www.w3.org/WAI/ARIA/apg/patterns/accordion/), one pane open at a time.
 - **Parameters:** `label` (text, `"Sections"`), its name; `open` (text, `""`, bindable), the pane open, `""` for none.
@@ -193,15 +193,21 @@ the tabs' stylesheet has a rule for every class they emit, every color a theme p
 - **Markup:** a `<div class="mw-accordion" role="group">` named by `aria-label`; per pane, a heading at the context's level (`Context.heading/2`) of class `mw-accordion-heading` holding a `<button type="button">` of its label, its id `head-<pane>`, `aria-expanded` whether it shows and `aria-controls` its panel, emitting `open` with `%{"open" => pane}` when closed and `""` when open, or a link for it; then its panel, a `<div role="region" class="mw-accordion-panel">`, its id `panel-<pane>`, named by `aria-labelledby` its button, holding the pane's markup when shown and empty and `hidden` when not. Buttons, not `<details>`: the server must know which pane opens, since a closed one isn't rendered (§5.2). In `:print` and `:neutral` every panel shows.
 - **Stylesheet:** `Macaw.Builtin.Accordion.stylesheet/0` at `stylesheet_path/0`, as the tabs'. **It passes the kit.**
 
+```test:accordion-markup
+the accordion renders a named group of headings at the context's level, each a button expanding and controlling its panel; the open pane's panel holds it and the others are empty and hidden; opening one closes the other; print shows every panel; it passes the component kit
+```
+
 ### 5.9 The split {#components-split}
 
-<!-- surfex: deferred #393: the drawer, the accordion and the split -->
-
 `Macaw.Builtin.Split`, registered as `"macaw.split"` in `Macaw.Builtin`, of kind `:container`, `:pure`, a `Macaw.Container`: two panes side by side or stacked, with a [separator](https://www.w3.org/WAI/ARIA/apg/patterns/windowsplitter/) between them and a disclosure collapsing the second.
-- **Parameters:** `label` (text, `"Split view"`), its name; `orientation` (category `"horizontal"` or `"vertical"`, `"horizontal"`), side by side or stacked; `position` (number, `50`, bindable), the first pane's share in percent, drawn at the nearest step of 10 from 10 to 90; `open` (category `"both"` or `"first"`, `"both"`, bindable), whether the second pane shows.
+- **Parameters:** `label` (text, `"Split view"`), its name; `orientation` (category `"horizontal"` or `"vertical"`, `"horizontal"`), side by side or stacked; `position` (number, `50`, bindable), the first pane's share in percent, drawn at the nearest step of 10 from 10 to 90 (`Macaw.Builtin.Split.step/1`); `open` (category `"both"` or `"first"`, `"both"`, bindable), whether the second pane shows.
 - **Declarations:** no slots; the event `"open"` and its default action (§5.3); `observes: [:activate]`. **Panes:** exactly two; it shows both for `"both"` and the first for `"first"`.
 - **Markup:** a `<div class="mw-split mw-split-<orientation> mw-split-<step>" role="group">` named by `aria-label`, `<step>` the drawn position (`mw-split-50`), placed by classes and never inline style; the first pane's `<div role="region" class="mw-split-pane">`, its id `panel-<first>`, named by `aria-label` its label; a `<div role="separator" class="mw-split-separator">` with `aria-orientation` the separator's own (`vertical` between panes side by side), `aria-valuenow` the drawn position, `aria-valuemin="10"`, `aria-valuemax="90"`, `aria-controls` the first pane, a name and `tabindex="0"`, focusable as a window splitter is; a `<button type="button" class="mw-split-toggle">` naming the second pane, `aria-expanded` whether it shows and `aria-controls` its panel, emitting `open` with `"first"` when both show and `"both"` when collapsed, or a link for it; then the second pane's region, its id `panel-<second>`, empty and `hidden` when collapsed. Moving the separator by key or pointer, emitting a change of `position`, is the client's.
 - **Stylesheet:** `Macaw.Builtin.Split.stylesheet/0` at `stylesheet_path/0`, with a rule per orientation and step. **It passes the kit.**
+
+```test:split-markup
+the split renders its two panes as named regions with a separator between, valued at the drawn position in steps of 10 and placed by class; its toggle expands and controls the second pane, collapsing it to empty and hidden; a count other than two is a fault; it passes the component kit
+```
 
 ### 5.10 The Scene {#components-scene}
 

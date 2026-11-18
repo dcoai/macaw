@@ -261,7 +261,11 @@ defmodule Macaw.FeedTest do
           {"macaw.meter", source: "s", settings: %{"max" => 10}, fields: %{"value" => "n"}},
           {"macaw.record", source: "g", settings: %{"identity" => "a"}},
           {"macaw.feed", source: "s", fields: %{"title" => "what"}},
-          {"macaw.tabs", panes: [%{name: "one", label: "One", surface: "elsewhere"}]}
+          {"macaw.tabs", panes: [%{name: "one", label: "One", surface: "elsewhere"}]},
+          {"macaw.drawer", panes: [%{name: "d", label: "D", surface: "elsewhere"}]},
+          {"macaw.accordion", panes: [%{name: "a", label: "A", surface: "elsewhere"}]},
+          {"macaw.split",
+           panes: [%{name: "l", label: "L", surface: "x"}, %{name: "r", label: "R", surface: "y"}]}
         ]
       )
 
@@ -269,7 +273,7 @@ defmodule Macaw.FeedTest do
     names = for {name, _} <- Registry.components(Registry.new!([Macaw.Builtin])), do: name
 
     assert Enum.sort(names) ==
-             ~w(macaw.feed macaw.meter macaw.record macaw.stat macaw.status_grid macaw.table macaw.tabs)
+             ~w(macaw.accordion macaw.drawer macaw.feed macaw.meter macaw.record macaw.split macaw.stat macaw.status_grid macaw.table macaw.tabs)
 
     for mode <- [:live, :socketless, :neutral, :print] do
       html =

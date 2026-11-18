@@ -190,18 +190,22 @@ time, with each default made explicit.
 A **registry** lists the components and layouts a host allows its documents to use. It's
 closed by default: a component is only available when its package is listed. The core's
 built-in components (the feed, the meter, the record, the stat, the status grid, the
-table and the tabs) are the package `Macaw.Builtin`, which a registry built from a configuration
-always holds, whatever the configuration lists. With none, it is the built-in registry,
-the one `show/2` uses when it is given no `registry:`:
+table, and the containers: tabs, drawer, accordion and split) are the package
+`Macaw.Builtin`, which a registry built from a configuration always holds, whatever
+the configuration lists. With none, it is the built-in registry, the one `show/2` uses
+when it is given no `registry:`:
 
 ```elixir
 registry = Macaw.Registry.from_config!([])
 
 Macaw.Registry.components(registry)
 #=> [
+#      {"macaw.accordion", Macaw.Builtin.Accordion},
+#      {"macaw.drawer", Macaw.Builtin.Drawer},
 #      {"macaw.feed", Macaw.Builtin.Feed},
 #      {"macaw.meter", Macaw.Builtin.Meter},
 #      {"macaw.record", Macaw.Builtin.Record},
+#      {"macaw.split", Macaw.Builtin.Split},
 #      {"macaw.stat", Macaw.Builtin.Stat},
 #      {"macaw.status_grid", Macaw.Builtin.StatusGrid},
 #      {"macaw.table", Macaw.Builtin.Table},

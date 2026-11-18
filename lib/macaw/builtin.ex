@@ -11,6 +11,9 @@ defmodule Macaw.Builtin do
     * `Macaw.Builtin.Record`, `"macaw.record"`: one row as a definition list.
     * `Macaw.Builtin.Feed`, `"macaw.feed"`: time-ordered rows, newest first.
     * `Macaw.Builtin.Tabs`, `"macaw.tabs"`: a container of panes, one shown at a time.
+    * `Macaw.Builtin.Drawer`, `"macaw.drawer"`: one pane behind a toggle.
+    * `Macaw.Builtin.Accordion`, `"macaw.accordion"`: panes as disclosures, one open at a time.
+    * `Macaw.Builtin.Split`, `"macaw.split"`: two panes with a separator between.
   """
 
   @doc "The package's members."
@@ -23,6 +26,9 @@ defmodule Macaw.Builtin do
       Macaw.Builtin.Meter,
       Macaw.Builtin.Record,
       Macaw.Builtin.Feed,
-      Macaw.Builtin.Tabs
+      Macaw.Builtin.Tabs,
+      Macaw.Builtin.Drawer,
+      Macaw.Builtin.Accordion,
+      Macaw.Builtin.Split
     ]
 end
