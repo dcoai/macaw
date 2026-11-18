@@ -77,15 +77,17 @@ defmodule Macaw.MixProject do
       # The data model, sources, deliveries and finishing (spec/00 §4).
       # git until macaw_data releases the packed-column reads the built-ins render from
       # (`Table.packed/2`, `fold_column/4`, `Order.sort_with/4`, its spec/01 §1.1.6,
-      # macaw_data#317, #343, for #381) and the fault for rows with no names (macaw_data#357,
-      # for #406); Hex ~> then. Pinned to its main by commit; CI fetches it with the job's
-      # token, which macaw_data's job token allowlist must name this project for.
+      # macaw_data#317, #343, for #381), the fault for rows with no names (macaw_data#357,
+      # for #406) and the engine's pulse answering what ran and changed (`Engine.pulse/2`, its
+      # spec/02 §8.2, macaw_data#365, for #415); Hex ~> then. Pinned to its main by commit; CI
+      # fetches it with the job's token, which macaw_data's job token allowlist must name this
+      # project for.
       {
         :macaw_data,
         # macaw_component asks for Hex macaw_data ~> 0.18.0, which a git dependency cannot
         # satisfy; main is 0.18.0 and the packed reads, so this one serves both.
         git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_data.git",
-        ref: "b40b81b08fce8acff7967a5ab01e2004d8e7ec78",
+        ref: "f409d4d0e5f6c9cf8f3e268062254fc03b1d2ed3",
         override: true
       },
       # The component contract (spec/00 §4). git until macaw_component releases the

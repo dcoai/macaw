@@ -829,7 +829,7 @@ a page of two surfaces, an export, a mirror and a derived source builds a graph 
   - `changed` is `%{states: %{surface => names}, derived: names, dropped: faults}`: each surface's changed names since the last pulse, in name order, what `Macaw.State.affected/2` takes to say what to fetch and render again; the derived sources whose answers changed, whose readers fetch again; and each mirror value refused, at `[:states, surface, :state, name]`.
 - **A derived source reads an export** as a delivery of one row, `%{export => value}`, no rows while it is `nil`, of the type of the state it names. The standard states have no such type, so an input naming an export of `selection` or `window` is `{:standard_export, surface, export}` at `[:derived, name, :from, i]` from validation.
 - **Computing is separate from rendering.** A pulse takes no visibility: a hidden surface's mirrors and the derived sources it feeds compute as any others, a closed pane's among them ([05 §5.2](05-components.md#components-panes-render)), and only its rendering, the host's, waits.
-- **What it costs is what changed.** A pulse runs the marked nodes and their changed readers only, so an event whose result reaches one mirror costs the same on a page of two surfaces and one of two hundred. The engine's run, when a derived input changed, is the engine's (macaw_data spec/02 §8.2).
+- **What it costs is what changed.** A pulse runs the marked nodes and their changed readers only, so an event whose result reaches one mirror costs the same on a page of two surfaces and one of two hundred. The engine's run, when a derived input changed, is the engine's (macaw_data spec/02 §8.2). **Its bookkeeping is what it runs** (#415): each export's schema, and which exports a derived source reads, are built once in `new/3`; the engine is shown only the deliveries that changed since the last pulse, and its pulse's answer (`Engine.pulse/2`) says which derived sources ran and which answers changed, so no pulse reads every source's runs or outputs; and each changed source's `Macaw.Data.Derived.Output` is kept, so `sources/2` serves them with no engine read.
 - **Reading it:** **`states/1`** each surface's state by name; **`sources(pulse, sources)`** the host's sources with each derived source's current answer beside them, what a surface fetches and renders with; **`last/1`** the nodes the last pulse ran, in the order it ran them; **`runs/1`** how many times each node has run; and **`provenance(pulse, node)`** the graph's provenance (§6.5), each edge with `value`, the value at its `from` now.
 
 ```test:dag-page-shared
@@ -846,6 +846,10 @@ a surface no host renders still computes: its mirror takes the export's value an
 
 ```test:dag-pulse-cost
 a pulse whose event reaches one mirror costs the same reductions on a page of two surfaces and of two hundred, within a bound, per changed node
+```
+
+```test:dag-pulse-bookkeeping
+a pulse of one changed export costs the same reductions on a page of 5 exports and derived sources and one of 50, and sources/2 over 50 derived sources costs a merge; over generated pages and changes, every pulse's ran, changed, runs and answers are those read from the engine's runs and outputs around a push of every delivery
 ```
 
 ```test:dag-pulse-provenance

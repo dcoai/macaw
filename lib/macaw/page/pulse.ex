@@ -33,8 +33,10 @@ defmodule Macaw.Page.Pulse do
             due: nil,
             debounce: 250,
             engine: nil,
+            inputs: %{},
             deliveries: %{},
-            schemas: %{},
+            pending: {%{}, %{}},
+            outputs: %{},
             derived_marked?: false,
             derived: [],
             runs: %{},
@@ -85,6 +87,7 @@ defmodule Macaw.Page.Pulse do
               do: {{name, state}, source.type}
 
         exports = for {:export, _, _} = node <- graph.order, do: node
+        derived = for {:derived, name} <- graph.order, do: name
         now = Keyword.get(opts, :now, 0)
 
         pulse = %__MODULE__{
@@ -93,7 +96,9 @@ defmodule Macaw.Page.Pulse do
           types: types,
           debounce: Keyword.get(opts, :debounce, 250),
           engine: graph.engine,
-          derived: for({:derived, name} <- graph.order, do: name),
+          inputs: inputs(graph, types, exports),
+          outputs: outputs(%{}, graph.engine, derived),
+          derived: derived,
           derived_marked?: graph.engine != nil
         }
 
@@ -104,6 +109,21 @@ defmodule Macaw.Page.Pulse do
 
       faults ->
         {:error, faults}
+    end
+  end
+
+  # Each export some derived source reads, by its node, built once: the key the engine
+  # reads it by and its one-field schema, of the type of the state it names. An export no
+  # derived source reads is left out, so a pulse asks only whether its node is held.
+  defp inputs(%Graph{engine: nil}, _types, _exports), do: %{}
+
+  defp inputs(graph, types, exports) do
+    for {:export, surface, name} = node <- exports,
+        Enum.any?(Graph.readers(graph, node), &match?({:input, _}, &1.via)),
+        into: %{} do
+      [%{from: {:state, ^surface, path}, via: :export}] = Map.fetch!(graph.inputs, node)
+      {:ok, schema} = Schema.new(%{name => %{type: Map.fetch!(types, {surface, path})}})
+      {node, {surface <> "." <> name, schema}}
     end
   end
 
@@ -223,11 +243,11 @@ defmodule Macaw.Page.Pulse do
   @spec deliver(t(), map(), map(), integer()) :: t()
   def deliver(%__MODULE__{engine: nil} = pulse, _deliveries, _schemas, _now), do: pulse
 
-  def deliver(%__MODULE__{} = pulse, deliveries, schemas, now) do
+  def deliver(%__MODULE__{pending: {held, held_schemas}} = pulse, deliveries, schemas, now) do
     %{
       pulse
       | deliveries: Map.merge(pulse.deliveries, deliveries),
-        schemas: Map.merge(pulse.schemas, schemas),
+        pending: {Map.merge(held, deliveries), Map.merge(held_schemas, schemas)},
         derived_marked?: true,
         due: pulse.due || now + pulse.debounce
     }
@@ -367,48 +387,62 @@ defmodule Macaw.Page.Pulse do
     path
   end
 
-  # An export a derived source reads is a delivery of one row, `%{export => value}`.
-  defp deliver_export(%{engine: nil} = pulse, _node, _value), do: pulse
+  # An export a derived source reads is a delivery of one row, `%{export => value}`, under
+  # the schema `new/3` built for it, held for the engine's next push.
+  defp deliver_export(pulse, node, value) do
+    case Map.fetch(pulse.inputs, node) do
+      {:ok, {key, schema}} ->
+        {:export, _surface, name} = node
+        rows = if value == nil, do: [], else: [%{name => value}]
+        {:ok, delivery} = Delivery.new(rows)
+        {held, held_schemas} = pulse.pending
 
-  defp deliver_export(pulse, {:export, surface, name} = node, value) do
-    if Enum.any?(Graph.readers(pulse.graph, node), &match?({:input, _}, &1.via)) do
-      key = surface <> "." <> name
-      rows = if value == nil, do: [], else: [%{name => value}]
-      {:ok, delivery} = Delivery.new(rows)
-      path = exported(pulse, surface, name)
-      type = Map.fetch!(pulse.types, {surface, path})
-      {:ok, schema} = Schema.new(%{name => %{type: type}})
+        %{
+          pulse
+          | deliveries: Map.put(pulse.deliveries, key, delivery),
+            pending: {Map.put(held, key, delivery), Map.put(held_schemas, key, schema)},
+            derived_marked?: true
+        }
 
-      %{
+      :error ->
         pulse
-        | deliveries: Map.put(pulse.deliveries, key, delivery),
-          schemas: Map.put(pulse.schemas, key, schema),
-          derived_marked?: true
-      }
-    else
-      pulse
     end
   end
 
   # The engine's pulse, when anything it reads changed: its own ranked run, each derived
-  # source once, an unchanged answer marking nothing (macaw_data spec/02 §8.2).
+  # source once, an unchanged answer marking nothing (macaw_data spec/02 §8.2). The engine
+  # is shown only the deliveries held since the last pulse, keeping the rest as last shown,
+  # and answers what ran and what changed, so the pulse costs what it ran. Each changed
+  # source's `Output` is cached for `sources/2`.
   defp derived(%{derived_marked?: false} = pulse, _now), do: {pulse, [], []}
 
-  defp derived(pulse, now) do
-    before = Engine.outputs(pulse.engine)
-    runs = Engine.runs(pulse.engine)
-    engine = pulse.engine |> Engine.push(pulse.deliveries, pulse.schemas, now) |> Engine.run(now)
-    after_runs = Engine.runs(engine)
-    outputs = Engine.outputs(engine)
+  defp derived(%{pending: {deliveries, schemas}} = pulse, now) do
+    {engine, answer} =
+      pulse.engine |> Engine.push(deliveries, schemas, now) |> Engine.pulse(now)
 
-    changed = for {[name], out} <- outputs, Map.get(before, [name]) !== out, do: name
-    ran = for {[name], n} <- after_runs, n > Map.fetch!(runs, [name]), do: {:derived, name}
+    ran = for [name] <- answer.ran, do: {:derived, name}
+    changed = for [name] <- answer.changed, do: name
+    runs = Enum.reduce(ran, pulse.runs, &Map.update(&2, &1, 1, fn n -> n + 1 end))
 
-    runs =
-      Enum.reduce(ran, pulse.runs, &Map.update(&2, &1, 1, fn n -> n + 1 end))
+    {%{
+       pulse
+       | engine: engine,
+         pending: {%{}, %{}},
+         outputs: outputs(pulse.outputs, engine, changed),
+         derived_marked?: false,
+         runs: runs
+     }, Enum.sort(changed), Enum.sort_by(ran, &{Map.fetch!(pulse.graph.ranks, &1), &1})}
+  end
 
-    {%{pulse | engine: engine, derived_marked?: false, runs: runs}, Enum.sort(changed),
-     Enum.sort_by(ran, &{Map.fetch!(pulse.graph.ranks, &1), &1})}
+  # Each named derived source's `Output` over its last good answer, as `sources/2` serves
+  # it, put into the cache.
+  defp outputs(outputs, nil, _names), do: outputs
+
+  defp outputs(outputs, engine, names) do
+    Enum.reduce(names, outputs, fn name, outputs ->
+      {:ok, output} = Engine.source(engine, [name])
+      Map.put(outputs, name, {output, nil})
+    end)
   end
 
   # -- reading it --------------------------------------------------------------------------
@@ -422,14 +456,7 @@ defmodule Macaw.Page.Pulse do
   as a surface renders and fetches them (spec/03 §6.1).
   """
   @spec sources(t(), map()) :: map()
-  def sources(%__MODULE__{engine: nil}, sources), do: sources
-
-  def sources(%__MODULE__{engine: engine} = pulse, sources) do
-    for name <- pulse.derived, into: sources do
-      {:ok, output} = Engine.source(engine, [name])
-      {name, {output, nil}}
-    end
-  end
+  def sources(%__MODULE__{outputs: outputs}, sources), do: Map.merge(sources, outputs)
 
   @doc """
   The nodes the last pulse ran, in the order it ran them: the states and exports by rank,
@@ -463,6 +490,11 @@ defmodule Macaw.Page.Pulse do
 
   defp value(pulse, {:export, _, _} = node), do: Map.get(pulse.values, node)
   defp value(pulse, {:feed, name}), do: Map.get(pulse.deliveries, name)
-  defp value(%{engine: nil}, {:derived, _name}), do: nil
-  defp value(pulse, {:derived, name}), do: Map.get(Engine.outputs(pulse.engine), [name])
+
+  defp value(pulse, {:derived, name}) do
+    case Map.fetch(pulse.outputs, name) do
+      {:ok, {output, nil}} -> output.delivery
+      :error -> nil
+    end
+  end
 end

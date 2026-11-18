@@ -37,6 +37,8 @@
       "macaw_data's derived source read as a source, what a page's slot binds",
     "Macaw.Data.Derived.Engine.push/4" =>
       "macaw_data's engine shown its sources' deliveries, how a page's feeds mark",
+    "Macaw.Data.Derived.Output" =>
+      "macaw_data's derived source as a source, what a page pulse keeps for sources/2",
     "Macaw.Data.Parameter" => "macaw_data's parameter, the shape a page param takes",
     "Macaw.Data.Quantity.systems/0" =>
       "macaw_data's unit systems, the values the units preference takes",
