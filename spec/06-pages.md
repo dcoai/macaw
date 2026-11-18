@@ -575,6 +575,8 @@ a source error, a crashed fetch, a hung fetch, a capped or reduced delivery and 
 
 **`Macaw.Surface.cells/4`** of a validated surface, a list of its cells' names, `fetch/2`'s answer and `render/3`'s `env` answers the named cells as `cells/3` builds them, in the order named: `{:ok, [cell]}`, `cells/3`'s entry of each name. **What every cell is built from is built once for all of them,** so a runtime re-rendering the k cells an event affects judges the env, resolves the state and builds the link builder once, not k times. Only the named cells' entries of `fetched` are read. Its faults are `cells/3`'s, then `{[:names], {:unknown_cell, name}}` for each name no cell of the surface has, and `{[:names], {:type, :list}}` for names that aren't a list, never a raise. `cells/3` is `cells/4` over the reading order, and `cell/4` over one name. **What a cell's render reads that no env changes,** its instance id, its layout's classes and its context's `bindings` and `schemas`, is built once by `validate/3` into the validated surface, never per render.
 
+**`Macaw.Surface.values/3`** of a validated surface, `fetch/2`'s answer and `render/3`'s `env` answers each contained cell's value as `cells/3` builds it, `{:ok, %{name => value}}`, its faults `cells/3`'s. **A contained cell's value is built once per fetch:** without `values:`, every render runs its transitions again (init, each delivery, each bound setting, the selection, the size), so a host renders a fetch more than once by building `values/3` once and handing it as `values:`; each render is then the render without it, byte for byte, and runs no transition. The host holds the answer as it holds `fetched`, and a new fetch, a changed state or another env is a new `values/3`: macaw keeps no cache ([00 §4.4](00-overview.md#core-tests-state) rule 3).
+
 **`Macaw.Surface.chrome/2`** of a validated surface and an `env` is the surface's markup around its cells: `{:ok, %{open:, close:}}`, two safe values, the surface's `div`, its title at `heading_level:` and its layout's container, then their closing tags; a `heading_level:` that isn't one is its fault, and so is any key given twice, `{[key], :duplicate}` (§3.5). **`render/3` is defined over the two:** `open`, then each cell's `div` with its classes and its id around `module.render(kind, assigns)`, then `close`, so a runtime rendering each cell on its own writes `render/3`'s markup by construction ([macaw_live 01 §3](https://github.com/dcoai/macaw_live/blob/main/spec/01-processes.md#live-proc-render)).
 
 ```test:render-markup
@@ -605,6 +607,10 @@ over generated surfaces under the grid, stack and flow, in each mode, with links
 over generated surfaces and names, cells/4 is cells/3's entry of each name in the order named; an unknown name, names that aren't a list and cells/3's faults are values, never a raise; re-rendering k cells through cells/4 judges the env once, where k calls of cell/4 judge it k times
 ```
 
+```test:render-values-once
+values/3 is each contained cell's value cells/3 builds, over generated surfaces, and a render given it as values: is the render without it, byte for byte; such a render runs no init and costs fewer reductions; its faults are cells/3's, never a raise
+```
+
 ```test:render-cells-faults
 cells/3 and chrome/2 answer a missing now, a bad env value, a key given twice, values that aren't a map, a state they can't render at and a cell fetched lacks or holds in no shape as faults by key, never a raise
 ```
@@ -620,6 +626,8 @@ cells/3 and chrome/2 answer a missing now, a bad env value, a key given twice, v
 - `state:`, the surface's `%Macaw.State{}` ([03 §1.5](03-state.md#state-value)), or every state source at its initial value when not given. A state that isn't one is `{[:state], {:type, :state}}`, and a state of another surface is `{[:state], {:surface_mismatch, name}}`.
 
 It renders exactly what `validate/3` then `render/2` render, given the same `now`. **Its faults,** in order: a first argument that isn't a surface answers `new/1`'s; an `env` that can't show it answers every fault of the `env`, by its key: `{[:sources], :required}` or `{:type, :map}`, `{[:registry], {:type, :registry}}`, `{[:ceiling], :required}`, and a value that can't be used: `{[:ceiling], {:type, :pos_integer}}`, `{[:now], {:type, :time}}`, `{:type, :pos_number}` at `[:width]` or `[:row_height]`, `{[:timeout], {:type, :non_neg_integer}}`, a context's faults at `[:mode]`, `[:theme]` and `[:heading_level]`, a `links:` it can't use by key ([03 §3.3](03-state.md#state-persistence-links)), `{[:state], {:type, :state}}`, and `{[key], :duplicate}` for any key given twice, whichever entry is good (§3.5, #385); an `env` that isn't a keyword list is `{[], {:type, :keyword}}`; then validation's; then a state of another surface, `{[:state], {:surface_mismatch, name}}`, or, with no `state:`, `Macaw.State.new/2`'s faults (a `{:host, key}` initial the host hasn't given among them).
+
+**A hot path validates once.** `show/2` validates the surface on every call, so it is the convenience for a one-off: a host rendering a surface per request validates it once, when the document is loaded or changes, keeps the validated surface, and calls `render/2` per request, or `fetch/2` once and `render/3` for each render of that fetch, handing `values/3`'s answer as `values:` (§3.6).
 
 ```test:surface-show-registry
 show/2 given no registry validates against the built-in registry, equal to from_config([]), and builds no registry in the call

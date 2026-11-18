@@ -930,6 +930,24 @@ from a LiveView's `socket:`, chapter 10). `sources:` and `ceiling:` are required
 Splitting fetch from render lets you fetch once and render twice: say, a page and its
 printout.
 
+**A hot path validates once.** `show/2` validates the surface on every call, which is
+right for a one-off and wasted on a page served per request. Validate when the document is
+loaded or changes, keep the validated surface, and call `render/2` per request (or
+`fetch/2` once and `render/3` for each render of that fetch). A contained component's value
+is built by its transitions on every render; `Macaw.Surface.values/3` builds each one once
+from a fetch, and handed back as `values:` it saves every later render of that fetch the
+work, rendering the same markup. Every cell here is pure, so there is none to keep:
+
+```elixir
+fetched = Surface.fetch(validated, env)
+{:ok, values} = Surface.values(validated, fetched, env)
+values
+#=> %{}
+
+Surface.render(validated, fetched, [{:values, values} | env]) == Surface.render(validated, fetched, env)
+#=> true
+```
+
 **Headings follow the page's outline.** The title is an `h2` by default; give
 `heading_level: 3` when the surface sits under an `h2` of your page. Components' own
 headings go one level below the title, or at the title's level when the surface has no

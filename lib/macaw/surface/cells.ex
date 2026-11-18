@@ -48,6 +48,21 @@ defmodule Macaw.Surface.Cells do
 
   def cells(_validated, _names, _fetched, _env), do: {:error, [{[:names], {:type, :list}}]}
 
+  @doc false
+  @spec values(Validated.t(), map(), keyword()) ::
+          {:ok, %{String.t() => term()}} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def values(validated, fetched, env) do
+    with {:ok, cells} <- cells(validated, fetched, env) do
+      {:ok,
+       for(
+         %{name: name, assigns: assigns} <- cells,
+         Map.fetch!(validated.cells, name).declarations.isolation == :contained,
+         into: %{},
+         do: {name, assigns.value}
+       )}
+    end
+  end
+
   # Each named cell built from one judgment, every cell's faults at once.
   defp some(given, names) do
     built = Enum.map(names, &one(given, &1))

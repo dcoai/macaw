@@ -237,6 +237,65 @@ defmodule Macaw.SurfaceCellTest do
     assert shared <= 15_000, "10 cells cost #{shared} reductions through cells/4"
   end
 
+  @tag verifies: "render-values-once"
+  property "values/3 is each contained cell's value, and a render given it is the render without" do
+    check all(c <- case_gen(), max_runs: 100) do
+      {v, fetched, env} = setup_case(c)
+      # The values the generator hands are placeholders no component renders.
+      env = Keyword.delete(env, :values)
+      {:ok, cells} = Surface.cells(v, fetched, env)
+      assert {:ok, values} = Surface.values(v, fetched, env)
+
+      contained =
+        for cell <- cells, v.cells[cell.name].declarations.isolation == :contained, do: cell
+
+      assert Map.keys(values) |> Enum.sort() == contained |> Enum.map(& &1.name) |> Enum.sort()
+      for cell <- contained, do: assert(values[cell.name] == cell.assigns.value)
+
+      given = Keyword.put(env, :values, values)
+      {:ok, again} = Surface.cells(v, fetched, given)
+      assert Enum.map(again, &comparable/1) == Enum.map(cells, &comparable/1)
+
+      assert Surface.render(v, fetched, given) |> Phoenix.HTML.safe_to_string() ==
+               Surface.render(v, fetched, env) |> Phoenix.HTML.safe_to_string()
+    end
+  end
+
+  @tag verifies: "render-values-once"
+  test "a render given values/3 runs no transition, and costs less than one that builds them" do
+    {v, fetched, env} = wide(40)
+    env = Keyword.delete(env, :links)
+    {:ok, values} = Surface.values(v, fetched, env)
+    assert map_size(values) > 0
+    given = [{:values, values} | env]
+    init = {Macaw.Component, :init, :_}
+
+    {built, inits} = Calls.count(init, fn -> Surface.render(v, fetched, env) end)
+    {reused, none} = Calls.count(init, fn -> Surface.render(v, fetched, given) end)
+
+    assert Phoenix.HTML.safe_to_string(reused) == Phoenix.HTML.safe_to_string(built)
+    assert inits == map_size(values)
+    assert none == 0, "a render given values/3 ran init #{none} times"
+
+    plain = reductions(fn -> Surface.render(v, fetched, env) end)
+    held = reductions(fn -> Surface.render(v, fetched, given) end)
+    assert held < plain, "a render given values cost #{held} reductions, #{plain} without"
+    # Measured 2026-11-18: 72,670 reductions given values/3's answer, 76,978 without (most of
+    # this surface is pure cells); the bound is about twice it.
+    assert held <= 145_000, "a render given values cost #{held} reductions"
+  end
+
+  @tag verifies: "render-values-once"
+  test "values/3 answers cells/3's faults as values, never a raise" do
+    {v, fetched, env} = wide(10)
+
+    assert Surface.values(v, fetched, Keyword.delete(env, :now)) ==
+             {:error, [{[:now], :required}]}
+
+    assert Surface.values(v, fetched, [:x]) == {:error, [{[], {:type, :keyword}}]}
+    assert Surface.values(:x, fetched, env) == {:error, [{[:validated], {:type, :validated}}]}
+  end
+
   # A surface of `n` cells on the grid: one series over `lat`, the cell measured, and
   # `n - 1` others of every kind, a contained counter bound to the state among them.
   defp wide(n) do

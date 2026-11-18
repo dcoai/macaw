@@ -720,6 +720,18 @@ defmodule Macaw.Surface do
   defdelegate cell(validated, name, fetched, env), to: Macaw.Surface.Cells
 
   @doc """
+  Each contained cell's value as `cells/3` builds it (spec/06 §3.6): `{:ok, %{name =>
+  value}}`, its faults `cells/3`'s. Built from a fetch, it is what every render of that
+  fetch at that state gives the cell, so a host builds it once and passes it as `values:`,
+  and no render runs a cell's transitions (init, each delivery, each bound setting, the
+  selection, the size) again. The host holds it, as it holds `fetched`: macaw keeps no
+  cache. A new fetch, a changed state or another env is a new `values/3`.
+  """
+  @spec values(Macaw.Surface.Validated.t(), map(), keyword()) ::
+          {:ok, %{String.t() => term()}} | {:error, [Fault.t(), ...]}
+  defdelegate values(validated, fetched, env), to: Macaw.Surface.Cells
+
+  @doc """
   The cells named, as `cells/3` builds them (spec/06 §3.6): `{:ok, cells}`, `cells/3`'s
   entry of each name, in the order named. What every cell is built from (the env judged,
   the state resolved, the link builder, the cells' heading level) is built once for all of
@@ -773,6 +785,11 @@ defmodule Macaw.Surface do
   - `state:`, the surface's `%Macaw.State{}`, or every state source at its initial value
     when not given;
   - `links:`, `nil` unless given, or the host's links for a render with no socket.
+
+  It validates the surface on every call, so it is the convenience for a one-off. A hot
+  path validates once, when the document is loaded or changes, keeps the validated surface,
+  and calls `render/2` per request, or `fetch/2` once and `render/3` for each render of
+  that fetch with `values/3`'s answer as `values:`.
 
   A surface that isn't one answers its own faults. An env that can't show it answers every
   fault of the env, by its key: `{[:sources], :required}` (or `{:type, :map}`),

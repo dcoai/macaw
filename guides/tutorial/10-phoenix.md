@@ -319,6 +319,10 @@ library, sets security headers; it isn't required.)
 
 - **Building a registry per request.** Build it once, at boot, from your configuration
   (`MyApp.Boot.macaw!/0`), and pass it; a bad package fails there.
+- **Validating per request.** `show/2` validates on every call: fine for a one-off, wasted
+  on a page served per request. Validate when the document loads or changes, keep the
+  validated surface, and call `Macaw.Surface.render/2` per request (chapter 4,
+  "Rendering").
 - **No registry.** Without `registry:`, `show/2` validates against the built-in registry
   alone, so a document naming one of your components answers `:unknown_component`.
 - **No ceiling.** `show/2` answers `{:error, [{[:ceiling], :required}]}` without
