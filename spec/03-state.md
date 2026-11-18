@@ -322,7 +322,8 @@ end
 - **`Macaw.State.instance/1`**, of the params, answers the instance the payload names, `{:ok, instance}`, or `:error`. A runtime holding several surfaces routes an `"mw-event"` by it, reading no JSON itself, and `event/3` then reads the payload for the surface it names ([macaw_live 01 §5](https://github.com/dcoai/macaw_live/blob/main/spec/01-processes.md#live-proc-events)).
   - **Anything else is `:error`,** never a raise: params that aren't a map holding `"mw"`, a payload over 8 KiB (left unread), text that isn't JSON, a JSON value that isn't an object, and an `instance` missing or not a string.
   - **Whether the instance is a cell** of a surface is `event/3`'s to judge, so an instance no surface holds is still named.
-- **The wire is the edge, both ways** (macaw#292). JSON is the wire's representation, written only by macaw_component's `Client.event/3` and its client module's `emit` ([macaw_component 02 §8.3](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-client-events)) and read only by `event/3` and `instance/1`. An event `event/3` builds holds terms, never JSON spelling, so `apply/2` and everything after it see what they would see from Elixir.
+- **`Macaw.State.read/1`** routes as `instance/1` does and decodes the payload once: of the params `instance/1` answers `{:ok, instance}` for, it answers `{:ok, instance, read}`, and `:error` for the rest. `event/3` takes `read` in place of the params and answers as it answers for them, so a runtime routing among surfaces decodes each event's JSON once, never once to route and again to read.
+- **The wire is the edge, both ways** (macaw#292). JSON is the wire's representation, written only by macaw_component's `Client.event/3` and its client module's `emit` ([macaw_component 02 §8.3](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-client-events)) and read only by `event/3`, `instance/1` and `read/1`. An event `event/3` builds holds terms, never JSON spelling, so `apply/2` and everything after it see what they would see from Elixir.
   - **What arrives as it is:** a string, a number, a boolean and `null` (`nil`), and lists and objects of them; an object's keys are names, so no atom is made from them.
   - **What is read by where it goes,** one spelling for each type whose term JSON can't hold, the counterpart of macaw_component's encoding rule:
 
@@ -351,6 +352,10 @@ event/3 reads every value into its term at the edge: a window write's keys throu
 
 ```test:state-instance
 instance/1 reads the instance a payload names, the one event/3 reads; params without mw, a payload over 8 KiB, text that isn't JSON, a value that isn't an object and an instance missing or not a string are :error, never a raise, over generated payloads
+```
+
+```test:state-read
+read/1 answers the instance instance/1 answers and :error where it answers :error, and event/3 of the read answers as event/3 of the params, over generated payloads; routing and reading an event through read/1 decodes its JSON once
 ```
 
 ```test:state-event-indexed

@@ -57,6 +57,9 @@ defmodule Macaw.State do
     :instances
   ]
 
+  @typedoc "A wire payload `read/1` decoded, which `event/3` takes in place of the params."
+  @opaque read :: {:read, map()}
+
   @typedoc """
   A surface's state: `surface` its surface's name, `declared` its state sources by name,
   the declared and the per-cell ones (`Macaw.Surface.Validated`'s `state`), `values`
@@ -641,8 +644,11 @@ defmodule Macaw.State do
   It costs the event's cell, never the surface's others: it reads that cell's entry in the
   index the validated surface built once, `Macaw.Surface.Validated`'s `events`, so a runtime
   hands it the whole validated surface.
+
+  In place of the params it takes the payload `read/1` decoded, and answers what it answers
+  for the params they were read from, decoding nothing again.
   """
-  @spec event(Validated.t(), term(), DateTime.t()) ::
+  @spec event(Validated.t(), term() | read(), DateTime.t()) ::
           {:ok, Event.t()} | {:error, [Fault.t(), ...]}
   def event(%Validated{} = validated, params, %DateTime{} = now),
     do: Wire.event(validated, params, now)
@@ -664,6 +670,20 @@ defmodule Macaw.State do
   """
   @spec instance(term()) :: {:ok, String.t()} | :error
   def instance(params), do: Wire.named(params)
+
+  @doc """
+  The instance a wire payload names, as `instance/1` reads it, and the payload decoded:
+  `{:ok, instance, read}`, or `:error` for whatever `instance/1` answers `:error` for. A
+  runtime holding several surfaces routes by the instance and hands `read` to `event/3`, so
+  each event's JSON is decoded once (spec/03 §1.6).
+
+      iex> {:ok, "status-table_services", _read} =
+      ...>   Macaw.State.read(%{"mw" => ~s({"instance": "status-table_services", "name": "sort"})})
+      iex> Macaw.State.read(%{"mw" => "not json"})
+      :error
+  """
+  @spec read(term()) :: {:ok, String.t(), read()} | :error
+  def read(params), do: Wire.read(params)
 
   @doc false
   # The state a call renders at (spec/06 §3.5–§3.7): the one given, which must be of this

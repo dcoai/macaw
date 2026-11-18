@@ -59,16 +59,18 @@ defmodule Macaw.Registry do
     packages = Enum.uniq(packages)
     {layouts, layout_faults} = build_layouts(Keyword.get(opts, :layouts, []))
 
+    # Each package's entries and faults in package order, gathered in one pass.
     {entries, faults} =
-      Enum.reduce(packages, {[], []}, fn package, {entries, faults} ->
+      packages
+      |> Enum.map(fn package ->
         case Package.components(package) do
-          {:ok, components} ->
-            {entries ++ for(c <- components, do: {c.name, c.module, package}), faults}
-
-          {:error, own} ->
-            {entries, faults ++ for({path, reason} <- own, do: {[package | path], reason})}
+          {:ok, components} -> {for(c <- components, do: {c.name, c.module, package}), []}
+          {:error, own} -> {[], for({path, reason} <- own, do: {[package | path], reason})}
         end
       end)
+      |> Enum.unzip()
+
+    {entries, faults} = {Enum.concat(entries), Enum.concat(faults)}
 
     duplicates =
       for {name, [_, _ | _] = same} <-

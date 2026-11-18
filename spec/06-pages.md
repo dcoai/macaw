@@ -365,6 +365,7 @@ Cell names are names in the kernel's sense, unique within the surface (the map's
 - **Its faults** are at `[:cells, i | path]` until it has a name: an explicit name given again is `{:duplicate, name}` at `[:cells, i, :name]`, one that isn't a name `{:type, :name}` there, a cell with no name and no component `:required` at `[:cells, i, :component]`, and an entry that isn't a map `{:type, :map}` at `[:cells, i]`; a list none of whose entries can be named has only these faults. Once named, its faults are at `[:cells, name | path]` as a mapped cell's.
 - **Placement by order** (§3.3): with no `layout`, listed cells none of which has a place are laid out by `{:stack, order: names}`, the list's names in its order; listed cells all with a place are on the grid, as mapped ones are; a list placing some cells and not others is `:place_mixed` at `[:cells]`, never a guess, and no place is judged. A `:stack` or `:flow` named with no `order` takes the list's.
 - **The forms write the expanded document:** `to_map/1` and `to_json/1` write the map of cells and the layout with its order, so a stored surface never depends on a default that could change under it.
+- **Building costs work linear in the cells:** a host may build a surface per request, so a list's names, order and faults are gathered in one pass, each base's numbering resuming past the numbers it has taken, and whether a name is its base numbered is judged on its spelling with no pattern built per cell.
 
 ```test:cells-source
 a cell's source binds its one-slot component and validates and renders as the explicit binding, which Validated holds; a component with no slot or several is {:ambiguous_slot, slots}, source beside slots and fields or params without source are faults; the shorthand's source, fields and an unknown component are faults at the cell's own keys; it round-trips as itself through the map and JSON forms
@@ -372,6 +373,10 @@ a cell's source binds its one-slot component and validates and renders as the ex
 
 ```test:surface-list
 listed cells with no place expand to the explicit stack in the list's order, equal structs and equal map forms, and render in it; derived names are deterministic, numbered past every name taken, explicit names winning; a flow takes the list's order and placed cells a grid; a mixed list is :place_mixed, and every bad listed cell is a fault by path
+```
+
+```test:surface-build-cost
+a listed surface's names, order and faults are the one-at-a-time derivation's over generated lists, and building it costs reductions linear in its cells, 400 cells about four times 100; whether a name is numbered agrees with its pattern over generated names and compiles no regex
 ```
 
 ```test:cells-shape

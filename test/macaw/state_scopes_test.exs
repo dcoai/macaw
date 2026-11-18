@@ -306,6 +306,104 @@ defmodule Macaw.StateScopesTest do
     end
   end
 
+  @tag verifies: "state-read"
+  property "read/1 routes as instance/1 does, and event/3 of the read answers as of the params" do
+    {v, _s} = state()
+
+    check all(
+            instance <- one_of([constant("wall-t"), string(:printable, max_length: 8), term()]),
+            name <- one_of([constant("sort"), constant("select"), term()]),
+            value <-
+              one_of([
+                constant(%{"sort" => "v", "order" => "asc"}),
+                constant(%{"sort" => 7}),
+                constant(nil),
+                integer(),
+                string(:printable, max_length: 5)
+              ]),
+            text <- string(:printable, max_length: 20),
+            raw? <- boolean()
+          ) do
+      mw =
+        if raw?,
+          do: text,
+          else:
+            JSON.encode!(%{
+              "instance" => jsonable(instance),
+              "name" => jsonable(name),
+              "value" => value
+            })
+
+      params = %{"mw" => mw}
+
+      case State.read(params) do
+        {:ok, named, read} ->
+          assert State.instance(params) == {:ok, named}
+          assert State.event(v, read, @now) == State.event(v, params, @now)
+
+        :error ->
+          assert State.instance(params) == :error
+      end
+    end
+
+    long = ~s({"instance": "wall-t", "pad": ") <> String.duplicate("x", 8192) <> ~s("})
+
+    for params <- [nil, %{}, %{"mw" => 7}, %{"mw" => "[1]"}, %{"mw" => long}],
+        do: assert(State.read(params) == :error)
+  end
+
+  # The calls to `JSON.decode/1` this process makes while `fun` runs: a trace session of its
+  # own traces this process alone, and a counter, its tracer, counts the call messages once
+  # every one is delivered.
+  defp decodes(fun) do
+    me = self()
+    counter = spawn_link(fn -> count_decodes(me, 0) end)
+    session = :trace.session_create(:state_read_decodes, counter, [])
+    # A pattern covers loaded modules only.
+    Code.ensure_loaded!(JSON)
+    1 = :trace.function(session, {JSON, :decode, 1}, true, [:local])
+    :trace.process(session, me, true, [:call])
+    result = fun.()
+    :trace.process(session, me, false, [:call])
+    ref = :trace.delivered(session, me)
+    receive do: ({:trace_delivered, ^me, ^ref} -> :ok)
+    send(counter, {:count, me})
+    count = receive do: ({:decodes, n} -> n)
+    true = :trace.session_destroy(session)
+    {result, count}
+  end
+
+  defp count_decodes(me, n) do
+    receive do
+      {:trace, ^me, :call, {JSON, :decode, [_text]}} -> count_decodes(me, n + 1)
+      {:count, ^me} -> send(me, {:decodes, n})
+    end
+  end
+
+  @tag verifies: "state-read"
+  test "routing and reading an event through read/1 decodes its JSON once" do
+    {v, _s} = state()
+    payload = ~s({"instance": "wall-t", "name": "sort", "value": {"sort": "v", "order": "asc"}})
+    params = %{"mw" => payload}
+
+    {once, reads} =
+      decodes(fn ->
+        {:ok, "wall-t", read} = State.read(params)
+        State.event(v, read, @now)
+      end)
+
+    {twice, both} =
+      decodes(fn ->
+        {:ok, "wall-t"} = State.instance(params)
+        State.event(v, params, @now)
+      end)
+
+    assert {:ok, %{instance: "wall-t"}} = once
+    assert once == twice
+    assert reads == 1, "routing and reading one event decoded its JSON #{reads} times"
+    assert both == 2
+  end
+
   defp jsonable(term) when is_binary(term),
     do: if(String.valid?(term), do: term, else: inspect(term))
 

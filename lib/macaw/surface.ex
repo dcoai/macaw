@@ -195,33 +195,45 @@ defmodule Macaw.Surface do
   # exist undeclared, so declaring one is `{:standard, name}`. A cell-qualified name,
   # `<cell>.<param>`, is a cell's own state (§1.3), so its cell must be one of the surface's.
   defp state(%{} = state, cells) when not is_struct(state) do
-    Enum.reduce(state, {%{}, []}, fn {name, entry}, {acc, faults} ->
-      spelled = Names.name(name)
-      qualified = qualified(spelled)
+    # Faults are gathered newest first and reversed once, so the pass is linear.
+    {sources, faults} =
+      Enum.reduce(state, {%{}, []}, fn {name, entry}, {acc, faults} ->
+        spelled = Names.name(name)
+        qualified = qualified(spelled)
 
-      cond do
-        not (is_binary(spelled) and (Regex.match?(@name, spelled) or qualified != nil)) ->
-          {acc, faults ++ [{[:state, name], {:type, :name}}]}
+        cond do
+          not (is_binary(spelled) and (Regex.match?(@name, spelled) or qualified != nil)) ->
+            {acc, [{[:state, name], {:type, :name}} | faults]}
 
-        qualified != nil and elem(qualified, 0) not in cells ->
-          {acc, faults ++ [{[:state, spelled], {:unknown_cell, elem(qualified, 0)}}]}
+          qualified != nil and elem(qualified, 0) not in cells ->
+            {acc, [{[:state, spelled], {:unknown_cell, elem(qualified, 0)}} | faults]}
 
-        spelled in Macaw.State.standard() or spelled in Macaw.State.preferences() ->
-          {acc, faults ++ [{[:state, spelled], {:standard, spelled}}]}
+          spelled in Macaw.State.standard() or spelled in Macaw.State.preferences() ->
+            {acc, [{[:state, spelled], {:standard, spelled}} | faults]}
 
-        true ->
-          case StateSource.new(entry) do
-            {:ok, source} ->
-              {Map.put(acc, spelled, source), faults}
+          true ->
+            case StateSource.new(entry) do
+              {:ok, source} ->
+                {Map.put(acc, spelled, source), faults}
 
-            {:error, more} ->
-              {acc, faults ++ for({path, reason} <- more, do: {[:state, spelled | path], reason})}
-          end
-      end
-    end)
+              {:error, more} ->
+                {acc,
+                 prepend(
+                   for({path, reason} <- more, do: {[:state, spelled | path], reason}),
+                   faults
+                 )}
+            end
+        end
+      end)
+
+    {sources, Enum.reverse(faults)}
   end
 
   defp state(_other, _cells), do: {%{}, [{[:state], {:type, :map}}]}
+
+  # `more` onto a list held newest first, so one `Enum.reverse/1` at the end gives `more`
+  # in its own order after everything before it.
+  defp prepend(more, reversed), do: Enum.reverse(more, reversed)
 
   defp qualified(name) when is_binary(name) do
     with [cell, param] <- String.split(name, "."),
@@ -249,8 +261,19 @@ defmodule Macaw.Surface do
       end
 
     base = Enum.join(Enum.reject([last_word(cell.component), source], &is_nil/1), "_")
-    Regex.match?(~r/\A#{Regex.escape(base)}_[0-9]+\z/, name)
+    prefix = base <> "_"
+
+    # The base, an underscore and one or more ASCII digits, compiling no regex per cell.
+    String.starts_with?(name, prefix) and
+      digits?(binary_part(name, byte_size(prefix), byte_size(name) - byte_size(prefix)))
   end
+
+  defp digits?(<<>>), do: false
+  defp digits?(rest), do: all_digits?(rest)
+
+  defp all_digits?(<<>>), do: true
+  defp all_digits?(<<d, rest::binary>>) when d in ?0..?9, do: all_digits?(rest)
+  defp all_digits?(_other), do: false
 
   # The layout as the surface holds it, the built-in layout that judges its places now
   # (nil for one only a registry knows, judged at validation), and its faults. The grid
@@ -286,18 +309,30 @@ defmodule Macaw.Surface do
     attrs = cells |> Enum.with_index() |> Enum.map(&cell_attrs/1)
     explicit = for {%{name: name}, _i} <- attrs, name != nil, do: Names.name(name)
 
-    Enum.reduce(attrs, {%{}, [], []}, fn {a, i}, {named, order, faults} ->
-      case cell_name(a, explicit, order) do
-        {:ok, name} when is_map_key(named, name) ->
-          {named, order, faults ++ [{[:cells, i, :name], {:duplicate, name}}]}
+    # The names taken so far, one set: the explicit ones, then each named before it in list
+    # order; and by each derived base, the number its search for a free name starts at,
+    # since a name once taken stays taken. The order and the faults are gathered newest
+    # first and reversed once, so the pass is linear.
+    start = {MapSet.new(explicit), %{}, %{}, [], []}
 
-        {:ok, name} ->
-          {Map.put(named, name, Map.delete(a, :name)), order ++ [name], faults}
+    {_taken, _next, named, order, faults} =
+      attrs
+      |> Enum.reduce(start, fn {a, i}, {taken, next, named, order, faults} ->
+        case cell_name(a, taken, next) do
+          {:ok, name, next} when is_map_key(named, name) ->
+            {taken, next, named, order, [{[:cells, i, :name], {:duplicate, name}} | faults]}
 
-        {:error, reason} ->
-          {named, order, faults ++ [{[:cells, i | reason_path(reason)], reason_of(reason)}]}
-      end
-    end)
+          {:ok, name, next} ->
+            {MapSet.put(taken, name), next, Map.put(named, name, Map.delete(a, :name)),
+             [name | order], faults}
+
+          {:error, reason} ->
+            fault = {[:cells, i | reason_path(reason)], reason_of(reason)}
+            {taken, next, named, order, [fault | faults]}
+        end
+      end)
+
+    {named, Enum.reverse(order), Enum.reverse(faults)}
   end
 
   defp listed([]), do: {%{}, nil, []}
@@ -310,25 +345,25 @@ defmodule Macaw.Surface do
   defp cell_attrs({attrs, i}), do: {attrs, i}
 
   # A listed cell's name: its own, a name; else one derived; else why it has none.
-  defp cell_name(%{} = attrs, explicit, earlier) when not is_struct(attrs) do
+  defp cell_name(%{} = attrs, taken, next) when not is_struct(attrs) do
     case Map.get(attrs, :name) do
       nil ->
-        case derive(attrs, explicit, earlier) do
+        case derive(attrs, taken, next) do
           nil when is_map_key(attrs, :component) -> {:error, {[:name], :required}}
           nil -> {:error, {[:component], :required}}
-          name -> {:ok, name}
+          {name, next} -> {:ok, name, next}
         end
 
       given ->
         spelled = Names.name(given)
 
         if is_binary(spelled) and Regex.match?(@name, spelled),
-          do: {:ok, spelled},
+          do: {:ok, spelled, next},
           else: {:error, {[:name], {:type, :name}}}
     end
   end
 
-  defp cell_name(_other, _explicit, _earlier), do: {:error, {[], {:type, :map}}}
+  defp cell_name(_other, _taken, _next), do: {:error, {[], {:type, :map}}}
 
   defp reason_path({path, _reason}), do: path
   defp reason_of({_path, reason}), do: reason
@@ -336,8 +371,10 @@ defmodule Macaw.Surface do
   # `<component's last word>_<source>` (`table_services`), the last word alone with no
   # source, numbered `_2`, `_3`, … past every name taken: the explicit names, then the
   # names derived before it in list order. A source that is no name adds nothing: its own
-  # fault is the cell's.
-  defp derive(attrs, explicit, earlier) do
+  # fault is the cell's. `next` holds, by base, the number the search starts at: every
+  # number below it was taken when last searched, and still is. The name derived and
+  # `next` moved past it, or nil.
+  defp derive(attrs, taken, next) do
     word = attrs |> Map.get(:component) |> Names.name() |> last_word()
 
     base =
@@ -346,16 +383,19 @@ defmodule Macaw.Surface do
         _none -> word
       end
 
-    taken = MapSet.new(explicit ++ earlier)
-
-    if is_binary(base) and Regex.match?(@name, base),
-      do:
-        Enum.find(
-          [base | for(n <- 2..(MapSet.size(taken) + 2), do: "#{base}_#{n}")],
-          &(not MapSet.member?(taken, &1))
-        ),
-      else: nil
+    if is_binary(base) and Regex.match?(@name, base) do
+      n = free(base, Map.get(next, base, 1), taken)
+      {numbered(base, n), Map.put(next, base, n + 1)}
+    end
   end
+
+  # The first number from `n` whose name isn't taken: 1 is the base itself, then `_2`, ….
+  defp free(base, n, taken) do
+    if MapSet.member?(taken, numbered(base, n)), do: free(base, n + 1, taken), else: n
+  end
+
+  defp numbered(base, 1), do: base
+  defp numbered(base, n), do: "#{base}_#{n}"
 
   defp last_word(component) when is_binary(component),
     do: component |> String.split(".") |> List.last()
@@ -411,33 +451,40 @@ defmodule Macaw.Surface do
     do: {%{}, [{[:cells], :empty}]}
 
   defp cells(%{} = cells, layout) when not is_struct(cells) do
-    Enum.reduce(cells, {%{}, []}, fn {name, attrs}, {acc, faults} ->
-      spelled = Names.name(name)
+    {built, faults} =
+      Enum.reduce(cells, {%{}, []}, fn {name, attrs}, {acc, faults} ->
+        spelled = Names.name(name)
 
-      cond do
-        not (is_binary(spelled) and Regex.match?(@name, spelled)) ->
-          {acc, faults ++ [{[:cells, name], {:type, :name}}]}
+        cond do
+          not (is_binary(spelled) and Regex.match?(@name, spelled)) ->
+            {acc, [{[:cells, name], {:type, :name}} | faults]}
 
-        true ->
-          case Cell.new(attrs, layout) do
-            # Whether a cell needs a place is its layout's: the grid's does.
-            {:ok, %Cell{place: nil} = cell} when layout != nil ->
-              absent =
-                case layout.place(nil) do
-                  {:ok, _none} -> []
-                  {:error, more} -> for {p, r} <- more, do: {[:cells, spelled, :place | p], r}
-                end
+          true ->
+            case Cell.new(attrs, layout) do
+              # Whether a cell needs a place is its layout's: the grid's does.
+              {:ok, %Cell{place: nil} = cell} when layout != nil ->
+                absent =
+                  case layout.place(nil) do
+                    {:ok, _none} -> []
+                    {:error, more} -> for {p, r} <- more, do: {[:cells, spelled, :place | p], r}
+                  end
 
-              {Map.put(acc, spelled, cell), faults ++ absent}
+                {Map.put(acc, spelled, cell), prepend(absent, faults)}
 
-            {:ok, cell} ->
-              {Map.put(acc, spelled, cell), faults}
+              {:ok, cell} ->
+                {Map.put(acc, spelled, cell), faults}
 
-            {:error, more} ->
-              {acc, faults ++ for({path, reason} <- more, do: {[:cells, spelled | path], reason})}
-          end
-      end
-    end)
+              {:error, more} ->
+                {acc,
+                 prepend(
+                   for({path, reason} <- more, do: {[:cells, spelled | path], reason}),
+                   faults
+                 )}
+            end
+        end
+      end)
+
+    {built, Enum.reverse(faults)}
   end
 
   defp cells(_other, _layout), do: {%{}, [{[:cells], {:type, :map}}]}

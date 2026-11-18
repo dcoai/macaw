@@ -150,13 +150,16 @@ defmodule Macaw.Surface.Validated do
     declared = Map.merge(surface.state, Macaw.Surface.Variables.sources(surface.variables))
     described = describe(surface, declared, sources)
 
+    # A cell's faults go onto a list held newest first, reversed once.
     {cells, per_cell, faults} =
       Enum.reduce(surface.cells, {%{}, %{}, []}, fn {name, cell}, {acc, per_cell, faults} ->
         case cell(name, cell, registry, described, declared, placement) do
           {:ok, built, state} -> {Map.put(acc, name, built), Map.merge(per_cell, state), faults}
-          {:error, more} -> {acc, per_cell, faults ++ more}
+          {:error, more} -> {acc, per_cell, Enum.reverse(more, faults)}
         end
       end)
+
+    faults = Enum.reverse(faults)
 
     {layout, placement} = layout(surface, registry)
     links = Links.faults(surface.links, for({_name, {:ok, d}} <- described, do: d))
@@ -590,13 +593,15 @@ defmodule Macaw.Surface.Validated do
   end
 
   defp bindings(path, cell, described, state) do
-    Enum.reduce(cell.slots, {%{}, []}, fn {slot, binding}, {acc, faults} ->
-      case binding(path ++ [:slots, slot], binding, described, state) do
-        {:ok, built, []} -> {Map.put(acc, slot, built), faults}
-        {:ok, built, more} -> {Map.put(acc, slot, built), faults ++ more}
-        {:error, more} -> {acc, faults ++ more}
-      end
-    end)
+    {built, faults} =
+      Enum.reduce(cell.slots, {%{}, []}, fn {slot, binding}, {acc, faults} ->
+        case binding(path ++ [:slots, slot], binding, described, state) do
+          {:ok, built, more} -> {Map.put(acc, slot, built), Enum.reverse(more, faults)}
+          {:error, more} -> {acc, Enum.reverse(more, faults)}
+        end
+      end)
+
+    {built, Enum.reverse(faults)}
   end
 
   defp slots(path, cell, {module, settings, declarations}, bindings) do
@@ -696,11 +701,11 @@ defmodule Macaw.Surface.Validated do
 
           case known(state, name, at) do
             {:unknown, fault} ->
-              {bound, judged, unknown ++ [fault]}
+              {bound, judged, [fault | unknown]}
 
             # A request param holds one value; a `multi` state several (spec/03 §1.7).
             {:declared, %{multi: true}} ->
-              {bound, judged, unknown ++ [{at, {:multi_state, name}}]}
+              {bound, judged, [{at, {:multi_state, name}} | unknown]}
 
             shape ->
               {Map.put(bound, param, name), judged_at(judged, param, shape, description), unknown}
@@ -723,7 +728,7 @@ defmodule Macaw.Surface.Validated do
        fields: binding.fields,
        params: params,
        bound: bound
-     }, unknown ++ faults}
+     }, Enum.reverse(unknown, faults)}
   end
 
   defp judged_at(judged, param, {:declared, %{initial: {from, _key}}}, description)

@@ -77,6 +77,9 @@ defmodule Macaw.State.Wire do
   end
 
   def event(_validated, %{"mw" => _not_text}, _now), do: {:error, [{[:mw], :json}]}
+
+  # A payload `read/1` decoded: read as it is, with no second decode.
+  def event(validated, {:read, %{} = payload}, now), do: payload(validated, payload, now)
   def event(_validated, _params, _now), do: {:error, [{[], {:type, :event_params}}]}
 
   @doc false
@@ -85,14 +88,29 @@ defmodule Macaw.State.Wire do
   # aren't a map holding `"mw"`, a payload over the limit (left unread), text that isn't
   # JSON, a value that isn't an object, and an `instance` missing or not a string.
   @spec named(term()) :: {:ok, String.t()} | :error
-  def named(%{"mw" => text}) when is_binary(text) and byte_size(text) <= @limit do
-    case json(text) do
-      {:ok, %{"instance" => instance}} when is_binary(instance) -> {:ok, instance}
-      _other -> :error
+  def named(params) do
+    case read(params) do
+      {:ok, instance, _read} -> {:ok, instance}
+      :error -> :error
     end
   end
 
-  def named(_params), do: :error
+  @doc false
+  # The instance a payload names and the payload decoded, `{:read, payload}`, which
+  # `event/3` takes in place of the params, so a runtime routing among surfaces decodes
+  # each event once. `:error` for what `named/1` answers `:error` for.
+  @spec read(term()) :: {:ok, String.t(), {:read, map()}} | :error
+  def read(%{"mw" => text}) when is_binary(text) and byte_size(text) <= @limit do
+    case json(text) do
+      {:ok, %{"instance" => instance} = payload} when is_binary(instance) ->
+        {:ok, instance, {:read, payload}}
+
+      _other ->
+        :error
+    end
+  end
+
+  def read(_params), do: :error
 
   # The one JSON read of the wire.
   defp json(text), do: JSON.decode(text)
