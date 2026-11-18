@@ -895,7 +895,8 @@ defmodule Macaw.Surface do
   entry is `%{path: [param], value, layer, overrode}`, in name order: `layer` is
   `:defaults`, `{:preset, name}` or `:cell`, and `overrode` the layers below it that held
   the setting, lowest first (`Macaw.Preset.explain/1`). So "why is this table sorted by
-  date?" is answered like any other value.
+  date?" is answered like any other value. The layers are built here, when asked, never
+  when the surface is validated, so a host that never explains pays nothing for them.
 
       iex> surface = Macaw.Surface.build!("status", cells: [{"macaw.table", name: "services", source: "services", settings: %{"order" => "desc"}}])
       iex> sources = %{"services" => {%Macaw.Test.Rows{}, nil}}
@@ -907,7 +908,7 @@ defmodule Macaw.Surface do
   @spec explain_settings(Macaw.Surface.Validated.t(), String.t()) :: {:ok, [map()]} | :error
   def explain_settings(%Macaw.Surface.Validated{cells: cells}, cell) do
     case Map.fetch(cells, cell) do
-      {:ok, %{layers: layers}} -> {:ok, Macaw.Preset.explain(layers)}
+      {:ok, built} -> {:ok, Macaw.Preset.explain(Macaw.Surface.Validated.layers(built))}
       :error -> :error
     end
   end

@@ -26,11 +26,23 @@ defmodule Macaw.Surface.Defaults do
   # `{:ok, defaults}` or the faults of a state a parameter can't be, by path from the cell.
   # `declared` is the surface's declared state: a per-cell name already declared there is
   # the state, as written (it is how `expand/2` writes it).
-  @spec resolve(String.t(), Macaw.Surface.Cell.t(), module(), Component.Declarations.t(), map()) ::
+  # `parameters` are the component's, `Component.parameters/1`'s, when the caller has them
+  # (validation reads them once a cell, #418), else read here.
+  @spec resolve(
+          String.t(),
+          Macaw.Surface.Cell.t(),
+          module(),
+          Component.Declarations.t(),
+          map(),
+          map() | nil
+        ) ::
           {:ok, t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
-  def resolve(_name, %{actions: []}, _module, _declarations, _declared), do: {:ok, @none}
+  def resolve(name, cell, module, declarations, declared, parameters \\ nil)
 
-  def resolve(name, cell, module, declarations, declared) do
+  def resolve(_name, %{actions: []}, _module, _declarations, _declared, _parameters),
+    do: {:ok, @none}
+
+  def resolve(name, cell, module, declarations, declared, parameters) do
     own = cell.actions || []
     own_events = MapSet.new(own, & &1.on)
     bound = for {param, {:state, _state}} <- cell.settings, into: MapSet.new(), do: param
@@ -41,7 +53,7 @@ defmodule Macaw.Surface.Defaults do
           not MapSet.member?(bound, param),
           do: action
 
-    {:ok, parameters} = Component.parameters(module)
+    parameters = parameters || elem(Component.parameters(module), 1)
     params = applying |> Enum.map(& &1.set) |> Enum.uniq()
 
     {state, faults} =
