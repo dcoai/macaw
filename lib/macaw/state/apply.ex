@@ -19,8 +19,9 @@ defmodule Macaw.State.Apply do
 
   @doc false
   # `apply/3`'s opts: `{:ok, scopes, legal}`, every scope by default and no legal values,
-  # or their faults. `legal:` is each `values_from` state's current values by name, as
-  # `Macaw.Surface.legal/2` reads them (spec/07 §2.2).
+  # or their faults. `legal:` is each `values_from` state's current values by name, a set
+  # as `Macaw.Surface.legal/2` reads them, spelled, or a list, spelled here into one
+  # (spec/07 §2.2, #413).
   @spec options(term()) :: {:ok, [atom()], map()} | {:error, [Fault.t(), ...]}
   def options(opts) when is_list(opts) do
     if Keyword.keyword?(opts) do
@@ -30,10 +31,10 @@ defmodule Macaw.State.Apply do
       {legal, l} =
         case Keyword.get(opts, :legal, %{}) do
           %{} = legal when not is_struct(legal) ->
-            {legal,
+            {Map.new(legal, &set/1),
              for(
                {name, values} <- legal,
-               not is_list(values),
+               not (is_list(values) or is_struct(values, MapSet)),
                do: {[:legal, name], {:type, :list}}
              )}
 
@@ -113,8 +114,15 @@ defmodule Macaw.State.Apply do
   defp set(%{on: on, set: name}, on), do: [name]
   defp set(_action, _name), do: []
 
+  # A state's legal values as a set of spellings: a set as given, a list spelled into one.
+  defp set({name, values}) when is_list(values),
+    do: {name, MapSet.new(values, &Macaw.Surface.Legal.spelled/1)}
+
+  defp set(entry), do: entry
+
   # The request-time check of a change (spec/07 §2.2): a `values_from` state's value, each
-  # of a `multi` one's, among its source's current values as the host read them; with
+  # of a `multi` one's, among its source's current values as the host read them, a
+  # membership test of each written value, whatever the number of legal ones (#413); with
   # none given the change can't be checked, and is refused. `nil` is always legal.
   defp legal(_state, _name, nil, _legal), do: :ok
 
@@ -122,10 +130,11 @@ defmodule Macaw.State.Apply do
     case Map.fetch(state.declared, name) do
       {:ok, %Source{values_from: from}} when from != nil ->
         case Map.fetch(legal, name) do
-          {:ok, values} ->
-            allowed = Enum.map(values, &Macaw.Surface.Legal.spelled/1)
-
-            case Enum.find(List.wrap(value), &(Macaw.Surface.Legal.spelled(&1) not in allowed)) do
+          {:ok, allowed} ->
+            case Enum.find(
+                   List.wrap(value),
+                   &(not MapSet.member?(allowed, Macaw.Surface.Legal.spelled(&1)))
+                 ) do
               nil -> :ok
               illegal -> {:error, {:not_allowed, illegal}}
             end

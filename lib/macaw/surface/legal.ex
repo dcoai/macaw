@@ -4,7 +4,9 @@ defmodule Macaw.Surface.Legal do
   # one of the host's sources, read through the source with the request's viewer, for a
   # page param's or a state's `values_from`. A field whose schema declares its values
   # answers them without a fetch; any other is fetched once, bounded as a slot's fetch is,
-  # and its column's distinct values are the legal ones. Every failure is a value.
+  # and its column's distinct values are the legal ones. Every failure is a value. The
+  # values are a set, each spelled once here, so a check of a value is a membership test,
+  # never a walk of them (#413).
 
   alias Macaw.Data.{Bounded, Delivery, Schema, Source, Table}
   alias Macaw.Data.Source.Request
@@ -54,18 +56,19 @@ defmodule Macaw.Surface.Legal do
   end
 
   @doc false
-  # A field's current values: `{:ok, values}`, distinct, a category's by spelling, or
+  # A field's current values: `{:ok, values}`, a set, a category's by spelling, or
   # `{:error, reason}`: a source the host doesn't give, `{:unknown_source, name}`; one it
   # gives malformed, `{:bad_source, name}`; a field the source doesn't describe,
   # `{:unknown_field, field}`; a source that can't answer now, `{:unavailable, why}`.
-  @spec values(map(), String.t(), String.t(), keyword()) :: {:ok, [term()]} | {:error, term()}
+  @spec values(map(), String.t(), String.t(), keyword()) ::
+          {:ok, MapSet.t()} | {:error, term()}
   def values(sources, source, field, env) do
     with {:entry, {:ok, struct, context}} <- {:entry, Sources.entry(sources, source)},
          {:describe, {:ok, description}} <- {:describe, Source.describe(struct, context)},
          {:field, true} <- {:field, Map.has_key?(description.schema.fields, field)} do
       case Schema.values(description.schema, field) do
         nil -> fetched(struct, description, field, env)
-        values -> {:ok, Enum.map(values, &spelled/1)}
+        values -> {:ok, MapSet.new(values, &spelled/1)}
       end
     else
       {:entry, :unknown} -> {:error, {:unknown_source, source}}
@@ -101,13 +104,14 @@ defmodule Macaw.Surface.Legal do
     end
   end
 
+  # The column's present values, each spelled once into the set, with no list of them.
   defp column(table, field) do
     type = Table.column_type(table, field)
 
-    (Table.column(table, field) || [])
-    |> Enum.reject(&is_nil/1)
-    |> Enum.map(&spelled(Table.at_edge(type, &1)))
-    |> Enum.uniq()
+    Table.fold_column(table, field, MapSet.new(), fn
+      nil, set -> set
+      value, set -> MapSet.put(set, spelled(Table.at_edge(type, value)))
+    end) || MapSet.new()
   end
 
   @doc false

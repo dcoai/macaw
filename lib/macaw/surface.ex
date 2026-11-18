@@ -914,8 +914,10 @@ defmodule Macaw.Surface do
 
   @doc """
   The current legal values of every state source declaring `values_from` (spec/07 §2.2):
-  `{:ok, legal}`, each such state's values by name, for `Macaw.State.apply/3`'s `legal:`,
-  or every fault at once. This is the request-time check's I/O: each `"source.field"` is
+  `{:ok, legal}`, each such state's values by name, a `MapSet` of them, a category's by
+  spelling, for `Macaw.State.apply/3`'s `legal:`, or every fault at once. Each value is
+  spelled once here, so checking an event's write is a membership test of each value it
+  writes, whatever the number of legal ones. This is the request-time check's I/O: each `"source.field"` is
   read once through the host's source, with the request's viewer: the field's declared
   values when its schema has them, else the distinct values of a fetch of it, bounded as a
   slot's fetch is.
@@ -932,10 +934,10 @@ defmodule Macaw.Surface do
       iex> surface = Macaw.Surface.build!("status", state: %{"host" => %{type: :category, values_from: "services.host"}}, cells: [{"macaw.table", source: "services"}])
       iex> {:ok, validated} = Macaw.Surface.validate(surface, Macaw.Registry.new!([Macaw.Builtin]), sources)
       iex> Macaw.Surface.legal(validated, sources: sources, now: ~U[2026-11-18 12:05:00Z])
-      {:ok, %{"host" => ["a", "b"]}}
+      {:ok, %{"host" => MapSet.new(["a", "b"])}}
   """
   @spec legal(Macaw.Surface.Validated.t(), keyword()) ::
-          {:ok, %{String.t() => [term()]}} | {:error, [Fault.t(), ...]}
+          {:ok, %{String.t() => MapSet.t()}} | {:error, [Fault.t(), ...]}
   def legal(%Macaw.Surface.Validated{state: state}, env) do
     with {:ok, env} <- Macaw.Surface.Legal.env(env) do
       froms =

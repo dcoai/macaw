@@ -390,15 +390,16 @@ defmodule Macaw.State do
 
   `opts`: `scopes:`, a list of held scopes (`held_scopes/0`), every one by default; and
   `legal:`, the current legal values of each state source declaring `values_from`, by
-  name, as `Macaw.Surface.legal/2` reads them, `%{}` by default (spec/07 §2.2). A write to
-  such a state is checked against them at each change: a value outside them is
+  name, a set as `Macaw.Surface.legal/2` reads them (or a list, spelled at each call),
+  `%{}` by default (spec/07 §2.2). A write to such a state is checked against them at each
+  change, a membership test of each value written: a value outside them is
   `{:not_allowed, value}` at `[:state, name]`, and with none given `{:unchecked,
   :values_from}` there, so an unchecked change is never applied; `nil` is always legal.
   Opts that aren't a keyword list are `{[], {:type, :keyword}}`, an unknown opt `{[key],
   :unknown_key}`, a `scopes:` that isn't a list `{[:scopes], {:type, :list}}`, an entry
   that is no held scope, `:local` among them, `{[:scopes, i], {:enum, held}}`, a `legal:`
-  that isn't a map `{[:legal], {:type, :map}}` and an entry that isn't a list `{[:legal,
-  name], {:type, :list}}`; nothing is applied. A process applies with `scopes:` the scopes
+  that isn't a map `{[:legal], {:type, :map}}` and an entry that is neither a set nor a
+  list `{[:legal, name], {:type, :list}}`; nothing is applied. A process applies with `scopes:` the scopes
   it holds and forwards a write of
   another's to its owner (spec/03 §2.1, macaw_live 04 §5).
 

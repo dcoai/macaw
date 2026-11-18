@@ -334,7 +334,7 @@ defmodule Macaw.Page do
           {illegal, unchecked} ->
             case Legal.values(env[:sources], source, field, env) do
               {:ok, values} ->
-                if Legal.spelled(value) in values,
+                if MapSet.member?(values, Legal.spelled(value)),
                   do: {illegal, unchecked},
                   else: {illegal ++ [{[name], {:not_allowed, value}}], unchecked}
 

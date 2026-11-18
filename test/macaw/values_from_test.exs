@@ -158,7 +158,7 @@ defmodule Macaw.ValuesFromTest do
     assert validated.state["host"].values_from == "services.host"
 
     assert {:ok, legal} = Surface.legal(validated, sources: sources(), now: @now)
-    assert legal == %{"host" => ["api", "web"]}
+    assert legal == %{"host" => MapSet.new(["api", "web"])}
     {:ok, state} = State.new(validated)
 
     assert {:ok, next, ["host"]} = State.apply(state, event("web"), legal: legal)
@@ -180,6 +180,12 @@ defmodule Macaw.ValuesFromTest do
 
     assert State.apply(state, event("web"), legal: %{"host" => "web"}) ==
              {:error, [{[:legal, "host"], {:type, :list}}]}
+
+    # A list is legal values too, spelled at the check: an atom names its category.
+    assert {:ok, _next, ["host"]} = State.apply(state, event("web"), legal: %{"host" => [:web]})
+
+    assert State.apply(state, event("db"), legal: %{"host" => ["api", "web"]}) ==
+             {:error, [{[:state, "host"], {:not_allowed, "db"}}]}
 
     # A source that can't answer now is a fault at the state's values_from.
     assert Surface.legal(validated, sources: sources(mode: :error), now: @now) ==

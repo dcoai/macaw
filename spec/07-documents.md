@@ -95,8 +95,8 @@ a state source's values_from of the wrong form or beside values is refused as it
 - `{:error, faults}` when a check can't be made, each at `[name]`, or the env's faults: a host answers it as its own fault, never as a `404`, since the URL may be good.
 
 **A state value** is checked at each change, and an illegal one is refused while the state keeps its value ([03 §1.7.1](03-state.md#state-values-from)).
-- **`Macaw.Surface.legal/2`,** of a validated surface and an env, reads the current values of every state source declaring `values_from`: `{:ok, legal}`, each such state's values by name, or `{:error, faults}`, the env's faults, and a state whose values can't be read at `[:state, name, :values_from]`.
-- **`Macaw.State.apply/3`'s `legal:`** takes them ([03 §1.5](03-state.md#state-value)), `%{}` by default. A write to a `values_from` state, or each value of a `multi` one's, must be among them: one outside them is `{:not_allowed, value}` at `[:state, name]`, and with none given for the state `{:unchecked, :values_from}` there, so a change that wasn't checked is never applied. `nil` is always legal, so clearing a state needs no check. As for every fault of `apply/3`, nothing is applied. A `legal:` that isn't a map is `{[:legal], {:type, :map}}`, and an entry that isn't a list `{[:legal, name], {:type, :list}}`.
+- **`Macaw.Surface.legal/2`,** of a validated surface and an env, reads the current values of every state source declaring `values_from`: `{:ok, legal}`, each such state's values by name as a `MapSet`, a category's by spelling, or `{:error, faults}`, the env's faults, and a state whose values can't be read at `[:state, name, :values_from]`. **Each value is spelled once, when it is read,** so a write's check is a membership test of each value written, at a cost that doesn't grow with the legal values (#413).
+- **`Macaw.State.apply/3`'s `legal:`** takes them ([03 §1.5](03-state.md#state-value)), `%{}` by default. A write to a `values_from` state, or each value of a `multi` one's, must be among them: one outside them is `{:not_allowed, value}` at `[:state, name]`, and with none given for the state `{:unchecked, :values_from}` there, so a change that wasn't checked is never applied. `nil` is always legal, so clearing a state needs no check. As for every fault of `apply/3`, nothing is applied. An entry is a set, as `legal/2` reads it, or a list, spelled at each call. A `legal:` that isn't a map is `{[:legal], {:type, :map}}`, and an entry that is neither a set nor a list `{[:legal, name], {:type, :list}}`.
 - **What a host does:** read the legal values when it builds the state and again whenever the source changes, and give them to every `apply/3`. A value restored from persistence or put from an owner is judged by its type and values ([03 §3.2](03-state.md#state-persistence-restore)); the check is the change's.
 
 ```test:values-from-page
@@ -105,4 +105,8 @@ a page param among its source's current values passes check/3, one outside them 
 
 ```test:values-from-state
 legal/2 reads a values_from state's current values through its source; apply/3 with legal: applies a value among them and refuses one outside them at [:state, name] with the state unchanged, refuses any write it isn't given values for as {:unchecked, :values_from}, and always applies nil; a bad legal: is a fault, and a source that can't answer is legal/2's fault at the state's values_from
+```
+
+```test:values-from-set
+legal/2 answers a values_from state's legal values as a set; one event's check against 10,000 legal values costs the reductions it costs against 10, for a state and a multi one
 ```
