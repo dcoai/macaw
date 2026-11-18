@@ -35,6 +35,8 @@
     "Macaw.Data.Derived.Engine" => "macaw_data's derived-source engine, a pure value",
     "Macaw.Data.Derived.Engine.source/3" =>
       "macaw_data's derived source read as a source, what a page's slot binds",
+    "Macaw.Data.Derived.Engine.push/4" =>
+      "macaw_data's engine shown its sources' deliveries, how a page's feeds mark",
     "Macaw.Data.Parameter" => "macaw_data's parameter, the shape a page param takes",
     "Macaw.Data.Parameter.check/1" => "macaw_data's parameter declaration check",
     "Macaw.Data.Parameter.validate/2" => "macaw_data's parameter validation",

@@ -232,7 +232,17 @@ defmodule Macaw.Page.Graph do
     readers = Enum.group_by(edges, & &1.from)
     inputs = Enum.group_by(edges, & &1.to)
 
-    case cycles(nodes, readers) do
+    by_name = Map.new(indexed, fn {_region, _i, v} -> {v.surface.name, v} end)
+
+    standard =
+      for %{from: {:export, surface, export}, to: {:derived, name}, via: {:input, i}} <- edges,
+          v = Map.get(by_name, surface),
+          v != nil and not Map.has_key?(v.state, Map.get(v.exports, export)),
+          do: {[:derived, name, :from, i], {:standard_export, surface, export}}
+
+    case Fault.sort(
+           standard ++ for(c <- cycles(nodes, readers), do: {at(c, places), {:cycle, c}})
+         ) do
       [] ->
         ranks = ranks(nodes, inputs)
 
@@ -247,8 +257,8 @@ defmodule Macaw.Page.Graph do
            engine: engine
          }}
 
-      cycles ->
-        {:error, Fault.sort(for(cycle <- cycles, do: {at(cycle, places), {:cycle, cycle}}))}
+      faults ->
+        {:error, faults}
     end
   end
 

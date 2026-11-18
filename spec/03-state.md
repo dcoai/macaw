@@ -694,9 +694,41 @@ a page of two surfaces, an export, a mirror and a derived source builds a graph 
 
 ### 6.3 Ranked pulses {#state-dag-pulses}
 
-<!-- surfex: deferred #388: ranked pulses across surfaces -->
+**`Macaw.Page.Pulse` runs the graph:** a page's surfaces' states and its derived sources' engine as one pure value, no process, no clock, `now` the owner's monotonic milliseconds, as the engine's is. It is visualize's engine extended to the page: the derived sources run through the page's one `Macaw.Data.Derived.Engine` and its own ranked pulse (§6.1), and the pulse adds the states, exports and mirrors around it.
 
-A page's pulse runs the graph (#388).
+- **`Macaw.Page.Pulse.new(validated, states, opts)`,** of a validated page and each surface's `%Macaw.State{}` by its name (`Macaw.State.new/2`), answers `{:ok, pulse}`, a pulse that **has run once at `now`**, as a page runs at mount: each mirror holds its export's value, and each derived source has run over what it reads. `opts`: `debounce:`, the milliseconds from a pulse's first mark to it, `250`; `now:`, `0`. Its faults, every one at once: `states` not a map, `{[:states], {:type, :map}}`; a surface of the page with none, `{[:states, surface], :required}`; one that isn't that surface's state, `{[:states, surface], {:type, :state}}`; a surface the page doesn't hold, `{:unknown_surface, surface}` there; opts not a keyword list, `{[], {:type, :keyword}}`, an unknown one `:unknown_key`, a `debounce:` that isn't a non-negative integer `{:type, :non_neg_integer}`, and a `now:` that isn't an integer `{:type, :integer}`.
+- **A change marks its readers:**
+  - **`apply(pulse, surface, event, now)`** applies an event to the surface's state with `Macaw.State.apply/2`, answering `{:ok, pulse, changed}` with each changed state marked, or the event's faults with nothing changed;
+  - **`put(pulse, surface, values, now)`** puts what an owner publishes with `Macaw.State.put/2` ([macaw_live 04 §1](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-protocol)), `{:ok, pulse, changed, dropped}`, each changed state marked as an event's is;
+  - **`deliver(pulse, deliveries, schemas, now)`** shows the engine its feeds' latest deliveries, by name, as `Macaw.Data.Derived.Engine.push/4` does, a new delivery marking the derived sources reading it.
+  - A surface the page doesn't hold is `{[:surface], {:unknown_surface, surface}}`.
+- **A pulse comes after a debounce:** the first mark makes it due `debounce` later, **`due/1`** answering the millisecond, or `nil` with nothing marked.
+- **`run(pulse, now)`** runs a due pulse, answering `{pulse, changed}`; one not yet due changes nothing. **Each marked node runs at most once, in rank order:**
+  - a state marks the exports that name it;
+  - an export reads its state, and only **when its value changed** marks its mirrors and gives the derived sources that read it a new delivery, so **an unchanged result stops propagating**;
+  - a mirror takes its export's value with `Macaw.State.put/2`, judged by its own declaration (§5.2): a value it refuses is dropped and named, and only a changed value marks its readers;
+  - then the engine runs its marked derived sources in its own rank order, each once, an unchanged answer marking nothing (macaw_data spec/02 §8.2). Nothing a derived source answers is read by a state or an export, so states and exports first, then the engine, is one rank order of the whole page.
+  - `changed` is `%{states: %{surface => names}, derived: names, dropped: faults}`: each surface's changed names since the last pulse, in name order, what `Macaw.State.affected/2` takes to say what to fetch and render again; the derived sources whose answers changed, whose readers fetch again; and each mirror value refused, at `[:states, surface, :state, name]`.
+- **A derived source reads an export** as a delivery of one row, `%{export => value}`, no rows while it is `nil`, of the type of the state it names. The standard states have no such type, so an input naming an export of `selection` or `window` is `{:standard_export, surface, export}` at `[:derived, name, :from, i]` from validation.
+- **Computing is separate from rendering.** A pulse takes no visibility: a hidden surface's mirrors and the derived sources it feeds compute as any others, and only its rendering, the host's, waits.
+- **What it costs is what changed.** A pulse runs the marked nodes and their changed readers only, so an event whose result reaches one mirror costs the same on a page of two surfaces and one of two hundred. The engine's run, when a derived input changed, is the engine's (macaw_data spec/02 §8.2).
+- **Reading it:** **`states/1`** each surface's state by name; **`sources(pulse, sources)`** the host's sources with each derived source's current answer beside them, what a surface fetches and renders with; **`last/1`** the nodes the last pulse ran, in the order it ran them; **`runs/1`** how many times each node has run; and **`provenance(pulse, node)`** the graph's provenance (§6.5), each edge with `value`, the value at its `from` now.
+
+```test:dag-pulse
+a pulse runs each marked node once in rank order: an event on one surface reaches its export, the mirror on another surface and the derived source reading the export, each once, and changed names each surface's changed states; a value that doesn't change the export stops there, its mirror and derived source not run; the pulse is due a debounce after the first mark; bad states and opts are faults by path
+```
+
+```test:dag-pulse-hidden
+a surface no host renders still computes: its mirror takes the export's value and the derived source reading it answers, whatever is drawn
+```
+
+```test:dag-pulse-cost
+a pulse whose event reaches one mirror costs the same reductions on a page of two surfaces and of two hundred, within a bound, per changed node
+```
+
+```test:dag-pulse-provenance
+provenance/2 of a pulse traces a cell's value back with each edge's value now: the mirror's, the export's and the state's it names
+```
 
 ### 6.4 Across processes {#state-dag-processes}
 
