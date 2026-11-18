@@ -1,7 +1,5 @@
 # 06 — Pages, templates and surfaces {#pages}
 
-<!-- surfex: deferred #366: the page value -->
-
 ```
 page          the final browser document at one URL
  └ template stack       base template + layers (with masks)
@@ -69,7 +67,8 @@ a page written to its map and JSON forms reads back equal through every gate, it
 
 **`Macaw.Page.validate/3`,** of a page, the host's registry ([12 §1.1](12-registry.md#registry-host)) and an `env`, is the page's static pass, as `Macaw.Surface.validate/3` is a surface's: no I/O but the sources' `describe`, and no viewer. It answers `{:ok, %Macaw.Page.Validated{}}` or `{:error, faults}`, every fault at once by path from the page. Its `env` is a keyword list:
 - `surfaces:`, the surfaces its regions may name, a map of name to `%Macaw.Surface{}`, required;
-- `sources:`, the host's sources as `Macaw.Surface.validate/3` takes them, required.
+- `sources:`, the host's sources as `Macaw.Surface.validate/3` takes them, required;
+- `pages:`, the pages its `navigate` actions may name, a map of name to `%Macaw.Page{}` (§5), `%{}` by default.
 
 An `env` that isn't a keyword list is `{[], {:type, :keyword}}`; `surfaces:` or `sources:` missing `{[key], :required}`, and one that isn't a map `{[key], {:type, :map}}`; an unknown key `:unknown_key`. With a bad `env`, nothing of the page is judged.
 
@@ -79,11 +78,11 @@ An `env` that isn't a keyword list is `{[], {:type, :keyword}}`; `surfaces:` or 
 - **Exactly one `main` among its filled regions:** none is `:main_required` at `[:regions]`, and a second `{:duplicate_main, first}` at the later region, in name order.
 - **Every surface known:** a name `surfaces:` doesn't hold is `{:unknown_surface, name}` at `[:regions, region, i, :surface]`, and an entry that isn't a `%Macaw.Surface{}` `{:bad_surface, name}` there, never echoing it. A surface named twice on the page is `{:duplicate, name}` at the later entry, regions in name order: its cells' instance ids are the surface's (§3.6), so one page holds each surface once.
 - **Every surface valid:** each known surface's `Macaw.Surface.validate/3` faults with the registry and `sources:`, at `[:regions, region, i | path]` (`[:regions, "main", 0, :cells, "latency", :component]`), so a runtime mounting the page reads a surface's faults where the page holds it ([macaw_live 01 §8](https://github.com/dcoai/macaw_live/blob/main/spec/01-processes.md#live-proc-page)).
-- **Its params** are judged when it is built (§5).
+- **Its params** are judged when it is built (§5); validation adds what needs its surfaces: each state that reads a param (§5, `initial: {:param, name}`) and each `navigate` action's target and params (§5).
 
 **Until the template stack lands (#367),** `Macaw.Template` doesn't exist, and the stack step answers a stand-in: each region the page fills, `fillable`, its role the landmark its name spells when it spells one (`main`, `banner`, `navigation`, `complementary`, `contentinfo`, `search`, `form`), else `:region`. The stack step is one function, so the template's `stack/2` replaces the stand-in with nothing else changed.
 
-**`%Macaw.Page.Validated{page, stack, regions, plan}`** holds the page, the stacked template (or the stand-in), each filled region's validated surfaces in flow order (`%{region => [%Macaw.Surface.Validated{}]}`), and its **plan**, the union of its components' declarations:
+**`%Macaw.Page.Validated{page, stack, regions, plan, targets, navigations}`** holds the page, the stacked template (or the stand-in), each filled region's validated surfaces in flow order (`%{region => [%Macaw.Surface.Validated{}]}`), the pages its actions navigate to by name, the page itself among them, each cell's `navigate` actions by its instance id (§5), and its **plan**, the union of its components' declarations:
 - **`plan.observes`,** every observation its components can emit ([10 §5](10-web.md#web-observation)), each once, in order: what a host may enable per page, and what its disclosure is generated from;
 - **`plan.stylesheets`,** every stylesheet path its surfaces' layouts and its components serve from `'self'`, each once, in order: what its CSP's `style-src 'self'` must serve ([10 §1](10-web.md#web-csp));
 - **`plan.proxy_routes`,** every route its components proxy media through ([10 §1.1](10-web.md#web-csp)).
@@ -532,15 +531,17 @@ kept/2 answers each change's scopes for a persistent region and another; across 
 
 ## 5. Steps and navigation {#pages-steps}
 
-<!-- surfex: deferred #366: the page value and navigation -->
-
 - **Navigation** changes the page (live, or a full load when the plans differ; macaw#130).
 - **A view change** stays on the page: a selection, an opened tab or drawer, a sorted table.
 - Both are steps on a view path ([08](08-records.md)).
 
-### Cell actions {#pages-actions}
+**The page names its steps; it records none.** An event a component emits takes at most two kinds of step, in its cell's declared order:
+- **a view change,** the state sources its `set` actions and standard writes change: `Macaw.State.apply/2`'s `changed` ([03 §1.5](03-state.md#state-value)), on the surface the event's cell sits on;
+- **a navigation,** each of its `navigate` actions: `Macaw.Page.steps/2` (below), the target page and its params.
 
-<!-- surfex: deferred #366: navigate actions validated with the page -->
+Writing them on a view path, with their params and capture levels, is recording's (#166). The host performs a navigation after the event's view change is applied and rendered ([macaw_live 01 §9](https://github.com/dcoai/macaw_live/blob/main/spec/01-processes.md#live-proc-navigation)), so a pick that selects and then navigates shows the selection on the page it leaves.
+
+### Cell actions {#pages-actions}
 
 **A component emits events and never decides what they mean.** Its **placement** decides, by declaring **actions**: each maps one of the component's declared events to one of two effects (macaw_compose#22, R9).
 
@@ -551,18 +552,47 @@ cells:
     settings: {ref: service_latency}
     actions:
       - on: pick
-        set: {state: focus, value: {event: identity}}
+        set: focus
+        value: {event: identity}
       - on: pick
-        navigate: {to: {page: service}, params: {service: {event: [identity, service]}}}
+        navigate: service
+        params: {service: {event: [identity, service]}}
 ```
 
 - **`set`** writes a state source from a field of the event: a view change. A cell's `actions` key, the `set` action, its validation and how `Macaw.State.apply/2` runs it are state's, specified in [03 §1.3](03-state.md#state-actions) and built with it (#262).
-- **`navigate`** goes to a typed reference ([macaw_layers 03](https://github.com/dcoai/macaw_layers/blob/main/spec/03-stores.md#stores-references)) with params taken from the event's fields: a navigation step, performed by the host's navigation behavior. The library never navigates.
+- **`navigate`** goes to a page, a typed reference whose type is always `page` ([macaw_layers 03](https://github.com/dcoai/macaw_layers/blob/main/spec/03-stores.md#stores-references)), named by its `name` (§1.1), with params taken from the event's fields: a navigation step, performed by the host's navigation behavior. The library never navigates.
+- **A `navigate` action** is `%{on: event, navigate: page, params: %{name => value}}`, built by `Macaw.Surface.Cell.new/2` with the cell, every fault at once at `[:actions, i | path]` from the cell:
+  - `on`, an event the cell's component declares, and `navigate`, the target page's name, each required, a name read as its spelling, `{:type, :name}` otherwise;
+  - `params`, `%{}` by default, a map of the target's param names to values, each an event path (one of the five) or a literal, the term it is; a map that isn't one is `{:type, :map}` at `[..., :params]`, a key that isn't a name `{:type, :name}` at it, and an `{:event, _}` outside the five `{:type, :event_path}` at it;
+  - `set` or `value` beside `navigate` is `:set_and_navigate` at `[..., :navigate]`, since an action has one effect, and any other key `:unknown_key`.
+  - An own action of the cell on an event, `navigate` as `set`, turns off its component's default actions on that event ([03 §1.3](03-state.md#state-default-actions)).
+- **The forms.** A `navigate` action is written as it is held, its params a name map, an event path as `{"$event": …}` and a literal by its own tag. It round-trips through `to_map/1` and `from_map/1`, and through `to_json/1` and `from_json/2`.
 - **Event fields** are named as paths into the event ([macaw_data 01](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-event)). The paths are [03 §1.3](03-state.md#state-actions)'s five, `Macaw.State.event_paths/0`: `{event: value}`, `{event: [value, key]}`, `{event: identity}`, `{event: [identity, service]}` and `{event: [row, field]}`. Only the named field is read: the row itself is never recorded. A field written by `set` becomes that state source's value, recorded under its capture level like any other ([08](08-records.md#records-stores)); one used by `navigate` is recorded as the step's params.
 - **Several actions on one event run in their declared order,** `set` and `navigate` alike, so one pick may select and then navigate.
-- **Validated with the page:** a `navigate` action's event must be one the component declares, and its params are checked against the target page's declared params, by type and legal values.
+- **Validated with the surface and the page,** every fault at once:
+  - **by `Macaw.Surface.validate/3`:** its `on` an event the component declares, `{:undeclared, event}` at `[:cells, cell, :actions, i, :on]` as for `set` ([03 §1.3](03-state.md#state-actions)), unchecked when the component is unknown or its settings fail;
+  - **by `Macaw.Page.validate/3`,** each at `[:regions, region, j, :cells, cell, :actions, i | path]`: a target that is neither the page itself nor one of `env`'s `pages:` is `{:unknown_page, name}` at `[:navigate]`; a param the target doesn't declare is `{:undeclared_param, name}` at `[:params, name]`; a literal the target's param refuses, by type and legal values, its fault there (`{:type, type}`, `{:enum, values}`); and a param the target requires (one with no `default`, every path param among them) that the action doesn't give is `{:missing_param, name}` at `[:params]`. An event path's value is known only when the event arrives: it is judged then, by `steps/2`.
+  - `env`'s **`pages:`** is the pages the page's actions may name, a map of name to `%Macaw.Page{}`, `%{}` by default; one that isn't a map is `{[:pages], {:type, :map}}`, and an entry that isn't a page of that name `{[:pages, name], {:type, :page}}`. The page itself is always a target, so an action may navigate to it at other params.
+- **`Macaw.Page.steps/2`,** of a validated page and a `%Macaw.Data.Event{}`, answers the navigation steps the event takes, `{:ok, steps}`, each `navigate` action of the event's cell on the event's `name`, in declared order, as `%{to: page, params: params, href: url}`, or `{:error, faults}` with no step taken:
+  - **its params** are each action param's value, read from the event by its path (a field the event doesn't carry is not given) or the literal, judged against the target's params as `params/2` judges a request's values, the defaults filled in, so a step's params are what the target page would read from its URL;
+  - **its `href`** is the target's URL at those params, `Macaw.Page.href/2`;
+  - **its faults:** an event whose instance is no cell of the page, `{[:instance], {:unknown_instance, instance}}`; a value the target refuses, its fault at `[:actions, i, :params, name]`, `i` the action's index among the cell's actions.
+  - **It costs the event's cell:** validation builds, once, each cell's `navigate` actions by its instance id, so a step reads that cell's entry alone, as `Macaw.State.event/3` does.
+- **`Macaw.Page.href/2`,** of a page and its params, answers `{:ok, url}`: the path, each path param's text in its place, percent-encoded, then each other param whose value is neither `nil` nor its default in the query, in name order, each written as text by its type as persistence writes state ([03 §3.2](03-state.md#state-persistence-restore)). Its params are judged by `params/2` first, its faults `{:not_found, faults}` as there, and a value with no text form (a theme color) is `:no_text` at `[name]`. `params/2` of `match/2`'s path params and the URL's query reads the params back.
 
 visualize's `drill` is an action table: `{:datum, field}` becomes `{event: [row, field]}` or `{event: identity}`, a drill to the same board with variables becomes `set`, and a drill to another board becomes `navigate` (visualize#947).
+
+```test:page-navigate-build
+a navigate action builds with its params as event paths or literals and round-trips through the map and JSON forms; a missing on or navigate, params that aren't a map, a bad name, an event path outside the five, set beside navigate and an unknown key are faults at their paths; an undeclared event is a fault at validation
+```
+
+```test:page-navigate-validate
+at page validation a navigate action to an unknown page, with a param the target doesn't declare, a literal the target's param refuses or a required param not given is a fault at its path from the page, all at once; a navigate to the page itself or to a page in pages: validates; a bad pages: is a fault by key
+```
+
+```test:page-steps
+steps/2 answers an event's navigate actions in order, each param read from the event's field or the literal and judged against the target's params with defaults filled, with the href params/2 of match/2 reads back; a value the target refuses is a fault at the action's param and no step is taken; an unknown instance is a fault; a cell with no navigate action takes no step; href/2 writes path params in place and other params unlike their defaults in the query
+```
 
 ### Page params {#pages-params}
 
@@ -588,7 +618,7 @@ params:
   - **Its faults,** every one at once, at `[name]`: a required param not given, `:required`; a value not of the type, `{:type, type}`; one outside `values`, `{:enum, values}`, as `Macaw.Data.Parameter.validate/2` names them. Given values that aren't a map are `{[], {:type, :map}}`.
 - **Params are validated before anything renders.** An illegal value is a `404`-class refusal, `{:not_found, faults}`, never a fault inside a component: a host answers the request `404` and renders nothing of the page.
 - **`values_from` is checked at request time** ([07 §2](07-documents.md#documents-validation-time)), against the source's current values at that moment, which is I/O and so not `params/2`'s. **`Macaw.Page.values_from/1`** answers the hook, every param with legal values from data, `%{name => {source, field}}`: `params/2` judges such a param's type and nothing more, and checking the value against the source's values is #370's (documents and the sources that wait).
-- State sources read them with `initial: {:param, name}`, and a request param bound to such a state reads them too (§5, `initial: {:param, name}`).
+- State sources read them with `initial: {:param, name}`, and a request param bound to such a state reads them too (below).
 - A `navigate` action's params are validated against them (§5).
 
 ```test:page-params
@@ -597,6 +627,18 @@ a page's params build as parameters with defaults, values and values_from, every
 
 ```test:page-params-refused
 a required param missing, a value not of its type and one outside its values are refused by params/2 as {:not_found, faults} by name, before anything renders; a values_from param is judged by type only and named by values_from/1
+```
+
+### State that reads a page param {#pages-param-initial}
+
+**A state source starts at a page param** with `initial: {:param, name}` ([03 §1.1](03-state.md#state-declare)): the page's value of the param `name`, a name, so a URL's `?order=desc` opens a page sorted descending, and a click on a header sorts it again from there.
+- **Declared on a surface,** as `{:host, key}` is: `Macaw.State.Source.new/1` reads `{:param, name}`, an atom name read as its spelling and one that isn't a name `{:type, :name}` at `[..., :initial]`. The forms write it as `{"$param": name}`, a tag of the surface's table.
+- **A source request reads it through the state,** never directly: a request param bound to such a state (`params: %{"service" => {:state, "service"}}`, [03 §1.4](03-state.md#state-bindings)) is fetched at the page param's value, and changed by the same events as any state, so one binding carries both. Like a host's initial, its value is judged against the request's declared param by `Macaw.State.new/2`, once the page has given it.
+- **Checked with the page,** by `Macaw.Page.validate/3`, at `[:regions, region, i, :state, name, :initial]`: a param the page doesn't declare is `{:unknown_param, param}`; one of another type `{:param_type, param, param_type, state_type}`; and, for a state with `values`, a param whose legal values aren't all among them (or that has none) `{:param_values, param}`, since its value becomes the state's.
+- **Given by the host:** `Macaw.State.new/2` takes `params:`, the page's params as `Macaw.Page.params/2` reads them, `%{}` by default. A param it isn't given is `{:missing_param, name}` at `[:state, name, :initial]`, and a value it is given is judged as the state's (`{:type, type}`, `{:not_allowed, value}`), as a host's value is. `Macaw.Surface.show/2` with no `state:` builds the state with no params, so a surface that reads one is shown with the state the host builds.
+
+```test:page-param-initial
+a state source declares initial {:param, name} and round-trips through the map and JSON forms as $param; new/2 builds it at the params given, a missing param, a value of the wrong type and one outside the values faults at once by path; at page validation a param the page doesn't declare, of another type or with values outside the state's is a fault at the state's initial; a request param bound to it is fetched at the param's value
 ```
 
 ## 6. A runtime page builder (out of scope for v1) {#pages-runtime}

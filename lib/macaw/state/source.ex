@@ -8,7 +8,8 @@ defmodule Macaw.State.Source do
     * `values`, the closed list of legal values, each of the type, or `nil` for any
       value of the type;
     * `initial`, the value before any event: a literal of the type and among `values`,
-      `nil` for none, or `{:host, key}`, a value the host gives under `key`, a name;
+      `nil` for none, `{:host, key}`, a value the host gives under `key`, a name, or
+      `{:param, name}`, the value of the page param `name` (spec/06 §5);
     * `scope`, where it lives (spec/03 §2, §2.1): `:surface`, one surface instance's, the
       default; `:page`, the page's; `:region`, a persistent region's content's;
       `:session`, the visit's; `:viewer`, the viewer's, across visits; `:shared`, one value
@@ -37,7 +38,7 @@ defmodule Macaw.State.Source do
   @type t :: %__MODULE__{
           type: :time | :number | :category | :text | :color | :point,
           values: [term(), ...] | nil,
-          initial: term() | {:host, String.t()} | nil,
+          initial: term() | {:host, String.t()} | {:param, String.t()} | nil,
           scope: :local | :surface | :page | :region | :session | :viewer | :shared,
           persist: boolean(),
           snapshot: boolean()
@@ -135,6 +136,15 @@ defmodule Macaw.State.Source do
 
   # The initial value: judged against the type, and against the values when they hold.
   defp initial(nil, _type, _values, _v), do: {nil, []}
+
+  # A page param's name is a page's (spec/06 §5): lower-case words joined by `_`.
+  defp initial({:param, name}, _type, _values, _v) do
+    spelled = Names.name(name)
+
+    if is_binary(spelled) and Regex.match?(~r/\A[a-z][a-z0-9_]*\z/, spelled),
+      do: {{:param, spelled}, []},
+      else: {nil, [{[:initial], {:type, :name}}]}
+  end
 
   defp initial({:host, key}, _type, _values, _v) do
     case Names.name(key) do

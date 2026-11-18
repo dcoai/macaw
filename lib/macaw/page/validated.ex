@@ -1,7 +1,7 @@
 defmodule Macaw.Page.Validated do
   @moduledoc """
   A page that passed its static pass (spec/06 §1.2): `%Macaw.Page.Validated{page, stack,
-  regions, plan}`.
+  regions, plan, targets, navigations}`.
 
     * `page`, the page;
     * `stack`, its stacked template (spec/06 §2), or, until the template stack lands
@@ -12,17 +12,24 @@ defmodule Macaw.Page.Validated do
     * `plan`, the union of its components' declarations: `observes`, every observation
       they can emit (spec/10 §5); `stylesheets`, every stylesheet path its layouts and
       components serve from `'self'` (spec/10 §1); `proxy_routes`, every route they proxy
-      media through; each list once per entry, in order.
+      media through; each list once per entry, in order;
+    * `targets`, the pages its `navigate` actions go to, by name, the page itself among
+      them (spec/06 §5);
+    * `navigations`, each cell with `navigate` actions by its instance id,
+      `%{instance => [%{index: i, on: event, navigate: page, params: params}]}`, built
+      here once, so `Macaw.Page.steps/2` reads the one cell an event names.
 
   How an observation reaches the host, and the policy header itself, are the web's
   (#167); the page gives the plans.
   """
 
+  alias Macaw.Data.Parameter
   alias Macaw.Layers.Fault
   alias Macaw.{Page, Registry, Surface}
+  alias Macaw.Page.Param
 
-  @enforce_keys [:page, :stack, :regions, :plan]
-  defstruct [:page, :stack, :regions, :plan]
+  @enforce_keys [:page, :stack, :regions, :plan, :targets, :navigations]
+  defstruct [:page, :stack, :regions, :plan, :targets, :navigations]
 
   @type plan :: %{observes: [atom()], stylesheets: [String.t()], proxy_routes: [term()]}
 
@@ -30,7 +37,9 @@ defmodule Macaw.Page.Validated do
           page: Page.t(),
           stack: term(),
           regions: %{String.t() => [Surface.Validated.t()]},
-          plan: plan()
+          plan: plan(),
+          targets: %{String.t() => Page.t()},
+          navigations: %{String.t() => [map()]}
         }
 
   # The landmark roles a stand-in region takes from its name (spec/06 §1.2).
@@ -38,14 +47,14 @@ defmodule Macaw.Page.Validated do
            ~w(main banner navigation complementary contentinfo search form)a,
            &{Atom.to_string(&1), &1}
          )
-  @env [:surfaces, :sources]
+  @env [:surfaces, :sources, :pages]
 
   @doc false
-  # The static pass: the env first, then the stack, the fills and the surfaces, every
-  # fault at once, by path from the page.
+  # The static pass: the env first, then the stack, the fills, the surfaces, and what the
+  # surfaces ask of the page and its targets, every fault at once, by path from the page.
   @spec validate(Page.t(), Registry.t(), term()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
   def validate(%Page{} = page, %Registry{} = registry, env) do
-    with {:ok, surfaces, sources} <- env(env) do
+    with {:ok, surfaces, sources, pages} <- env(env) do
       {stack, stack_faults} =
         case stack(page, registry) do
           {:ok, stack} -> {stack, []}
@@ -53,11 +62,25 @@ defmodule Macaw.Page.Validated do
         end
 
       fill_faults = if stack, do: fills(page.regions, regions(stack)), else: []
-      {validated, surface_faults} = surfaces(page.regions, surfaces, registry, sources)
+      {indexed, surface_faults} = surfaces(page.regions, surfaces, registry, sources)
+      validated = Enum.group_by(indexed, &elem(&1, 0), &elem(&1, 2))
+      targets = Map.put(pages, page.name, page)
+      navigate_faults = navigate_faults(indexed, targets)
+      param_faults = param_faults(indexed, page.params)
 
-      case Fault.sort(stack_faults ++ fill_faults ++ surface_faults) do
+      case Fault.sort(
+             stack_faults ++ fill_faults ++ surface_faults ++ navigate_faults ++ param_faults
+           ) do
         [] ->
-          {:ok, %__MODULE__{page: page, stack: stack, regions: validated, plan: plan(validated)}}
+          {:ok,
+           %__MODULE__{
+             page: page,
+             stack: stack,
+             regions: validated,
+             plan: plan(validated),
+             targets: targets,
+             navigations: navigations(indexed)
+           }}
 
         faults ->
           {:error, faults}
@@ -72,12 +95,14 @@ defmodule Macaw.Page.Validated do
       unknown = for {key, _value} <- env, key not in @env, do: {[key], :unknown_key}
 
       given =
-        for key <- @env,
+        for key <- [:surfaces, :sources],
             fault <- given(Keyword.fetch(env, key), key),
             do: fault
 
-      case Fault.sort(unknown ++ given) do
-        [] -> {:ok, Keyword.fetch!(env, :surfaces), Keyword.fetch!(env, :sources)}
+      {pages, p} = pages(Keyword.get(env, :pages, %{}))
+
+      case Fault.sort(unknown ++ given ++ p) do
+        [] -> {:ok, Keyword.fetch!(env, :surfaces), Keyword.fetch!(env, :sources), pages}
         faults -> {:error, faults}
       end
     else
@@ -90,6 +115,18 @@ defmodule Macaw.Page.Validated do
   defp given(:error, key), do: [{[key], :required}]
   defp given({:ok, %{} = map}, _key) when not is_struct(map), do: []
   defp given({:ok, _other}, key), do: [{[key], {:type, :map}}]
+
+  # The navigate targets by name: each a page, under its own name.
+  defp pages(%{} = pages) when not is_struct(pages) do
+    faults =
+      for {name, page} <- pages,
+          not match?(%Page{name: ^name}, page),
+          do: {[:pages, name], {:type, :page}}
+
+    {pages, faults}
+  end
+
+  defp pages(_other), do: {%{}, [{[:pages], {:type, :map}}]}
 
   # -- the stack ---------------------------------------------------------------------------
 
@@ -164,8 +201,8 @@ defmodule Macaw.Page.Validated do
           {%{surface: name}, i} <- Enum.with_index(fill),
           do: {region, i, name}
 
-    {_seen, validated, faults} =
-      Enum.reduce(entries, {MapSet.new(), %{}, []}, fn {region, i, name}, {seen, acc, faults} ->
+    {_seen, indexed, faults} =
+      Enum.reduce(entries, {MapSet.new(), [], []}, fn {region, i, name}, {seen, acc, faults} ->
         at = [:regions, region, i]
 
         cond do
@@ -176,14 +213,14 @@ defmodule Macaw.Page.Validated do
             seen = MapSet.put(seen, name)
 
             case surface(Map.fetch(surfaces, name), name, registry, sources) do
-              {:ok, v} -> {seen, Map.update(acc, region, [v], &(&1 ++ [v])), faults}
+              {:ok, v} -> {seen, acc ++ [{region, i, v}], faults}
               {:error, :surface, reason} -> {seen, acc, faults ++ [{at ++ [:surface], reason}]}
               {:error, more} -> {seen, acc, faults ++ for({p, r} <- more, do: {at ++ p, r})}
             end
         end
       end)
 
-    {validated, faults}
+    {indexed, faults}
   end
 
   defp surface(:error, name, _registry, _sources),
@@ -194,6 +231,82 @@ defmodule Macaw.Page.Validated do
 
   defp surface({:ok, _other}, name, _registry, _sources),
     do: {:error, :surface, {:bad_surface, name}}
+
+  # -- navigate and page params ------------------------------------------------------------
+
+  # Each navigate action's target a known page, its params declared by the target, each
+  # literal of its param's type and values, and every param the target requires given
+  # (spec/06 §5). An event path's value is known only when the event arrives, and is
+  # judged then (`Macaw.Page.steps/2`).
+  defp navigate_faults(indexed, targets) do
+    for {region, i, v} <- indexed,
+        {cell, %{actions: actions}} <- Enum.sort(v.cells),
+        {%{navigate: to, params: params}, j} <- Enum.with_index(actions),
+        {path, reason} <- navigate(to, params, Map.get(targets, to)),
+        do: {[:regions, region, i, :cells, cell, :actions, j | path], reason}
+  end
+
+  defp navigate(to, _params, nil), do: [{[:navigate], {:unknown_page, to}}]
+
+  defp navigate(_to, params, %Page{params: declared}) do
+    undeclared =
+      for {name, _value} <- params,
+          not Map.has_key?(declared, name),
+          do: {[:params, name], {:undeclared_param, name}}
+
+    literals =
+      for {name, value} <- params,
+          not match?({:event, _path}, value),
+          {:ok, param} <- [Map.fetch(declared, name)],
+          {:error, faults} <- [
+            Parameter.validate(%{name => Param.parameter(param)}, %{name => value})
+          ],
+          {_at, reason} <- faults,
+          do: {[:params, name], reason}
+
+    missing =
+      for {name, param} <- declared,
+          not Map.has_key?(param, :default),
+          not Map.has_key?(params, name),
+          do: {[:params], {:missing_param, name}}
+
+    undeclared ++ literals ++ missing
+  end
+
+  # Each state source reading a page param (`initial: {:param, name}`): a param the page
+  # declares, of the source's type, and with legal values among the source's when it has
+  # them (spec/06 §5).
+  defp param_faults(indexed, declared) do
+    for {region, i, v} <- indexed,
+        {name, %{initial: {:param, param}} = source} <- Enum.sort(v.state),
+        reason <- param_initial(param, source, Map.get(declared, param)),
+        do: {[:regions, region, i, :state, name, :initial], reason}
+  end
+
+  defp param_initial(param, _source, nil), do: [{:unknown_param, param}]
+
+  defp param_initial(param, source, %{type: type} = declared) do
+    values = Map.get(declared, :values)
+
+    cond do
+      type != source.type -> [{:param_type, param, type, source.type}]
+      source.values == nil -> []
+      values != nil and Enum.all?(values, &(&1 in source.values)) -> []
+      true -> [{:param_values, param}]
+    end
+  end
+
+  # Each cell's navigate actions by its instance id, every cell of the page's surfaces
+  # among them, so a step reads the one cell an event names.
+  defp navigations(indexed) do
+    for {_region, _i, v} <- indexed, {cell, %{actions: actions}} <- v.cells, into: %{} do
+      navigates =
+        for {%{navigate: _to} = action, j} <- Enum.with_index(actions),
+            do: Map.put(action, :index, j)
+
+      {v.surface.name <> "-" <> cell, navigates}
+    end
+  end
 
   # -- the plans ---------------------------------------------------------------------------
 

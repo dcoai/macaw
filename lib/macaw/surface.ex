@@ -940,6 +940,7 @@ defmodule Macaw.Surface do
   def name_map?([:surface, :cells, _cell, :settings | _]), do: true
   def name_map?([:surface, :cells, _cell, :fields]), do: true
   def name_map?([:surface, :cells, _cell, :params | _]), do: true
+  def name_map?([:surface, :cells, _cell, :actions, _i, :params]), do: true
   def name_map?(_path), do: false
 
   # A point is `$point`, a layout with options `$layout` (its name and its options, a node
@@ -949,6 +950,7 @@ defmodule Macaw.Surface do
   @impl Form
   def encode_value({:state, name}) when is_binary(name), do: {:ok, %{"$state" => name}}
   def encode_value({:host, key}) when is_binary(key), do: {:ok, %{"$host" => key}}
+  def encode_value({:param, name}) when is_binary(name), do: {:ok, %{"$param" => name}}
 
   def encode_value({:event, word}) when is_atom(word),
     do: {:ok, %{"$event" => Atom.to_string(word)}}
@@ -973,6 +975,8 @@ defmodule Macaw.Surface do
   def decode_value("$state", _other), do: :default
   def decode_value("$host", key) when is_binary(key), do: {:ok, {:host, key}}
   def decode_value("$host", _other), do: :default
+  def decode_value("$param", name) when is_binary(name), do: {:ok, {:param, name}}
+  def decode_value("$param", _other), do: :default
 
   # An event path's first word reads back as the atom it was, and only one of the five
   # paths' (spec/03 §1.3); a key or field is the name it is.

@@ -166,11 +166,15 @@ defmodule Macaw.State.Apply do
         do: {set, read(event, path)}
   end
 
-  defp read(event, :value), do: event.value
-  defp read(event, :identity), do: event.identity
-  defp read(event, [:value, key]), do: entry(event.value, key)
-  defp read(event, [:identity, field]), do: entry(event.identity, field)
-  defp read(event, [:row, field]), do: entry(event.row, field)
+  @doc false
+  # The field of an event an event path names (spec/03 §1.3): only that field is read, and
+  # one the event doesn't carry reads `nil`.
+  @spec read(Event.t(), atom() | list()) :: term()
+  def read(event, :value), do: event.value
+  def read(event, :identity), do: event.identity
+  def read(event, [:value, key]), do: entry(event.value, key)
+  def read(event, [:identity, field]), do: entry(event.identity, field)
+  def read(event, [:row, field]), do: entry(event.row, field)
 
   # A map's entry by name: a string key, or an atom key spelled as it, never making an atom.
   defp entry(%{} = map, name) when not is_struct(map) do

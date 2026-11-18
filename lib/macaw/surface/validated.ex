@@ -336,6 +336,7 @@ defmodule Macaw.Surface.Validated do
 
     sets =
       for {action, i} <- Enum.with_index(actions),
+          Map.has_key?(action, :set),
           {:unknown, f} <- [known(state, action.set, at ++ [i, :set])],
           do: f
 
@@ -527,8 +528,9 @@ defmodule Macaw.Surface.Validated do
      }, unknown ++ faults}
   end
 
-  defp judged_at(judged, param, {:declared, %{initial: {:host, _key}}}, description),
-    do: judged_at(judged, param, :no_literal, description)
+  defp judged_at(judged, param, {:declared, %{initial: {from, _key}}}, description)
+       when from in [:host, :param],
+       do: judged_at(judged, param, :no_literal, description)
 
   defp judged_at(judged, param, {:declared, %{initial: initial}}, _description)
        when initial != nil,

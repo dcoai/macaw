@@ -11,8 +11,9 @@ defmodule Macaw.Surface.Cell do
     * `place`, where it sits, as its surface's layout reads it: `%{x, y, w, h}` on the
       grid (spec/06 §3.3);
     * `actions`, what its component's events do: a list, each `%{on: event, set: state,
-      value: {:event, path}}` (spec/03 §1.3); `nil`, the default, for its component's
-      default actions, and `[]` for none.
+      value: {:event, path}}` (spec/03 §1.3) or `%{on: event, navigate: page, params:
+      %{name => value}}` (spec/06 §5); `nil`, the default, for its component's default
+      actions, and `[]` for none.
 
   A setting, a request param or a slot's source may be `{:state, name}`, a binding to a
   state source (spec/03 §1.4), its name read as its spelling.
@@ -35,8 +36,14 @@ defmodule Macaw.Surface.Cell do
 
   @typedoc "Where a cell sits, as its layout reads it: `%{x, y, w, h}` on the grid."
   @type place :: term()
-  @typedoc "An action (spec/03 §1.3): the event it runs on, the state it sets, and from what."
-  @type action :: %{on: String.t(), set: String.t(), value: {:event, atom() | list()}}
+  @typedoc """
+  An action: the event it runs on, and either the state it sets and from what (spec/03
+  §1.3), or the page it navigates to and its params, each an event path or a literal
+  (spec/06 §5).
+  """
+  @type action ::
+          %{on: String.t(), set: String.t(), value: {:event, atom() | list()}}
+          | %{on: String.t(), navigate: String.t(), params: %{String.t() => term()}}
 
   @type slot :: %{
           source: String.t() | {:state, String.t()},
@@ -56,6 +63,7 @@ defmodule Macaw.Surface.Cell do
 
   @keys [:component, :kind, :settings, :slots, :source, :fields, :params, :place, :actions]
   @action_keys [:on, :set, :value]
+  @navigate_keys [:navigate, :params]
   @slot_keys [:source, :fields, :params]
   @doc "A cell's keys, in order."
   @spec keys() :: [atom(), ...]
@@ -258,6 +266,30 @@ defmodule Macaw.Surface.Cell do
 
   defp actions(_other), do: {[], [{[:actions], {:type, :list}}]}
 
+  # A `navigate` action (spec/06 §5): the page it goes to, and its params, each an event
+  # path or a literal; whether the target declares them is the page's validation.
+  defp action(%{navigate: _} = action, path) when not is_struct(action) do
+    unknown =
+      for key <- Map.keys(action),
+          key not in @navigate_keys,
+          key not in @action_keys,
+          do: {path ++ [key], :unknown_key}
+
+    both =
+      if Map.has_key?(action, :set) or Map.has_key?(action, :value),
+        do: [{path ++ [:navigate], :set_and_navigate}],
+        else: []
+
+    {on, o} = action_name(Map.fetch(action, :on), path ++ [:on])
+    {to, t} = page_name(Map.fetch(action, :navigate), path ++ [:navigate])
+    {params, p} = navigate_params(Map.get(action, :params, %{}), path ++ [:params])
+
+    case unknown ++ both ++ o ++ t ++ p do
+      [] -> {%{on: on, navigate: to, params: params}, []}
+      faults -> {nil, faults}
+    end
+  end
+
   defp action(%{} = action, path) when not is_struct(action) do
     unknown =
       for key <- Map.keys(action), key not in @action_keys, do: {path ++ [key], :unknown_key}
@@ -284,6 +316,38 @@ defmodule Macaw.Surface.Cell do
   end
 
   defp action(_other, path), do: {nil, [{path, {:type, :action}}]}
+
+  defp navigate_params(%{} = params, path) when not is_struct(params) do
+    Enum.reduce(params, {%{}, []}, fn {given, value}, {acc, faults} ->
+      name = Names.name(given)
+
+      cond do
+        not page_name?(name) ->
+          {acc, faults ++ [{path ++ [given], {:type, :name}}]}
+
+        match?({:event, _}, value) ->
+          case Macaw.State.event_path(value) do
+            {:ok, event_path} -> {Map.put(acc, name, event_path), faults}
+            :error -> {acc, faults ++ [{path ++ [name], {:type, :event_path}}]}
+          end
+
+        true ->
+          {Map.put(acc, name, value), faults}
+      end
+    end)
+  end
+
+  defp navigate_params(_other, path), do: {%{}, [{path, {:type, :map}}]}
+
+  # A page's name, and its params', are lower-case words joined by `_` (spec/06 §1.1).
+  defp page_name(:error, path), do: {nil, [{path, :required}]}
+
+  defp page_name({:ok, name}, path) do
+    spelled = Names.name(name)
+    if page_name?(spelled), do: {spelled, []}, else: {nil, [{path, {:type, :name}}]}
+  end
+
+  defp page_name?(name), do: is_binary(name) and Regex.match?(~r/\A[a-z][a-z0-9_]*\z/, name)
 
   defp action_name(:error, path), do: {nil, [{path, :required}]}
 

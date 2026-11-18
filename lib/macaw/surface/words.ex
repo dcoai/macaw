@@ -40,7 +40,8 @@ defmodule Macaw.Surface.Words do
     :actions,
     :on,
     :set,
-    :value
+    :value,
+    :navigate
   ]
 
   # A state source's type and scope are the document's own words (spec/03 §1.1).
@@ -63,8 +64,16 @@ end
 defmodule Macaw.Surface.Tags do
   @moduledoc false
   # The surface document's tag table (spec/01 §6 of macaw_layers): a point, a layout with
-  # options, the state's (a binding, a host's initial value, an event path), and the
+  # options, the state's (a binding, a host's or a page param's initial value, an event
+  # path), and the
   # colors'.
   use Macaw.Layers.Tags,
-    live: ["$point", "$layout", "$state", "$host", "$event" | Macaw.Layers.Color.Form.tags()]
+    live: [
+      "$point",
+      "$layout",
+      "$state",
+      "$host",
+      "$param",
+      "$event" | Macaw.Layers.Color.Form.tags()
+    ]
 end

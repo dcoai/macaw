@@ -91,17 +91,20 @@ defmodule Macaw.State do
   `{:ok, state}`, or every fault at once, by path.
 
   `opts`: `host:`, the host's values for the `{:host, key}` initials, a map of name to
-  value, `%{}` by default; `instances:`, the instance of each scope the host keys (spec/03
-  §2.1), a map of `:page` (the page's path), `:region` (the name of the region the surface
-  fills), `:session` (the visit) and `:viewer` (the viewer) to a non-empty string, `%{}` by
-  default, an instance not given `nil`. A `:local` source is never held, so no host value
-  is asked for it. Its faults, each at `[:state, name, :initial]`: a key the host
-  doesn't give, `{:missing_host, key}`; a value not of the type, `{:type, type}`; a value
+  value, `%{}` by default; `params:`, the page's params for the `{:param, name}` initials,
+  as `Macaw.Page.params/2` reads them, `%{}` by default (spec/06 §5); `instances:`, the
+  instance of each scope the host keys (spec/03 §2.1), a map of `:page` (the page's path),
+  `:region` (the name of the region the surface fills), `:session` (the visit) and
+  `:viewer` (the viewer) to a non-empty string, `%{}` by default, an instance not given
+  `nil`. A `:local` source is never held, so no host value or param is asked for it. Its
+  faults, each at `[:state, name, :initial]`: a key the host doesn't give,
+  `{:missing_host, key}`; a param not given, `{:missing_param, name}`; a value not of the
+  type, `{:type, type}`; a value
   outside `values`, `{:not_allowed, value}`. An initial value bound into a request param
   that the source's declared param refuses is the param's faults at `[:cells, cell, :slots,
   slot, :params | path]` (a source shorthand's at `[:cells, cell, :params | path]`). Opts
   that aren't a keyword list are `{[], {:type, :keyword}}`, an unknown opt `{[key],
-  :unknown_key}`, and a `host:` that isn't a map `{[:host], {:type, :map}}`. An
+  :unknown_key}`, and a `host:` or `params:` that isn't a map `{[key], {:type, :map}}`. An
   `instances:` that isn't a map is `{[:instances], {:type, :map}}`, a key none of the four
   `{[:instances, key], :unknown_key}`, a value that isn't a non-empty string `{[:instances,
   key], {:type, :string}}`, and a `:region` that isn't a name `{[:instances, :region],
@@ -120,25 +123,20 @@ defmodule Macaw.State do
 
   defp built(validated, opts) do
     unknown =
-      for {key, _value} <- opts, key not in [:host, :instances], do: {[key], :unknown_key}
+      for {key, _value} <- opts,
+          key not in [:host, :params, :instances],
+          do: {[key], :unknown_key}
 
     {instances, n} = instances(Keyword.get(opts, :instances, %{}))
-
-    {host, h} =
-      case Keyword.get(opts, :host, %{}) do
-        %{} = host when not is_struct(host) ->
-          {Map.new(host, fn {key, value} -> {Names.name(key), value} end), []}
-
-        _other ->
-          {%{}, [{[:host], {:type, :map}}]}
-      end
+    {host, h} = given(opts, :host)
+    {params, p} = given(opts, :params)
 
     declared = validated.state
     held = for {_name, %Source{scope: scope}} = entry <- declared, scope != :local, do: entry
 
     {values, initial} =
       Enum.reduce(held, {%{}, []}, fn {name, source}, {values, faults} ->
-        case initial(source, host) do
+        case initial(source, host, params) do
           {:ok, value} -> {Map.put(values, name, value), faults}
           {:error, reason} -> {values, [{[:state, name, :initial], reason} | faults]}
         end
@@ -148,7 +146,7 @@ defmodule Macaw.State do
     bound = Bound.bound_params(validated)
     params = Bound.param_faults(bound, values, Map.keys(values))
 
-    case Fault.sort(unknown ++ h ++ n ++ initial ++ params) do
+    case Fault.sort(unknown ++ h ++ p ++ n ++ initial ++ params) do
       [] ->
         cells = validated.events
 
@@ -221,14 +219,32 @@ defmodule Macaw.State do
 
   defp instance_fault(_key, _value), do: nil
 
-  defp initial(%Source{initial: {:host, key}} = source, host) do
+  # A map of values by name, `host:`'s or `params:`'s, each key read as its spelling.
+  defp given(opts, key) do
+    case Keyword.get(opts, key, %{}) do
+      %{} = given when not is_struct(given) ->
+        {Map.new(given, fn {name, value} -> {Names.name(name), value} end), []}
+
+      _other ->
+        {%{}, [{[key], {:type, :map}}]}
+    end
+  end
+
+  defp initial(%Source{initial: {:host, key}} = source, host, _params) do
     case Map.fetch(host, key) do
       {:ok, value} -> Source.judge(source, value)
       :error -> {:error, {:missing_host, key}}
     end
   end
 
-  defp initial(%Source{initial: initial}, _host), do: {:ok, initial}
+  defp initial(%Source{initial: {:param, name}} = source, _host, params) do
+    case Map.fetch(params, name) do
+      {:ok, value} -> Source.judge(source, value)
+      :error -> {:error, {:missing_param, name}}
+    end
+  end
+
+  defp initial(%Source{initial: initial}, _host, _params), do: {:ok, initial}
 
   @doc """
   A state source's value: `{:ok, value}`, or `:error` for a name the surface has no state

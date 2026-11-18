@@ -299,17 +299,123 @@ defmodule Macaw.Page do
     end
   end
 
+  @doc """
+  The URL of the page at its params (spec/06 §5): `{:ok, url}`, its path with each path
+  param's text in place, then each other param whose value isn't its default in the
+  query, in name order; or `{:not_found, faults}`, `params/2`'s faults of the values, and
+  `:no_text` at a value with no text form (a theme color). `params/2` of `match/2` and the
+  query of the URL reads the params back.
+
+      iex> {:ok, page} = Macaw.Page.new(name: "service", path: "/service/:service", title: "S", h1: "S", template: ["site"], params: %{"service" => %{type: :category}, "limit" => %{type: :number, default: 10}})
+      iex> Macaw.Page.href(page, %{"service" => "api gateway", "limit" => 25})
+      {:ok, "/service/api%20gateway?limit=25"}
+      iex> Macaw.Page.href(page, %{"service" => "api", "limit" => 10})
+      {:ok, "/service/api"}
+  """
+  @spec href(t(), map()) :: {:ok, String.t()} | {:not_found, [Fault.t(), ...]}
+  def href(%__MODULE__{} = page, given) do
+    with {:ok, values} <- params(page, given) do
+      texts =
+        Map.new(values, fn {name, value} ->
+          source = %Macaw.State.Source{type: Map.fetch!(page.params, name).type}
+          {name, if(value == nil, do: {:ok, ""}, else: Macaw.State.Text.write(source, value))}
+        end)
+
+      case for({name, :error} <- texts, do: {[name], :no_text}) do
+        [] -> {:ok, url(page, Map.new(texts, fn {name, {:ok, text}} -> {name, text} end), values)}
+        faults -> {:not_found, Enum.sort(faults)}
+      end
+    end
+  end
+
+  defp url(page, texts, values) do
+    path =
+      page.path
+      |> String.split("/")
+      |> Enum.map_join("/", fn
+        ":" <> name -> URI.encode(Map.fetch!(texts, name), &URI.char_unreserved?/1)
+        literal -> literal
+      end)
+
+    query =
+      for {name, param} <- Enum.sort(page.params),
+          not String.contains?(page.path, ":" <> name),
+          Map.fetch!(values, name) != Map.get(param, :default),
+          Map.fetch!(values, name) != nil,
+          do: {name, Map.fetch!(texts, name)}
+
+    if query == [], do: path, else: path <> "?" <> URI.encode_query(query, :rfc3986)
+  end
+
+  @doc """
+  The navigation steps an event takes (spec/06 §5): `{:ok, steps}`, each `navigate`
+  action of the event's cell on the event's name, in declared order, `%{to: page, params:
+  params, href: url}`, its params read from the event and judged against the target's as
+  `params/2` judges them, and `href` the target's URL at them; or `{:error, faults}` with
+  no step taken. The library never navigates: the host performs each step (macaw_live
+  01 §9). The view change the same event makes is `Macaw.State.apply/2`'s.
+
+  Its faults: an event whose instance is no cell of the page, `{[:instance],
+  {:unknown_instance, instance}}`; a value the target refuses, at `[:actions, i, :params,
+  name]`, `i` the action's index among the cell's actions.
+  """
+  @spec steps(Macaw.Page.Validated.t(), Macaw.Data.Event.t()) ::
+          {:ok, [%{to: String.t(), params: map(), href: String.t()}]}
+          | {:error, [Fault.t(), ...]}
+  def steps(%Macaw.Page.Validated{} = validated, %Macaw.Data.Event{} = event) do
+    case Map.fetch(validated.navigations, event.instance) do
+      :error ->
+        {:error, [{[:instance], {:unknown_instance, event.instance}}]}
+
+      {:ok, navigates} ->
+        {steps, faults} =
+          for %{on: on} = action <- navigates, on == event.name, reduce: {[], []} do
+            {steps, faults} ->
+              case step(Map.fetch!(validated.targets, action.navigate), action, event) do
+                {:ok, step} -> {steps ++ [step], faults}
+                {:error, more} -> {steps, faults ++ more}
+              end
+          end
+
+        if faults == [], do: {:ok, steps}, else: {:error, Fault.sort(faults)}
+    end
+  end
+
+  defp step(target, action, event) do
+    given =
+      for {name, value} <- action.params, into: %{} do
+        case value do
+          {:event, path} -> {name, Macaw.State.Apply.read(event, path)}
+          literal -> {name, literal}
+        end
+      end
+      |> Map.reject(fn {_name, value} -> value == nil end)
+
+    case href(target, given) do
+      {:ok, href} ->
+        {:ok, params} = params(target, given)
+        {:ok, %{to: target.name, params: params, href: href}}
+
+      {:not_found, faults} ->
+        {:error,
+         for({path, reason} <- faults, do: {[:actions, action.index, :params | path], reason})}
+    end
+  end
+
   # -- validation --------------------------------------------------------------------------
 
   @doc """
   The page's static pass (spec/06 §1.2): `{:ok, %Macaw.Page.Validated{}}` or every fault
   at once, by path from the page. `env` is a keyword list: `surfaces:` the surfaces its
   regions may name, by name, and `sources:` the host's sources as
-  `Macaw.Surface.validate/3` takes them, both required.
+  `Macaw.Surface.validate/3` takes them, both required; `pages:` the pages its `navigate`
+  actions may name, by name, `%{}` by default, the page itself always among them.
 
   It stacks the page's template, checks its fills against the stacked regions, its one
   `main`, each surface known and valid with the registry (its faults at
-  `[:regions, region, i | path]`), and gathers its plans.
+  `[:regions, region, i | path]`), each state that reads a page param against its params,
+  and each `navigate` action's target and params against the target's (spec/06 §5), and
+  gathers its plans.
   """
   @spec validate(t(), Macaw.Registry.t(), keyword()) ::
           {:ok, Macaw.Page.Validated.t()} | {:error, [Fault.t(), ...]}

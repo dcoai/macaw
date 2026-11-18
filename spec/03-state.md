@@ -23,7 +23,7 @@ Interaction is state, and state is a source. A selection, a time window, a varia
 |---|---|---|
 | `type` | a data-model type, as a parameter's: `:time`, `:number`, `:category`, `:text`, `:color` or `:point` ([macaw_data 01 §1.2](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-data)) | required |
 | `values` | the closed list of legal values, each of the type; `nil` for any value of the type | `nil` |
-| `initial` | the value before any event: a literal of the type and among `values`, `nil` for no value, or `{:host, key}`, a value the host gives `Macaw.State.new/2` under `key`, a name | `nil` |
+| `initial` | the value before any event: a literal of the type and among `values`, `nil` for no value, `{:host, key}`, a value the host gives `Macaw.State.new/2` under `key`, a name, or `{:param, name}`, the page param `name` ([06 §5](06-pages.md#pages-param-initial)) | `nil` |
 | `scope` | where it lives (§2): one of the seven scopes of §2.1, `:local`, `:surface`, `:page`, `:region`, `:session`, `:viewer` or `:shared` | `:surface` |
 | `persist` | whether a host's persistence keeps it (§3.1): `false` keeps it out | `true` |
 | `snapshot` | whether a state snapshot holds it (§4): `false` keeps it out of snapshots, even when it persists | `true` |
@@ -50,13 +50,13 @@ Macaw.Surface.build!("status",
   - a `values` that isn't a non-empty list of the type, or that names a value twice: `{:type, {:list, type}}` or `{:duplicate, value}` at `[..., :values]`;
   - an `initial` that isn't of the type: `{:type, type}` at `[..., :initial]`;
   - an `initial` not among `values`: `{:not_allowed, value}` there;
-  - a `{:host, key}` whose key isn't a name: `{:type, :name}` there;
+  - a `{:host, key}` or `{:param, name}` whose key isn't a name: `{:type, :name}` there;
   - a scope outside the seven: `{:enum, scopes}` at `[..., :scope]`, `scopes` being `Macaw.State.scopes/0` (§2.1).
   - A literal or a state name given as an atom is read as its spelling, and no atom is made.
 - **The names `selection` and `window` are the standard state sources'** (§1.2). They exist without being declared. Declaring one is `{:standard, name}` at `[:state, name]`, since the standard source's type is fixed.
 - **An undeclared name a binding or an action names** is `{:unknown_state, name}` at that binding's or action's path, at validation (§1.3, §1.4). The two standard names are known whether or not any component writes them.
 - **The forms.** `to_map/1` writes `state` only when it isn't empty, each entry as its map with its defaults left out, so a surface with no state is the value it was before this key existed, byte for byte. The JSON form writes:
-  - `{:host, key}` as `{"$host": key}`;
+  - `{:host, key}` as `{"$host": key}`, and `{:param, name}` as `{"$param": name}`;
   - an entry's `type` and `scope` as `$atom` tags of the document's own words, which a reader knows without a vocabulary.
 - **The version stays 1.** The key is additive: a document without it reads as before, and a reader that predates it refuses it as `:unknown_key`.
 - **As a fragment type,** `state` is a `:union` by name, like `cells`, so a layer adds or replaces state sources by name.
@@ -219,12 +219,14 @@ It holds no process, no clock and no reference to a host, so two states built fr
 
 - **`Macaw.State.new/2`**, of a validated surface and opts, answers `{:ok, state}` at every source's initial value, or `{:error, faults}`. Its opts:
   - `host:` is the host's values for the `{:host, key}` initials, a map of name to value, `%{}` by default.
+  - `params:` is the page's params for the `{:param, name}` initials, as `Macaw.Page.params/2` reads them, `%{}` by default ([06 §5](06-pages.md#pages-param-initial)).
   - Its faults, every one at once, each at `[:state, name, :initial]`:
     - a key the host doesn't give: `{:missing_host, key}`;
+    - a param the page doesn't give: `{:missing_param, name}`;
     - a value not of the type: `{:type, type}`;
     - a value not among `values`: `{:not_allowed, value}`;
     - an initial value bound into a request param that the source's declared param refuses: the param's faults at `[:cells, cell, :slots, slot, :params | path]`, a source shorthand's at `[:cells, cell, :params | path]`, as validation gives them.
-  - Opts that aren't a keyword list: `{[], {:type, :keyword}}`; an unknown opt `{[key], :unknown_key}`; a `host:` that isn't a map `{[:host], {:type, :map}}`. A first argument that isn't a `%Macaw.Surface.Validated{}` is a wrong call ([00 §4.3](00-overview.md#core-errors)).
+  - Opts that aren't a keyword list: `{[], {:type, :keyword}}`; an unknown opt `{[key], :unknown_key}`; a `host:` or `params:` that isn't a map `{[key], {:type, :map}}`. A first argument that isn't a `%Macaw.Surface.Validated{}` is a wrong call ([00 §4.3](00-overview.md#core-errors)).
 - **`Macaw.State.get/2`**, of a state and a name, answers `{:ok, value}`, or `:error` for a name the surface has no state source by. **`values/1`** answers every state source's value, by name.
 - **`Macaw.State.apply/2`**, of a state and an event, applies one `%Macaw.Data.Event{}` and answers `{:ok, state, changed}`, or `{:error, faults}` with nothing applied.
   - **`changed`** is the names whose values changed, in name order. An event that changes nothing answers `[]`.
@@ -357,12 +359,10 @@ state "skills",
   schema:  [skill: {:category, values_from: "projects.tags"}],   # legal values from data: checked at each change (07 §2)
   multi:   true, max: 3,
   scope:   :session,
-  initial: {:param, "service"},   # a page param
   record:  :full                  # the lowest capture level at which it may be recorded; omitted means never
 ```
 
 - **Legal values from data** (`values_from`), checked against the source's current values at each change ([07 §2](07-documents.md#documents-validation-time)), and **several values** (`multi`, `max`).
-- **`initial: {:param, name}`,** a page param ([06 §5](06-pages.md#pages-params), #165).
 - **`record:`**, the lowest capture level at which it may be recorded ([08](08-records.md#records-stores), #166).
 - **The other standard sources:**
   - **variables:** one state source per declared variable, typed like a parameter ([macaw_component 01 §1.1](https://github.com/dcoai/macaw_component/blob/main/spec/01-contract.md#components-parameters)). A control writes it, and a component reads it through a bound parameter.
