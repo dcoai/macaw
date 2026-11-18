@@ -48,14 +48,20 @@ defmodule Macaw.StateDefaultsTest do
                type: :category,
                values: ["asc", "desc"],
                initial: "asc"
-             }
+             },
+             "table_services.first" => %Source{type: :number, initial: 0}
            }
 
-    assert cell.bound == %{"sort" => "table_services.sort", "order" => "table_services.order"}
+    assert cell.bound == %{
+             "sort" => "table_services.sort",
+             "order" => "table_services.order",
+             "first" => "table_services.first"
+           }
 
     assert cell.actions == [
              %{on: "sort", set: "table_services.sort", value: {:event, [:value, "sort"]}},
-             %{on: "sort", set: "table_services.order", value: {:event, [:value, "order"]}}
+             %{on: "sort", set: "table_services.order", value: {:event, [:value, "order"]}},
+             %{on: "range", set: "table_services.first", value: {:event, [:value, "first"]}}
            ]
 
     # It sorts through apply/2 in both directions, and a third click follows the same rule.
@@ -99,14 +105,16 @@ defmodule Macaw.StateDefaultsTest do
         )
       )
 
-    assert Map.keys(bound.state) == ["by", "table_services.order"]
+    assert Map.keys(bound.state) == ["by", "table_services.first", "table_services.order"]
 
     assert bound.cells["table_services"].bound == %{
              "sort" => "by",
-             "order" => "table_services.order"
+             "order" => "table_services.order",
+             "first" => "table_services.first"
            }
 
-    assert [%{set: "table_services.order"}] = bound.cells["table_services"].actions
+    assert [%{set: "table_services.order"}, %{set: "table_services.first"}] =
+             bound.cells["table_services"].actions
 
     # Its own action on sort: no default on sort applies.
     own = %{on: "sort", set: "by", value: {:event, [:value, "sort"]}}
@@ -119,9 +127,11 @@ defmodule Macaw.StateDefaultsTest do
         )
       )
 
-    assert Map.keys(acted.state) == ["by"]
-    assert acted.cells["table_services"].bound == %{}
-    assert acted.cells["table_services"].actions == [own]
+    # The default on range, an event it has no action on, still applies.
+    range = %{on: "range", set: "table_services.first", value: {:event, [:value, "first"]}}
+    assert Map.keys(acted.state) == ["by", "table_services.first"]
+    assert acted.cells["table_services"].bound == %{"first" => "table_services.first"}
+    assert acted.cells["table_services"].actions == [own, range]
 
     # actions: [] turns them off.
     off =
@@ -186,18 +196,21 @@ defmodule Macaw.StateDefaultsTest do
       Surface.build!("status",
         state: %{
           "table_services.sort" => %{type: :text, initial: ""},
-          "table_services.order" => %{type: :category, values: ["asc", "desc"], initial: "asc"}
+          "table_services.order" => %{type: :category, values: ["asc", "desc"], initial: "asc"},
+          "table_services.first" => %{type: :number, initial: 0}
         },
         cells: [
           {"macaw.table",
            source: "services",
            settings: %{
              "sort" => {:state, "table_services.sort"},
-             "order" => {:state, "table_services.order"}
+             "order" => {:state, "table_services.order"},
+             "first" => {:state, "table_services.first"}
            },
            actions: [
              %{on: "sort", set: "table_services.sort", value: {:event, [:value, "sort"]}},
-             %{on: "sort", set: "table_services.order", value: {:event, [:value, "order"]}}
+             %{on: "sort", set: "table_services.order", value: {:event, [:value, "order"]}},
+             %{on: "range", set: "table_services.first", value: {:event, [:value, "first"]}}
            ]}
         ]
       )

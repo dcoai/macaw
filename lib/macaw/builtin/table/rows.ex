@@ -26,10 +26,19 @@ defmodule Macaw.Builtin.Table.Rows do
   A chunk's version covers all of its rows, so a change to one row changes the version of
   every row its chunk holds (up to `Macaw.Data.Table.chunk_rows/0`), and rows of a chunk
   left unchanged (an append's earlier chunks) keep theirs.
+
+  **A live table's range** (#435): in `:live`, a table draws a range of its rows, from its
+  `first` row, its visible rows and an overscan on each side; `range` is `{from, count,
+  total}`, the first row drawn in drawn order, how many, and the rows in all, and
+  `gap_before` and `gap_after` are the gaps standing for the rows not drawn: the rows' `<tbody>` between an
+  empty `<tbody class="mw-gap" data-mw-gap="N" aria-hidden="true">` before and after it,
+  each counting its rows, for a client to size. Drawing every row, as every other mode
+  does, `range` is `nil`, `gap_before` and `gap_after` are empty and the rows' `<tbody>` is in the
+  head and the tail.
   """
 
   @enforce_keys [:head, :rows, :tail, :scope]
-  defstruct [:head, :rows, :tail, :scope]
+  defstruct [:head, :rows, :tail, :scope, gap_before: [], gap_after: [], range: nil]
 
   @typedoc "A row's key: its identity's spelling, else its position in the delivery."
   @type key() :: String.t() | non_neg_integer()
@@ -40,17 +49,29 @@ defmodule Macaw.Builtin.Table.Rows do
   @typedoc "What every row's markup reads: the instance, whether events work, the columns, the identity field."
   @type scope() :: {String.t(), boolean(), [String.t()], String.t() | nil}
 
+  @typedoc "A live table's range: the first row drawn, how many, and the rows in all."
+  @type range() :: {non_neg_integer(), non_neg_integer(), non_neg_integer()} | nil
+
   @type t() :: %__MODULE__{
           head: iodata(),
+          gap_before: iodata(),
           rows: [{key(), version(), iodata()}],
+          gap_after: iodata(),
           tail: iodata(),
-          scope: scope()
+          scope: scope(),
+          range: range()
         }
 
-  @doc "The keyed parts flattened: the head, each row's markup in order, the tail."
+  @doc "The keyed parts flattened: the head, the gap before, each row's markup in order, the gap after, the tail."
   @spec to_iodata(t()) :: iodata()
-  def to_iodata(%__MODULE__{head: head, rows: rows, tail: tail}),
-    do: [head, markup(rows), tail]
+  def to_iodata(%__MODULE__{
+        head: head,
+        gap_before: before,
+        rows: rows,
+        gap_after: gap_after,
+        tail: tail
+      }),
+      do: [head, before, markup(rows), gap_after, tail]
 
   defp markup([]), do: []
   defp markup([{_key, _version, row} | rest]), do: [row | markup(rest)]

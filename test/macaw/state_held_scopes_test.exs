@@ -208,7 +208,7 @@ defmodule Macaw.StateHeldScopesTest do
 
     assert State.values(s, :local) == %{}
     assert State.values(s, :page) == %{"agg" => "max", "filter" => "a"}
-    assert Map.keys(State.values(s, :surface)) == ["selection", "sort", "window"]
+    assert Map.keys(State.values(s, :surface)) == ["selection", "sort", "t.first", "window"]
   end
 
   @tag verifies: "state-scopes-held"

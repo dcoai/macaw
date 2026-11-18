@@ -535,9 +535,9 @@ defmodule Macaw.Surface do
       iex> short = Macaw.Surface.build!("status", cells: [{"macaw.table", source: "services"}])
       iex> expanded = Macaw.Surface.expand(short, registry)
       iex> expanded.cells["table_services"].settings
-      %{"order" => {:state, "table_services.order"}, "sort" => {:state, "table_services.sort"}}
+      %{"first" => {:state, "table_services.first"}, "order" => {:state, "table_services.order"}, "sort" => {:state, "table_services.sort"}}
       iex> Map.keys(expanded.state)
-      ["table_services.order", "table_services.sort"]
+      ["table_services.first", "table_services.order", "table_services.sort"]
       iex> Macaw.Surface.expand(expanded, registry) == expanded
       true
   """

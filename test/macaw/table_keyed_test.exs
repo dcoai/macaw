@@ -60,19 +60,24 @@ defmodule Macaw.TableKeyedTest do
           drawn <- member_of([:live, :capped, :stale]),
           columns <- one_of([constant(nil), list_of(member_of(@fields), min_length: 1)]),
           linked <- boolean(),
-          picked <- one_of([constant(nil), host()])
+          picked <- one_of([constant(nil), host()]),
+          first <- integer(-5..40)
         ) do
       settings = %{
         "identity" => identity,
         "sort" => sort,
         "order" => order,
-        "caption" => caption
+        "caption" => caption,
+        "first" => first
       }
 
+      # Outside :live the first row changes nothing; in it, a height that shows every row,
+      # so the table draws them all (#440).
       [
         settings: settings,
         drawn: drawn,
         mode: mode,
+        size: if(mode == :live, do: {600, 32 * 30}, else: {600, 320}),
         deliveries: %{"rows" => delivery(rows, form, ordered, capped)}
       ] ++
         if(columns, do: [bindings: %{"rows" => %{"columns" => columns}}], else: []) ++
@@ -284,7 +289,7 @@ defmodule Macaw.TableKeyedTest do
   @tag verifies: "table-row-versions"
   test "a changed row changes its chunk's rows' versions; an append keeps the earlier chunk's" do
     rows = Renders.thousand_rows()
-    opts = [mode: :live, settings: %{"identity" => "host"}]
+    opts = [mode: :live, settings: %{"identity" => "host"}, size: {600, 32_000}]
 
     versions = fn %Rows{rows: rows} ->
       Map.new(rows, fn {key, version, _} -> {key, version} end)
@@ -342,5 +347,107 @@ defmodule Macaw.TableKeyedTest do
         ] do
       assert %Rows{scope: ^other, rows: [{_, {^d, 0, nil}, _} | _]} = rendered(table, opts)
     end
+  end
+
+  # -- a live table's range (#440) -------------------------------------------------------
+
+  defp range_opts(rows, first, h, settings) do
+    [
+      settings: Map.put(settings, "first", first),
+      mode: :live,
+      size: {600, h},
+      deliveries: %{"rows" => Delivery.new!(rows, types: @types)}
+    ]
+  end
+
+  defp parts(opts), do: Table.render(:content, Renders.assigns(Table, opts))
+
+  defp markup(%Rows{rows: rows}), do: Enum.map(rows, &IO.iodata_to_binary(elem(&1, 2)))
+
+  defp gaps(%Rows{gap_before: before, gap_after: gap_after}) do
+    for part <- [before, gap_after] do
+      [_, n] = Regex.run(~r/data-mw-gap="(\d+)"/, IO.iodata_to_binary(part))
+      String.to_integer(n)
+    end
+  end
+
+  @tag verifies: "table-row-range"
+  property "a live range draws the rows of the whole from its first, the gaps counting the rest" do
+    check all(
+            rows <- list_of(row(), max_length: 60),
+            first <- integer(-10..80),
+            visible <- integer(1..20),
+            settings <-
+              fixed_map(%{
+                "identity" => member_of(["", "host"]),
+                "sort" => member_of(["", "ms", "seen"]),
+                "order" => member_of(["asc", "desc"])
+              })
+          ) do
+      ranged = parts(range_opts(rows, first, visible * 32, settings))
+      whole = parts(range_opts(rows, 0, 32 * 100, settings))
+      total = length(rows)
+      over = max(5, div(visible, 2))
+      window = visible + 2 * over
+      from = (first - over) |> min(total - window) |> max(0)
+      to = min(total, from + window)
+
+      assert whole.range == nil and whole.gap_before == [] and whole.gap_after == []
+
+      if total <= window do
+        assert ranged.range == nil
+
+        assert Rows.to_iodata(ranged) |> IO.iodata_to_binary() ==
+                 Rows.to_iodata(whole) |> IO.iodata_to_binary()
+      else
+        assert ranged.range == {from, to - from, total}
+        assert markup(ranged) == Enum.slice(markup(whole), from, to - from)
+        assert gaps(ranged) == [from, total - to]
+        assert IO.iodata_to_binary(ranged.head) <> "<tbody>" == IO.iodata_to_binary(whole.head)
+      end
+    end
+  end
+
+  @tag verifies: "table-row-range"
+  test "a 1,000-row live table at 320 px draws 20 rows from its first; other modes draw all" do
+    rows = Renders.thousand_rows()
+    settings = %{"identity" => "host", "sort" => "ms", "order" => "desc"}
+
+    # 10 rows show, 5 of overscan on each side of them.
+    assert %Rows{range: {495, 20, 1000}} = ranged = parts(range_opts(rows, 500, 320, settings))
+    assert gaps(ranged) == [495, 485]
+    assert %Rows{range: {0, 20, 1000}} = parts(range_opts(rows, 0, 320, settings))
+    assert %Rows{range: {980, 20, 1000}} = parts(range_opts(rows, 5_000, 320, settings))
+    assert %Rows{range: {0, 20, 1000}} = parts(range_opts(rows, -3, 320, settings))
+
+    html = ranged |> Rows.to_iodata() |> IO.iodata_to_binary()
+
+    assert html =~
+             ~s(</thead><tbody class="mw-gap" data-mw-gap="495" aria-hidden="true"></tbody><tbody><tr)
+
+    assert html =~
+             ~s(</tr></tbody><tbody class="mw-gap" data-mw-gap="485" aria-hidden="true"></tbody></table>)
+
+    for mode <- [:socketless, :neutral, :print] do
+      opts = Keyword.put(range_opts(rows, 500, 320, settings), :mode, mode)
+      plain = Keyword.put(range_opts(rows, 0, 320, settings), :mode, mode)
+      assert %Rows{range: nil, rows: all} = parts(opts)
+      assert length(all) == 1000
+      assert html(Table, opts) == html(Table, plain)
+    end
+  end
+
+  @tag verifies: "table-row-range"
+  test "placed keyed, moving the range sends the rows entering and the gaps, never the head" do
+    rows = Renders.thousand_rows()
+    settings = %{"identity" => "host", "sort" => "ms", "order" => "desc"}
+    {_first, placed} = KeyedPlacement.render(parts(range_opts(rows, 500, 320, settings)), nil)
+
+    {diff, _} = KeyedPlacement.render(parts(range_opts(rows, 510, 320, settings)), placed)
+    sent = KeyedPlacement.sent(diff)
+
+    assert rows_sent(diff) == 10
+    assert Enum.any?(sent, &(&1 =~ ~s(data-mw-gap="505")))
+    refute Enum.any?(sent, &(&1 =~ "<thead>"))
   end
 end

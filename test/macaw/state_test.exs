@@ -92,8 +92,10 @@ defmodule Macaw.StateTest do
              "units" => :as_posted,
              "shortcuts" => %{},
              "t.order" => "asc",
+             "t.first" => 0,
              "s.sort" => "",
-             "s.order" => "asc"
+             "s.order" => "asc",
+             "s.first" => 0
            }
 
     assert State.get(s, "region") == {:ok, "eu"}

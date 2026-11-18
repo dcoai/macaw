@@ -675,7 +675,7 @@ sources = %{"services" => {%MyApp.Services{}, nil}, "latency" => {%MyApp.Latency
 
 cell = validated.cells["services"]
 {cell.module, cell.settings}
-#=> {Macaw.Builtin.Table, %{"caption" => "Services", "identity" => "", "order" => "asc", "sort" => ""}}
+#=> {Macaw.Builtin.Table, %{"caption" => "Services", "first" => 0, "identity" => "", "order" => "asc", "sort" => ""}}
 
 {validated.order, validated.cells["latency"].slots["rows"].params}
 #=> {["services", "latency"], %{"host" => "web-1"}}
@@ -992,7 +992,7 @@ one_line = Surface.build!("one_line", cells: [{"macaw.table", source: "services"
 {:ok, validated} = Surface.validate(one_line, registry, sources)
 {:ok, state} = State.new(validated)
 State.values(state) |> Map.drop(State.preferences())
-#=> %{"selection" => nil, "table_services.order" => "asc", "table_services.sort" => "", "window" => nil}
+#=> %{"selection" => nil, "table_services.first" => 0, "table_services.order" => "asc", "table_services.sort" => "", "window" => nil}
 ```
 
 Every state also holds the viewer's preferences, `theme`, `zone`, `units` and
@@ -1007,7 +1007,7 @@ you can copy into the document and change:
 ```elixir
 expanded = Surface.expand(one_line, registry)
 {expanded.cells["table_services"].settings, Enum.map(expanded.cells["table_services"].actions, & &1.set)}
-#=> {%{"order" => {:state, "table_services.order"}, "sort" => {:state, "table_services.sort"}}, ["table_services.sort", "table_services.order"]}
+#=> {%{"first" => {:state, "table_services.first"}, "order" => {:state, "table_services.order"}, "sort" => {:state, "table_services.sort"}}, ["table_services.sort", "table_services.order", "table_services.first"]}
 ```
 
 A cell's own binding of a parameter, or its own action on an event, takes over that
@@ -1035,7 +1035,7 @@ sorted =
 {:ok, validated} = Surface.validate(sorted, registry, sources)
 {:ok, state} = State.new(validated)
 State.values(state) |> Map.drop(State.preferences())
-#=> %{"selection" => nil, "sort" => "p50", "window" => nil}
+#=> %{"selection" => nil, "sort" => "p50", "table_services.first" => 0, "window" => nil}
 ```
 
 `selection` and `window` are the standard state sources, there undeclared: a table's

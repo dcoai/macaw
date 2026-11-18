@@ -16,6 +16,10 @@ defmodule Macaw.Test.Renders do
   alias Macaw.Data.{Delivery, Schema}
 
   @now ~U[2026-10-28 12:00:00Z]
+
+  # A height that shows 1,000 rows at 32 px a row, so a live table draws every one of
+  # them rather than a range (#440).
+  @tall {600, 32_000}
   @file_path Path.expand("../fixtures/renders.digests", __DIR__)
 
   @doc "The pinned file's path."
@@ -38,7 +42,7 @@ defmodule Macaw.Test.Renders do
         [
           mode: Keyword.get(opts, :mode, :socketless),
           instance: Keyword.get(opts, :instance, "t1"),
-          size: {600, 320},
+          size: Keyword.get(opts, :size, {600, 320}),
           now: @now,
           bindings: Keyword.get(opts, :bindings, %{}),
           schemas: Keyword.get(opts, :schemas, %{}),
@@ -165,7 +169,7 @@ defmodule Macaw.Test.Renders do
         {"table/1000/fetched", fn -> render(Table, thousand_fetched(false, mode: :live)) end},
         {"table/1000/fetched-packed",
          fn -> render(Table, thousand_fetched(true, mode: :live)) end}
-      ] ++ ordered_cases()
+      ] ++ ordered_cases() ++ range_cases()
   end
 
   # Deliveries already in the table's sort order, as a source or the runtime served them,
@@ -187,9 +191,29 @@ defmodule Macaw.Test.Renders do
         )
 
       settings = %{"sort" => field, "order" => Atom.to_string(dir), "identity" => "host"}
-      opts = [settings: settings, deliveries: %{"rows" => delivery}, mode: :live]
+      opts = [settings: settings, deliveries: %{"rows" => delivery}, mode: :live, size: @tall]
       name = "table/ordered/#{dname}/#{field}-#{dir}/#{ordered}/capped-#{capped}"
       {name, fn -> render(Table, opts) end}
+    end
+  end
+
+  # A live table's range (#440): the 1,000 rows at the corpus's height from several first
+  # rows, sorted and as delivered, and the same settings in another mode, which draws all.
+  defp range_cases do
+    for first <- [0, 1, 500, 990, 5_000, -3],
+        {sname, settings} <- [
+          {"sorted", %{"identity" => "host", "sort" => "ms", "order" => "desc"}},
+          {"delivered", %{"identity" => ""}}
+        ],
+        mode <- [:live, :socketless] do
+      opts = [
+        settings: Map.put(settings, "first", first),
+        mode: mode,
+        size: {600, 320},
+        selection: [%{fields: ["host"], value: "h500"}]
+      ]
+
+      {"table/range/#{sname}/first-#{first}/#{mode}", fn -> render(Table, thousand(opts)) end}
     end
   end
 
@@ -450,14 +474,15 @@ defmodule Macaw.Test.Renders do
     end
   end
 
-  @doc "The 1,000-row table's render options, `overrides` over its own."
+  @doc "The 1,000-row table's render options, `overrides` over its own: tall enough to show every row."
   def thousand(overrides \\ []) do
     delivery = Delivery.new!(thousand_rows(), types: @types)
 
     Keyword.merge(
       [
         settings: %{"identity" => "host", "sort" => "ms", "order" => "desc"},
-        deliveries: %{"rows" => delivery}
+        deliveries: %{"rows" => delivery},
+        size: @tall
       ],
       overrides
     )

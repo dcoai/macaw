@@ -2,7 +2,8 @@ defmodule Macaw.Test.KeyedPlacement do
   @moduledoc """
   The table's keyed parts (`Macaw.Builtin.Table.Rows`, #434) placed as a runtime that
   renders rows by key places them: its head and tail as they are, its rows as a LiveView
-  keyed comprehension, one entry per row under the row's key. `render/2` renders one
+  keyed comprehension, one entry per row under the row's key, and a live range's gaps
+  (#440) as parts of their own. `render/2` renders one
   placement and diffs it against the last, as LiveView does on an update, and answers the
   diff and the fingerprints the next update diffs against.
 
@@ -19,7 +20,7 @@ defmodule Macaw.Test.KeyedPlacement do
   @doc "The keyed parts placed: the head, each row by its key, the tail."
   def table(assigns) do
     ~H"""
-    {Phoenix.HTML.raw(@head)}<.row :for={{key, _, markup} <- @rows} :key={key} markup={markup} />{Phoenix.HTML.raw(@tail)}
+    {Phoenix.HTML.raw(@head)}{Phoenix.HTML.raw(@gap_before)}<.row :for={{key, _, markup} <- @rows} :key={key} markup={markup} />{Phoenix.HTML.raw(@gap_after)}{Phoenix.HTML.raw(@tail)}
     """
   end
 
@@ -31,7 +32,13 @@ defmodule Macaw.Test.KeyedPlacement do
   {rows, prints}}`.
   """
   def render(%Rows{} = rows, previous) do
-    assigns = %{head: rows.head, rows: rows.rows, tail: rows.tail}
+    assigns = %{
+      head: rows.head,
+      gap_before: rows.gap_before,
+      rows: rows.rows,
+      gap_after: rows.gap_after,
+      tail: rows.tail
+    }
 
     {changed, prints} =
       case previous do
@@ -39,7 +46,14 @@ defmodule Macaw.Test.KeyedPlacement do
           {nil, Diff.new_fingerprints()}
 
         {%Rows{} = old, prints} ->
-          was = %{head: old.head, rows: old.rows, tail: old.tail}
+          was = %{
+            head: old.head,
+            gap_before: old.gap_before,
+            rows: old.rows,
+            gap_after: old.gap_after,
+            tail: old.tail
+          }
+
           {for({k, v} <- assigns, was[k] != v, into: %{}, do: {k, true}), prints}
       end
 

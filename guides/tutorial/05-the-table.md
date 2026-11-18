@@ -31,11 +31,11 @@ alias Macaw.Builtin.Table
 
 {:ok, parameters} = Macaw.Component.parameters(Table)
 Map.new(parameters, fn {name, parameter} -> {name, Map.get(parameter, :default)} end)
-#=> %{"caption" => "Table", "identity" => "", "order" => "asc", "sort" => ""}
+#=> %{"caption" => "Table", "first" => 0, "identity" => "", "order" => "asc", "sort" => ""}
 
 {:ok, declarations} = Macaw.Component.declarations(Table, %{})
 {Map.keys(declarations.slots), declarations.events, declarations.writes, declarations.reading}
-#=> {["rows"], ["sort", "select"], %{"selection" => :identity}, :scan}
+#=> {["rows"], ["sort", "select", "range"], %{"selection" => :identity}, :scan}
 
 columns = declarations.slots["rows"].requires["columns"]
 {columns.many, columns.optional}
@@ -48,6 +48,7 @@ columns = declarations.slots["rows"].requires["columns"]
 | `identity` | text | `""` | the field naming each row; `""` for rows that can't be selected |
 | `sort` | text, bindable | `""` | the field rows are sorted by; `""` keeps the delivered order |
 | `order` | `"asc"` or `"desc"`, bindable | `"asc"` | the sort direction |
+| `first` | number, bindable | `0` | the first row a live table's range shows |
 
 Its declarations say it has one slot, `rows`, of whole rows, with one role, `columns`:
 the fields shown, in order, of any type, many of them, and optional, so any source binds
@@ -55,7 +56,12 @@ and, left unbound, every field shows. It emits `sort` and `select` events; it wr
 standard `selection` state as an identity; it observes `:activate` and `:select`; and
 its reading load is `:scan`. Its `sort` event is wired by default: each table cell gets
 its own `sort` and `order` state, which a click sets through `Macaw.State` (chapter 4,
-"State"), so a table written in one line sorts.
+"State"), so a table written in one line sorts. Its `range` event is wired the same way,
+to a `first` state: in `:live` a table draws only a range of its rows, the ones its height
+shows and half as many again on each side, from its `first` row, and a scroll in the
+browser moves it. Every other mode draws every row, and a live table whose rows fit its
+range draws them all. Moving the range never asks the source again, since the request
+reads only `sort` and `order`.
 
 ## A source with some texture
 
@@ -341,11 +347,12 @@ serves them from Phoenix).
 
 ## Recap
 
-- `"macaw.table"` takes `caption`, `identity`, `sort` and `order`, and reads whole rows;
+- `"macaw.table"` takes `caption`, `identity`, `sort`, `order` and `first`, and reads whole rows;
   its optional `columns` role chooses and orders the fields shown, checked at validation.
 - Its markup is a captioned table with scoped header buttons headed by the schema's
   labels and units, stable row ids and escaped text values.
-- Its budget follows its height; capped data shows a notice above the rows.
+- Its budget follows its height; capped data shows a notice above the rows; live, it
+  draws the range of rows its height shows, from its `first` row.
 - Its stylesheet is static, themed by custom properties, and served at its content
   address; the notices' look is `macaw_component`'s sheet or yours.
 - Its sort is per-cell state its buttons set, through `Macaw.State` or, with no socket,

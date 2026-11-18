@@ -76,7 +76,8 @@ defmodule Macaw.TableTest do
               "caption" => %{default: "Table"},
               "identity" => %{default: ""},
               "sort" => %{bindable: true},
-              "order" => %{values: ["asc", "desc"], bindable: true}
+              "order" => %{values: ["asc", "desc"], bindable: true},
+              "first" => %{type: :number, default: 0, bindable: true}
             }} =
              Component.parameters(Table)
 
@@ -87,7 +88,8 @@ defmodule Macaw.TableTest do
              d.slots["rows"].requires["columns"]
 
     assert {d.events, d.writes, d.observes, d.reading} ==
-             {["sort", "select"], %{"selection" => :identity}, [:activate, :select], :scan}
+             {["sort", "select", "range"], %{"selection" => :identity}, [:activate, :select],
+              :scan}
 
     assert Component.budget(Table, "rows", %{}, Macaw.Test.Contexts.at({600, 320})) == {:ok, 40}
     assert Component.budget(Table, "rows", %{}, Macaw.Test.Contexts.at({600, 32})) == {:ok, 10}
@@ -131,12 +133,14 @@ defmodule Macaw.TableTest do
     desc = html(%{"sort" => "ms", "order" => "desc"})
     assert next.(desc, "ms") == "asc" and next.(desc, "seen") == "asc"
 
-    # Its default actions set sort and order from that value (spec/03 §1.3).
+    # Its default actions set sort and order from that value (spec/03 §1.3), and its range
+    # event its first row (#440).
     {:ok, declarations} = Macaw.Component.declarations(Macaw.Builtin.Table, %{})
 
     assert declarations.actions == [
              %{on: "sort", set: "sort", value: {:event, [:value, "sort"]}},
-             %{on: "sort", set: "order", value: {:event, [:value, "order"]}}
+             %{on: "sort", set: "order", value: {:event, [:value, "order"]}},
+             %{on: "range", set: "first", value: {:event, [:value, "first"]}}
            ]
 
     assert order(html(%{"sort" => "nope"})) == ["b", "a", "c"]
@@ -377,7 +381,14 @@ defmodule Macaw.TableTest do
 
       assert html =~ ~s(<h2 class="mw-surface-title">Hosts</h2>)
       assert html =~ ~s(id="hosts-all"><table class="mw-table"><caption>All</caption>)
-      assert length(Regex.scan(~r/<tr>/, html)) == 1 + 30
+      # Every row, but in :live a range of them, the gaps counting the rest (#440).
+      gaps = for [_, n] <- Regex.scan(~r/data-mw-gap="(\d+)"/, html), do: String.to_integer(n)
+      drawn = length(Regex.scan(~r/<tr>/, html)) - 1
+
+      if mode == :live,
+        do: assert(length(gaps) == 2 and drawn < 30 and drawn + Enum.sum(gaps) == 30),
+        else: assert(gaps == [] and drawn == 30)
+
       assert html =~ ~s(id="hosts-empty"><p class="mw-drawn mw-drawn-no-data")
       refute html =~ "style="
     end

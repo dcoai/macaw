@@ -5,15 +5,21 @@ defmodule Macaw.Builtin.Table do
 
     * **parameters:** `caption` (text, `"Table"`); `identity` (text, `""`), the field naming
       each row, `""` for rows that can't be selected; `sort` (text, `""`, bindable), the
-      field rows are sorted by; `order` (`"asc"` or `"desc"`, bindable);
+      field rows are sorted by; `order` (`"asc"` or `"desc"`, bindable); `first` (number,
+      `0`, bindable), the first row a live table's range shows;
     * **declarations:** one slot, `rows`, whose optional `columns` role names the fields
       shown, in order (any type, many), when unbound every column in the delivered table's
       order (`Macaw.Data.Table.names/1`: name order for rows given as maps);
-      events `"sort"` and `"select"`; default actions on `sort` setting `sort` and
-      `order` from the event's value, so it sorts with no declarations; it writes
+      events `"sort"`, `"select"` and `"range"`; default actions on `sort` setting `sort`
+      and `order` from the event's value, so it sorts with no declarations, and on `range`
+      setting `first`; it writes
       `selection` as an identity; it observes `:activate` and `:select`; reading load
       `:scan`;
     * **budget:** the rows its declared height shows at 32 px a row, times four, at least 10;
+    * **range:** in `:live`, the rows its height shows and an overscan of half as many on
+      each side, from its `first` row, the rest counted by an empty `<tbody
+      class="mw-gap" data-mw-gap="N">` before and after them; its `range` event's default
+      action sets `first`, which its request never reads, so moving it fetches nothing;
     * **markup:** a capped or stale table draws its notice above its rows; a caption, a header of scoped `<th>` each holding a real button that emits
       `sort` with the next sort as its value (`%{"sort" => field, "order" => next}`, `"desc"`
       on the column sorted ascending, else `"asc"`), the sorted column's `aria-sort`, a row
@@ -46,7 +52,13 @@ defmodule Macaw.Builtin.Table do
       "caption" => %{type: :text, default: "Table", doc: "the table's name"},
       "identity" => %{type: :text, default: "", doc: "the field naming each row; empty for none"},
       "sort" => %{type: :text, default: "", bindable: true, doc: "the field rows are sorted by"},
-      "order" => %{type: :category, values: ["asc", "desc"], default: "asc", bindable: true}
+      "order" => %{type: :category, values: ["asc", "desc"], default: "asc", bindable: true},
+      "first" => %{
+        type: :number,
+        default: 0,
+        bindable: true,
+        doc: "the first row a live table's range shows, from 0, moved by its range event"
+      }
     }
   end
 
@@ -56,6 +68,8 @@ defmodule Macaw.Builtin.Table do
       :ok,
       # A click sets both from the next sort its button carries (spec/05 §6.1), so a table
       # sorts with no declarations (spec/03 §1.3).
+      # A live table's scroll moves its range by its range event (#435), whose value names
+      # the first row shown.
       slots: %{
         "rows" => %{
           doc: "the rows, whole",
@@ -69,10 +83,11 @@ defmodule Macaw.Builtin.Table do
           }
         }
       },
-      events: ["sort", "select"],
+      events: ["sort", "select", "range"],
       actions: [
         %{on: "sort", set: "sort", value: {:event, [:value, "sort"]}},
-        %{on: "sort", set: "order", value: {:event, [:value, "order"]}}
+        %{on: "sort", set: "order", value: {:event, [:value, "order"]}},
+        %{on: "range", set: "first", value: {:event, [:value, "first"]}}
       ],
       writes: %{"selection" => :identity},
       observes: [:activate, :select],
@@ -159,7 +174,9 @@ defmodule Macaw.Builtin.Table do
     # inert and nothing is encoded.
     shared = %{
       encode: Mode.allows?(context.mode, :events),
-      cells: Enum.map(columns, &Columns.read(table, &1, fn v -> escape(Text.value(v)) end)),
+      # Each column read once, its values as they are: a cell's text is written and escaped
+      # as its row is drawn, so a live range writes only the cells it draws (#440).
+      cells: Enum.map(columns, &Columns.read(table, &1)),
       identity: identity && {identity, Columns.read(table, identity)},
       select: identity && Client.events(context, "select"),
       id: identity && Context.id(context, "r") <> "-",
@@ -173,32 +190,84 @@ defmodule Macaw.Builtin.Table do
 
     # Each row keyed (#434): `{key, version, markup}` in the order drawn, the keys unique
     # within the render, which the set of identities drawn so far makes so.
+    # In `:live`, the rows of its range alone (#435); elsewhere, every row.
+    range = range(context, settings["first"], size)
+
     rows =
-      case order(table, delivery, sort, settings["order"], context) do
-        :delivered ->
+      case {order(table, delivery, sort, settings["order"], context), range} do
+        {:delivered, nil} ->
           rows_from(0, size, shared, %{})
 
-        {present, missing} ->
+        {:delivered, {from, count, _total}} ->
+          rows_from(from, from + count, shared, %{})
+
+        {{present, missing}, nil} ->
           {rows, seen} = rows_at(present, shared, %{})
           {rest, _seen} = rows_at(missing, shared, seen)
           rows ++ rest
+
+        {{present, missing}, {from, count, _total}} ->
+          {rows, _seen} = rows_at(Enum.slice(present ++ missing, from, count), shared, %{})
+          rows
       end
 
+    head = [
+      ~s(<table class="mw-table"><caption>),
+      escape(settings["caption"]),
+      "</caption><thead><tr>",
+      Enum.map(columns, &header(&1, sort, settings["order"], context)),
+      "</tr></thead>"
+    ]
+
+    {opening, gap_before, gap_after, tail} = gaps(range)
+
     %Rows{
-      head: [
-        ~s(<table class="mw-table"><caption>),
-        escape(settings["caption"]),
-        "</caption><thead><tr>",
-        Enum.map(columns, &header(&1, sort, settings["order"], context)),
-        "</tr></thead><tbody>"
-      ],
+      head: [head | opening],
+      gap_before: gap_before,
       rows: rows,
-      tail: "</tbody></table>",
+      gap_after: gap_after,
+      tail: tail,
+      range: range,
       # What every row's markup reads besides its own content and mark (#439): the
       # instance its select event and id name, whether events work, and the columns.
       scope: {context.instance, shared.encode, columns, identity}
     }
   end
+
+  # A live table's range (#435): the rows its height shows at 32 px a row, as its budget
+  # counts them, and an overscan of half as many (at least 5) on each side, a window from
+  # the overscan before its `first` row, kept whole at the end; `{from, count, total}` in
+  # drawn order. `nil` where every row is drawn: in every other mode, and for rows the
+  # window holds.
+  defp range(%Context{mode: :live, size: {_w, h}}, first, total) do
+    visible = max(1, trunc(h / 32))
+    over = max(5, div(visible, 2))
+    window = visible + 2 * over
+    first = if is_number(first), do: trunc(first), else: 0
+
+    if total <= window,
+      do: nil,
+      else: {(first - over) |> min(total - window) |> max(0), window, total}
+  end
+
+  defp range(_context, _first, _total), do: nil
+
+  # The parts around the rows, `{head's end, before, after, tail}`: with every row drawn,
+  # the rows' `<tbody>` in the head and the tail; with a range, the rows' `<tbody>` between
+  # an empty `<tbody>` before and after it, each counting the rows it stands for, for a
+  # client to size (no inline style), outside the rows' `<tbody>` so its striping is its
+  # own, each a part of its own so moving the range changes them and not the head.
+  defp gaps(nil), do: {"<tbody>", [], [], "</tbody></table>"}
+
+  defp gaps({from, count, total}),
+    do: {[], [gap(from), "<tbody>"], ["</tbody>", gap(total - from - count)], "</table>"}
+
+  defp gap(rows),
+    do: [
+      ~s(<tbody class="mw-gap" data-mw-gap="),
+      Integer.to_string(rows),
+      ~s(" aria-hidden="true"></tbody>)
+    ]
 
   # The chunks the table reads, `{first row, end, version, first row in the chunk}`, rows
   # `first` up to `end` of the table, in order.
@@ -306,12 +375,16 @@ defmodule Macaw.Builtin.Table do
   defp cells_at([], _i, _select), do: ["</tr>"]
 
   defp cells_at([column | rest], i, select),
-    do: ["<td>", select, Columns.at(column, i) || [], "</td>" | cells_at(rest, i)]
+    do: ["<td>", select, cell(Columns.at(column, i)), "</td>" | cells_at(rest, i)]
 
   defp cells_at([], _i), do: ["</tr>"]
 
   defp cells_at([column | rest], i),
-    do: ["<td>", Columns.at(column, i) || [], "</td>" | cells_at(rest, i)]
+    do: ["<td>", cell(Columns.at(column, i)), "</td>" | cells_at(rest, i)]
+
+  # A cell's text, escaped as iodata; a column the table doesn't have reads `nil`.
+  defp cell(nil), do: []
+  defp cell(value), do: escape(Text.value(value))
 
   # The attributes that make a button emit an event, macaw_component's client protocol
   # (spec/03 §1.6): rendered in :live and :socketless, none in :neutral and :print.

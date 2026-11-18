@@ -202,7 +202,10 @@ defmodule Macaw.StateDocumentTest do
     assert Surface.from_json(json) == {:ok, s}
 
     assert {:ok, validated} = Surface.validate(s, @registry, sources())
-    assert validated.cells["t"].actions == s.cells["t"].actions
+    # Its own actions on sort and select; the table's default on range still applies.
+    assert validated.cells["t"].actions ==
+             s.cells["t"].actions ++
+               [%{on: "range", set: "t.first", value: {:event, [:value, "first"]}}]
 
     # The shape, judged as the cell is built.
     assert {:error, faults} =
@@ -297,7 +300,7 @@ defmodule Macaw.StateDocumentTest do
 
     assert {:ok, v} = Surface.validate(s, @registry, sources())
     t = v.cells["t"]
-    assert t.bound == %{"sort" => "sort", "order" => "order"}
+    assert t.bound == %{"sort" => "sort", "order" => "order", "first" => "t.first"}
     # Declarations and settings see each bound parameter at its default.
     assert t.settings["sort"] == "" and t.settings["order"] == "asc"
     # A bound request param is judged at the state's initial value.
