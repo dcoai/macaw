@@ -38,7 +38,8 @@
     "Macaw.Data.Derived.Engine.push/4" =>
       "macaw_data's engine shown its sources' deliveries, how a page's feeds mark",
     "Macaw.Data.Parameter" => "macaw_data's parameter, the shape a page param takes",
-    "Macaw.Data.Quantity.systems/0" => "macaw_data's unit systems, the values the units preference takes",
+    "Macaw.Data.Quantity.systems/0" =>
+      "macaw_data's unit systems, the values the units preference takes",
     "Macaw.Data.Parameter.check/1" => "macaw_data's parameter declaration check",
     "Macaw.Data.Parameter.validate/2" => "macaw_data's parameter validation",
     "Macaw.Data.Format.parse/2" =>
@@ -71,6 +72,9 @@
     "Macaw.Component.Client.events/2" =>
       "macaw_component's many-row event builder (macaw_component#80)",
     "Macaw.Component.Slot.check/3" => "macaw_component's binding check",
+    "Macaw.Component.Context.new/1" => "macaw_component's context, every field judged",
+    "Macaw.Component.Context.validated/1" =>
+      "macaw_component's context from judged parts, each cell's context (#409)",
     "Macaw.Component.Slot.resolve/3" => "macaw_component's binding resolution",
     "Macaw.Live" => "macaw_live, the LiveView runtime, a library above this one",
     "Macaw.Frame" => "macaw_frame, the visual components, a library beside this one (#334)",

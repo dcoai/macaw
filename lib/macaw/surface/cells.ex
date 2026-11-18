@@ -198,16 +198,25 @@ defmodule Macaw.Surface.Cells do
   # A `:pure` cell handed a selection carries it too (spec/03 §1.7.7), given as `selection`;
   # every other context is built without the field, so it is the value it was. A budget is
   # asked with none: a selection is drawn, never fetched (§1.5).
+  #
+  # Every part is judged already (#409), so the context is built with
+  # `Context.validated/1`, judging none of them again: the instance, bindings and schemas
+  # by validation (`Validated`'s `rendering`), the size by the layout's `size/4` of the
+  # judged width and row height, the mode, theme, heading level and now by the cells'
+  # judgment of the env (`Macaw.Surface.Judged`), the preferences from the resolved state,
+  # whose writes are judged, the link builder built here, and the selection from the
+  # state's judged value (`Macaw.State.Selection.handed/2`). It is the context
+  # `Context.new/1` judges from the same parts; `Macaw.Surface.Env` judges an unvalidated
+  # env with `new/1`.
   @spec context(Validated.t(), String.t(), keyword(), pos_integer(), [
           {:selection, Context.selection()}
-        ]) ::
-          {:ok, Context.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+        ]) :: Context.t()
   def context(validated, name, env, level, selection \\ []) do
     rendering = Map.fetch!(validated.rendering, name)
     {layout, options} = validated.layout
     place = Map.fetch!(validated.surface.cells, name).place
 
-    Context.new(
+    Context.validated(
       [
         mode: env[:mode],
         instance: rendering.instance,
@@ -252,28 +261,28 @@ defmodule Macaw.Surface.Cells do
     settings = cell |> Bound.settings(values) |> panes(cell, name, env)
 
     handed = handed(validated, name, values)
+    context = context(validated, name, env, level, selection(cell, handed))
+    {deliveries, value} = delivered(cell, name, context, deliveries, settings, handed, env)
 
-    with {:ok, context} <- context(validated, name, env, level, selection(cell, handed)),
-         {deliveries, value} = delivered(cell, name, context, deliveries, settings, handed, env),
-         {:ok, assigns} <-
-           Assigns.new(
-             context: context,
-             settings: settings,
-             declarations: cell.declarations,
-             drawn: drawn,
-             deliveries: deliveries,
-             value: value
-           ) do
-      {:ok,
-       %{
-         name: name,
-         module: cell.module,
-         kind: cell.kind,
-         classes: rendering.classes,
-         instance: rendering.instance,
-         assigns: assigns
-       }}
-    else
+    case Assigns.new(
+           context: context,
+           settings: settings,
+           declarations: cell.declarations,
+           drawn: drawn,
+           deliveries: deliveries,
+           value: value
+         ) do
+      {:ok, assigns} ->
+        {:ok,
+         %{
+           name: name,
+           module: cell.module,
+           kind: cell.kind,
+           classes: rendering.classes,
+           instance: rendering.instance,
+           assigns: assigns
+         }}
+
       {:error, faults} ->
         {:error, for({path, reason} <- faults, do: {[:cells, name | path], reason})}
     end

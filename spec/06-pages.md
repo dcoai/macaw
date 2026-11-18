@@ -580,6 +580,8 @@ a source error, a crashed fetch, a hung fetch, a capped or reduced delivery and 
 
 **`Macaw.Surface.cells/4`** of a validated surface, a list of its cells' names, `fetch/2`'s answer and `render/3`'s `env` answers the named cells as `cells/3` builds them, in the order named: `{:ok, [cell]}`, `cells/3`'s entry of each name. **What every cell is built from is built once for all of them,** so a runtime re-rendering the k cells an event affects judges the env, resolves the state and builds the link builder once, not k times. Only the named cells' entries of `fetched` are read. Its faults are `cells/3`'s, then `{[:names], {:unknown_cell, name}}` for each name no cell of the surface has, and `{[:names], {:type, :list}}` for names that aren't a list, never a raise. `cells/3` is `cells/4` over the reading order, and `cell/4` over one name. **What a cell's render reads that no env changes,** its instance id, its layout's classes and its context's `bindings` and `schemas`, is built once by `validate/3` into the validated surface, never per render.
 
+**A cell's context is built from what was judged, never judged again** (#409): its instance, bindings and schemas as `validate/3` built them, its declared size, and the env's mode, theme, heading level, now, links and the state's preferences and selection as the cells' judgment judged them, through macaw_component's `Macaw.Component.Context.validated/1`, so no cell's render re-checks its bindings and schemas. It is the context `Macaw.Component.Context.new/1` judges from the same parts; an env no judgment has seen is judged with `new/1`, once for all the cells.
+
 **`Macaw.Surface.values/3`** of a validated surface, `fetch/2`'s answer and `render/3`'s `env` answers each contained cell's value as `cells/3` builds it, `{:ok, %{name => value}}`, its faults `cells/3`'s. **A contained cell's value is built once per fetch:** without `values:`, every render runs its transitions again (init, each delivery, each bound setting, the selection, the size), so a host renders a fetch more than once by building `values/3` once and handing it as `values:`; each render is then the render without it, byte for byte, and runs no transition. The host holds the answer as it holds `fetched`, and a new fetch, a changed state or another env is a new `values/3`: macaw keeps no cache ([00 §4.4](00-overview.md#core-tests-state) rule 3).
 
 **`Macaw.Surface.chrome/2`** of a validated surface and an `env` is the surface's markup around its cells: `{:ok, %{open:, close:}}`, two safe values, the surface's `div`, its title at `heading_level:` and its layout's container, then their closing tags; a `heading_level:` that isn't one is its fault, and so is any key given twice, `{[key], :duplicate}` (§3.5). **`render/3` is defined over the two:** `open`, then each cell's `div` with its classes and its id around `module.render(kind, assigns)`, then `close`, so a runtime rendering each cell on its own writes `render/3`'s markup by construction ([macaw_live 01 §3](https://github.com/dcoai/macaw_live/blob/main/spec/01-processes.md#live-proc-render)).
@@ -622,6 +624,10 @@ render/2 checks its env for a key given twice once, resolves its state once and 
 
 ```test:render-cells-faults
 cells/3 and chrome/2 answer a missing now, a bad env value, a key given twice, values that aren't a map, a state they can't render at and a cell fetched lacks or holds in no shape as faults by key, never a raise
+```
+
+```test:render-context-validated
+every built-in cell's context, at its defaults and at its kit fixture's settings, under generated modes, themes, heading levels, sizes, links, preferences and selections, is the one Context.new judges from the same parts; building 100 cells judges the env's context once and no cell's again, at a bounded cost
 ```
 
 ### 3.7 One call {#pages-surface-show}

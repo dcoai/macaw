@@ -89,11 +89,11 @@ defmodule Macaw.Surface.Readers do
 
   defp faults(answers), do: for({:error, faults} <- answers, fault <- faults, do: fault)
 
-  # The slot's budget in its cell's context, clamped to the ceiling: `{rows, clamped}`. A
-  # context the env can't build was judged a fault of the env already.
+  # The slot's budget in its cell's context, clamped to the ceiling: `{rows, clamped}`. The
+  # context is built from what was judged (`Cells.context/5`): an env it can't be built
+  # from was judged a fault of the env already.
   defp budget(module, slot, settings, context, ceiling, path) do
-    with {:ok, context} <- context,
-         {:ok, rows} <- Component.budget(module, slot, settings, context),
+    with {:ok, rows} <- Component.budget(module, slot, settings, context),
          {:ok, pair} <- Finish.ceiling(rows, host: ceiling) do
       {:ok, pair}
     else
