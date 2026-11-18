@@ -23,9 +23,11 @@ defmodule Macaw.Builtin.Table do
       a selection in its context (spec/03 §1.7.7), the row holding it `mw-selected` with
       `aria-current`, every other `mw-muted`;
     * **keyed rows:** a table's render is `Macaw.Builtin.Table.Rows`, its head, each row
-      as `{key, markup}` and its tail, safe HTML that flattens to the markup above in
-      every mode, each row keyed by its identity's spelling, else its position in the
-      delivery, so a runtime placing rows by key sends only the rows that changed;
+      as `{key, version, markup}`, its tail and its scope, safe HTML that flattens to the
+      markup above in every mode, each row keyed by its identity's spelling, else its
+      position in the delivery, so a runtime placing rows by key sends only the rows that
+      changed, and versioned by its chunk's version, its place there and its mark, so a
+      runtime can keep a row's markup by scope and version;
     * **stylesheet:** `stylesheet/0`, served at `stylesheet_path/0`, its content address.
   """
 
@@ -35,6 +37,7 @@ defmodule Macaw.Builtin.Table do
   alias Macaw.Builtin.Table.Rows
   alias Macaw.Component.{Client, Context, Drawn, Mode}
   alias Macaw.Data.{Delivery, Table}
+  alias Macaw.Data.Table.Chunk
 
   @impl true
   def parameters do
@@ -161,11 +164,14 @@ defmodule Macaw.Builtin.Table do
       id: identity && Context.id(context, "r") <> "-",
       # The selection the context carries (spec/03 §1.7.7): the columns it names, read
       # once, and `nil` with none, so a render with nothing selected reads nothing more.
-      selection: Selection.read(context, table)
+      selection: Selection.read(context, table),
+      # Where each row's content lies (#439): the chunks the table reads, each with the
+      # rows of the table it holds, read once, so a row's version is a lookup.
+      chunks: chunks(table)
     }
 
-    # Each row keyed (#434): `{key, markup}` in the order drawn, the keys unique within
-    # the render, which the set of identities drawn so far makes so.
+    # Each row keyed (#434): `{key, version, markup}` in the order drawn, the keys unique
+    # within the render, which the set of identities drawn so far makes so.
     rows =
       case order(table, delivery, sort, settings["order"], context) do
         :delivered ->
@@ -186,9 +192,30 @@ defmodule Macaw.Builtin.Table do
         "</tr></thead><tbody>"
       ],
       rows: rows,
-      tail: "</tbody></table>"
+      tail: "</tbody></table>",
+      # What every row's markup reads besides its own content and mark (#439): the
+      # instance its select event and id name, whether events work, and the columns.
+      scope: {context.instance, shared.encode, columns, identity}
     }
   end
+
+  # The chunks the table reads, `{first row, end, version, first row in the chunk}`, rows
+  # `first` up to `end` of the table, in order.
+  defp chunks(table) do
+    {views, _end} =
+      Enum.map_reduce(Table.chunks(table), 0, fn {chunk, first, count}, start ->
+        {{start, start + count, Chunk.version(chunk), first}, start + count}
+      end)
+
+    views
+  end
+
+  # A row's content version (#439): its chunk's version, its place in the chunk and its
+  # selection mark, or `nil` where its chunk has no version.
+  defp version([{start, stop, version, first} | _rest], i, mark) when i >= start and i < stop,
+    do: version && {version, first + i - start, mark}
+
+  defp version([_view | rest], i, mark), do: version(rest, i, mark)
 
   # The rows in delivered order, walked with a counter.
   defp rows_from(i, size, _shared, _seen) when i == size, do: []
@@ -255,18 +282,21 @@ defmodule Macaw.Builtin.Table do
         ]
 
         id = [shared.id | Base.url_encode64(spelled, padding: false)]
-        mark = Selection.attributes(Selection.at(shared.selection, i))
-        markup = [~s(<tr id="), id, ?", mark, ?> | cells_at(shared.cells, i, select)]
+        mark = Selection.at(shared.selection, i)
+        attributes = Selection.attributes(mark)
+        markup = [~s(<tr id="), id, ?", attributes, ?> | cells_at(shared.cells, i, select)]
+        version = version(shared.chunks, i, mark)
 
         # Keyed by its identity's spelling, which its id already spells; an identity
         # drawn already keys the row by its position, so no two rows share a key.
         if is_map_key(seen, spelled),
-          do: {{i, markup}, seen},
-          else: {{spelled, markup}, Map.put(seen, spelled, true)}
+          do: {{i, version, markup}, seen},
+          else: {{spelled, version, markup}, Map.put(seen, spelled, true)}
 
       _ ->
-        mark = Selection.attributes(Selection.at(shared.selection, i))
-        {{i, ["<tr", mark, ?> | cells_at(shared.cells, i, [])]}, seen}
+        mark = Selection.at(shared.selection, i)
+        markup = ["<tr", Selection.attributes(mark), ?> | cells_at(shared.cells, i, [])]
+        {{i, version(shared.chunks, i, mark), markup}, seen}
     end
   end
 

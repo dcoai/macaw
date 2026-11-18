@@ -31,8 +31,9 @@ defmodule Macaw.TableKeyedTest do
     do:
       one_of([constant(nil), map(integer(0..20), &DateTime.add(@t0, &1 * 100_001, :microsecond))])
 
-  defp rows,
-    do: list_of(fixed_map(%{"host" => host(), "ms" => ms(), "seen" => seen()}), max_length: 25)
+  defp row, do: fixed_map(%{"host" => host(), "ms" => ms(), "seen" => seen()})
+
+  defp rows, do: list_of(row(), max_length: 25)
 
   defp delivery(rows, form, ordered, capped) do
     served = [ordered: ordered, capped: capped]
@@ -101,7 +102,7 @@ defmodule Macaw.TableKeyedTest do
 
       # The first row drawn with an identity is keyed by its spelling; any other by its
       # position in the delivery.
-      Enum.reduce(rows, MapSet.new(), fn {key, markup}, seen ->
+      Enum.reduce(rows, MapSet.new(), fn {key, _version, markup}, seen ->
         spelled = markup |> IO.iodata_to_binary() |> id(identity)
 
         if spelled != nil and not MapSet.member?(seen, spelled) do
@@ -201,5 +202,145 @@ defmodule Macaw.TableKeyedTest do
       |> KeyedPlacement.render(placed)
 
     assert rows_sent(diff) == 0
+  end
+
+  # -- each row's content version, for a runtime's row memo (#439) ------------------------
+
+  defp rendered(table, opts) do
+    opts = Keyword.put(opts, :deliveries, %{"rows" => Delivery.new!(table)})
+    %Rows{} = rows = Table.render(:content, Renders.assigns(Table, opts))
+    rows
+  end
+
+  # Renders of one table, of it with rows appended (its chunks kept, one more after them)
+  # and of it with one row changed, each in several settings, modes and selections.
+  defp renders do
+    gen all(
+          base <- list_of(row(), min_length: 1, max_length: 25),
+          extra <- list_of(row(), min_length: 1, max_length: 5),
+          at <- integer(0..30),
+          settings <-
+            list_of(
+              fixed_map(%{
+                "identity" => member_of(["", "host", "ms"]),
+                "sort" => member_of(["", "host", "ms", "seen"]),
+                "order" => member_of(["asc", "desc"])
+              }),
+              min_length: 1,
+              max_length: 3
+            ),
+          mode <- member_of([:live, :socketless, :neutral, :print]),
+          picked <- one_of([constant(nil), host()])
+        ) do
+      table = Macaw.Data.Table.from!(base, types: @types)
+
+      {:ok, appended} =
+        Macaw.Data.Table.append(table, Macaw.Data.Table.from!(extra, types: @types))
+
+      changed =
+        case base do
+          [] ->
+            table
+
+          _ ->
+            base
+            |> List.update_at(rem(at, length(base)), &%{&1 | "ms" => 99})
+            |> then(&Macaw.Data.Table.from!(&1, types: @types))
+        end
+
+      for t <- [table, appended, changed], s <- settings do
+        rendered(
+          t,
+          [settings: s, mode: mode] ++
+            if(picked, do: [selection: [%{fields: ["host"], value: picked}]], else: [])
+        )
+      end
+    end
+  end
+
+  @tag verifies: "table-row-versions"
+  property "rows of equal scope and version have equal markup, across renders" do
+    check all(renders <- renders()) do
+      seen =
+        for %Rows{scope: scope, rows: rows} <- renders,
+            {_key, version, markup} <- rows,
+            reduce: %{} do
+          seen ->
+            assert {_digest, place, mark} = version
+            assert is_integer(place) and mark in [:selected, :muted, nil]
+            html = IO.iodata_to_binary(markup)
+
+            case seen do
+              %{{^scope, ^version} => ^html} -> seen
+              %{{^scope, ^version} => other} -> flunk("#{inspect(version)}: #{other} and #{html}")
+              _ -> Map.put(seen, {scope, version}, html)
+            end
+        end
+
+      assert is_map(seen)
+    end
+  end
+
+  @tag verifies: "table-row-versions"
+  test "a changed row changes its chunk's rows' versions; an append keeps the earlier chunk's" do
+    rows = Renders.thousand_rows()
+    opts = [mode: :live, settings: %{"identity" => "host"}]
+
+    versions = fn %Rows{rows: rows} ->
+      Map.new(rows, fn {key, version, _} -> {key, version} end)
+    end
+
+    table = Macaw.Data.Table.from!(rows, types: @types)
+    before = versions.(rendered(table, opts))
+
+    changed =
+      Macaw.Data.Table.from!(List.update_at(rows, 499, &%{&1 | "ms" => 1.0}), types: @types)
+
+    after_change = versions.(rendered(changed, opts))
+
+    # One chunk holds all 1,000 rows, so every row's version moves with the one change.
+    assert map_size(before) == 1000
+    assert Enum.all?(before, fn {key, version} -> after_change[key] != version end)
+
+    new = [%{"host" => "h1001", "ms" => 1.0, "seen" => @t0}]
+    {:ok, appended} = Macaw.Data.Table.append(table, Macaw.Data.Table.from!(new, types: @types))
+    after_append = versions.(rendered(appended, opts))
+
+    assert Map.delete(after_append, "h1001") == before
+    assert {digest, 0, nil} = after_append["h1001"]
+    refute digest in Enum.map(Map.values(before), &elem(&1, 0))
+
+    # The same content fetched again has the same versions.
+    assert versions.(rendered(Macaw.Data.Table.from!(rows, types: @types), opts)) == before
+  end
+
+  @tag verifies: "table-row-versions"
+  test "a row's version carries its place and mark; the scope, what every row shares" do
+    rows = [
+      %{"host" => "a", "ms" => 1, "seen" => nil},
+      %{"host" => "b", "ms" => 2, "seen" => nil}
+    ]
+
+    table = Macaw.Data.Table.from!(rows, types: @types)
+    picked = [selection: [%{fields: ["host"], value: "b"}]]
+
+    %Rows{rows: [{"a", {d, 0, :muted}, _}, {"b", {d, 1, :selected}, _}], scope: scope} =
+      rendered(table, [mode: :live, settings: %{"identity" => "host"}] ++ picked)
+
+    assert scope == {"t1", true, ["host", "ms", "seen"], "host"}
+
+    for {opts, other} <- [
+          {[mode: :print, settings: %{"identity" => "host"}],
+           {"t1", false, ["host", "ms", "seen"], "host"}},
+          {[mode: :live, instance: "t2", settings: %{}],
+           {"t2", true, ["host", "ms", "seen"], nil}},
+          {[
+             mode: :live,
+             settings: %{"identity" => "host"},
+             bindings: %{"rows" => %{"columns" => ["ms"]}}
+           ], {"t1", true, ["ms"], "host"}}
+        ] do
+      assert %Rows{scope: ^other, rows: [{_, {^d, 0, nil}, _} | _]} = rendered(table, opts)
+    end
   end
 end

@@ -30,6 +30,8 @@
     "Macaw.Layers.Color.to_css/1" => "macaw_layers' CSS color writer, persistence's color text",
     "Macaw.Data" => "macaw_data, a library this one depends on",
     "Macaw.Data.Event" => "macaw_data's interaction event",
+    "Macaw.Data.Table.Chunk.version/1" =>
+      "macaw_data's chunk version, a table row's content version reads (#439)",
     "Macaw.Data.Ops" => "macaw_data's operations reached by stored functions",
     "Macaw.Data.Bounded" => "macaw_data's bounded runner",
     "Macaw.Data.Derived.Engine" => "macaw_data's derived-source engine, a pure value",

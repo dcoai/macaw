@@ -19,7 +19,7 @@ defmodule Macaw.Test.KeyedPlacement do
   @doc "The keyed parts placed: the head, each row by its key, the tail."
   def table(assigns) do
     ~H"""
-    {Phoenix.HTML.raw(@head)}<.row :for={{key, markup} <- @rows} :key={key} markup={markup} />{Phoenix.HTML.raw(@tail)}
+    {Phoenix.HTML.raw(@head)}<.row :for={{key, _, markup} <- @rows} :key={key} markup={markup} />{Phoenix.HTML.raw(@tail)}
     """
   end
 
