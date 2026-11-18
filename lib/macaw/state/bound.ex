@@ -78,8 +78,10 @@ defmodule Macaw.State.Bound do
   # change makes stale is read from the changed names' entries and never from a walk of
   # every reader. A name's entry is `%{fetch: [{at, {cell, slot}}], render: [{at, cell}]}`,
   # each list in reading order and once each, `at` a reader's place in it: the slots whose
-  # request params bind the name, the slots of a cell whose settings bind it (its order and
-  # budget read its settings), the slot bound to it, and for `window` every slot whose
+  # request params bind the name, the slots of a cell whose settings bind it where the
+  # slot's request reads the setting (its order and budget read its settings: every one,
+  # unless its component names those they read, `Macaw.RequestReads`, #441), the slot
+  # bound to it, and for `window` every slot whose
   # source has a window field, of any kind; the cells whose settings bind it, the cell of
   # every slot in `fetch`, and for `selection` every cell it is handed to (`identities`,
   # spec/03 §1.7). A name nothing reads has no entry.
@@ -99,7 +101,12 @@ defmodule Macaw.State.Bound do
         |> Enum.sort()
         |> Enum.with_index()
         |> Enum.flat_map(fn {{slot, binding}, j} ->
-          names = Map.values(binding.bound) ++ settings ++ slot_reads(binding)
+          requested =
+            for {param, name} <- built.bound,
+                Macaw.RequestReads.reads?(built.module, slot, param),
+                do: name
+
+          names = Map.values(binding.bound) ++ requested ++ slot_reads(binding)
 
           for name <- names,
               entry <- [{:fetch, {{i, j}, {cell, slot}}}, {:render, {i, cell}}],

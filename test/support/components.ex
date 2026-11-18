@@ -261,9 +261,38 @@ defmodule Macaw.Test.Brush do
   def render(:content, _assigns), do: {:safe, "<p>brush</p>"}
 end
 
+defmodule Macaw.Test.Pager do
+  @moduledoc false
+  # A pure component with a slot and two bindable settings, one its request reads and one
+  # it doesn't: `limit` is its budget, `page` only what it draws (`Macaw.RequestReads`,
+  # #441).
+  use Macaw.Component, name: "test.pager", kinds: [:content]
+  @behaviour Macaw.RequestReads
+
+  @impl true
+  def parameters do
+    %{
+      "limit" => %{type: :number, default: 10, bindable: true},
+      "page" => %{type: :number, default: 0, bindable: true}
+    }
+  end
+
+  @impl true
+  def declarations(_settings), do: {:ok, slots: %{"rows" => %{}}}
+
+  @impl true
+  def budget("rows", %{"limit" => limit}, _size), do: max(1, trunc(limit))
+
+  @impl Macaw.RequestReads
+  def request_reads("rows"), do: ["limit"]
+
+  @impl true
+  def render(:content, %{settings: settings}), do: {:safe, "<p>page #{settings["page"]}</p>"}
+end
+
 defmodule Macaw.Test.StatePackage do
   @moduledoc false
-  def __members__, do: [Macaw.Test.Dial, Macaw.Test.Brush]
+  def __members__, do: [Macaw.Test.Dial, Macaw.Test.Brush, Macaw.Test.Pager]
 end
 
 defmodule Macaw.Test.Contexts do

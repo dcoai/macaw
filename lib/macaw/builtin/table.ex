@@ -32,6 +32,7 @@ defmodule Macaw.Builtin.Table do
   """
 
   use Macaw.Component, name: "macaw.table", kinds: [:content]
+  @behaviour Macaw.RequestReads
 
   alias Macaw.Builtin.{Columns, Selection, Text}
   alias Macaw.Builtin.Table.Rows
@@ -343,6 +344,11 @@ defmodule Macaw.Builtin.Table do
     do: [{sort, if(direction == "desc", do: :desc, else: :asc)}]
 
   def order(_slot, _settings), do: []
+
+  # What the rows slot's request reads (#441): `order/2` reads the sort and its direction,
+  # `budget/3` none, so any other setting changes the markup alone.
+  @impl Macaw.RequestReads
+  def request_reads("rows"), do: ["sort", "order"]
 
   # The rows' order: as delivered with no sort, or with a delivery already in the sort's
   # order, ordered by a source or the runtime by keys the table's agree with (spec/05

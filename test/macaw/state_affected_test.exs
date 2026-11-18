@@ -54,6 +54,16 @@ defmodule Macaw.StateAffectedTest do
         member_of(["n0", "n1", "level"]),
         &%{component: "test.dial", settings: %{"level" => {:state, &1}}}
       ),
+      map(
+        tuple({member_of(["n0", "n1", "level"]), member_of(["n0", "n1"])}),
+        fn {limit, page} ->
+          %{
+            component: "test.pager",
+            source: "plain",
+            settings: %{"limit" => {:state, limit}, "page" => {:state, page}}
+          }
+        end
+      ),
       constant(%{component: "macaw.table", source: "plain"}),
       constant(%{component: "test.brush"}),
       map(
@@ -82,8 +92,9 @@ defmodule Macaw.StateAffectedTest do
 
   # The walk affected/2 was before the index (0.5.0): every reader of the surface, cell by
   # cell in reading order, each slot fetched when its params, its cell's settings or its
-  # own binding read a changed name, or `window` changed and its source has a `:time`
-  # window field; each cell rendered when a setting reads one or a slot of it is fetched.
+  # own binding read a changed name (a setting only where the slot's request reads it,
+  # #441), or `window` changed and its source has a `:time` window field; each cell
+  # rendered when a setting reads one or a slot of it is fetched.
   defp walk(validated, state, names) do
     names = Enum.filter(names, &Map.has_key?(State.values(state), &1))
 
@@ -99,7 +110,19 @@ defmodule Macaw.StateAffectedTest do
                 _source -> {nil, time_window?(binding.description.schema)}
               end
 
-            %{slot: slot, params: Map.values(binding.bound), state: bound, windowed: windowed}
+            # The settings the slot's request reads: those its component names, else all.
+            requested =
+              for {param, name} <- built.bound,
+                  Macaw.RequestReads.reads?(built.module, slot, param),
+                  do: name
+
+            %{
+              slot: slot,
+              params: Map.values(binding.bound),
+              requested: requested,
+              state: bound,
+              windowed: windowed
+            }
           end
 
         # The selection is handed to a cell, pure or contained, whose slots' sources
@@ -113,9 +136,9 @@ defmodule Macaw.StateAffectedTest do
       end
 
     fetch =
-      for %{cell: cell, settings: settings, slots: slots} <- reads,
+      for %{cell: cell, slots: slots} <- reads,
           slot <- slots,
-          Enum.any?(slot.params ++ settings, &(&1 in names)) or slot.state in names or
+          Enum.any?(slot.params ++ slot.requested, &(&1 in names)) or slot.state in names or
             ("window" in names and slot.windowed),
           do: {cell, slot.slot}
 
