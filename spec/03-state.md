@@ -254,6 +254,7 @@ It holds no process, no clock and no reference to a host, so two states built fr
 - **`Macaw.State.put/2`**, of a state and values carried from an owner (§2.1), a map of name to value, answers `{:ok, state, changed, dropped}`: `changed` the names whose values changed, in name order, and `dropped` the faults of the values it left out.
   - **Each value is judged as `restore/3` judges a stored one** ([§3.2](#state-persistence-restore)), though it is already a term, never text: one that can't be used is dropped and named in `dropped`, never raised, and every other is put, in name order.
   - **Its faults,** at `[:state, name]`: a name the surface has no source by, `{:unknown_state, name}`; a value not of the type, `{:type, type}`; one outside its values, `{:not_allowed, value}`; one a bound request param refuses, the param's faults at its path. Values that aren't a map are `{[:state], {:type, :map}}`, and nothing is put.
+  - **It costs the values it's given, never a pass over every state the surface holds** (#436): each given value is judged by a direct lookup of its source, put by its name, and the changed names are the given ones put at a value other than the one held. A mirror's put on every carried change ([macaw_live 04 §1](https://github.com/dcoai/macaw_live/blob/main/spec/04-cross-process.md#live-edges-protocol)) so costs the change, the same on a surface of 5 states and of 500.
 - **`Macaw.State.affected/2`**, of a state and the changed names, answers `%{fetch: [{cell, slot}], render: [cell]}`. Both lists are in the surface's reading order. It lists what a change of the named states makes stale, so a host fetches and renders only those:
   - **`fetch`:** the slots whose request params are bound to a changed state; the slots of a cell with a setting bound to a changed state, since the order and budget its component asks for read its settings; the slots bound to a changed state, delivered again from it rather than fetched; and, when `window` changed, the slots whose source has a window field, of any kind, since a change from one kind to another takes the window off the slots of the kind it held (§1.2);
   - **`render`:** the cells with a setting bound to a changed state, every cell with a slot in `fetch`, and, when `selection` changed, every cell it is handed to (§1.7).
@@ -287,6 +288,10 @@ writes/2 of one event costs the same reductions on a surface of 10 cells and of 
 
 ```test:state-put
 put/2 puts values carried from an owner, answering the changed names in name order, and a mirror putting what the owner changed holds what apply/2 gives; an unknown name, a value of the wrong type or outside its values and one a bound request param refuses are dropped by path and the rest put; values that aren't a map put nothing; over generated values it never raises and keeps only values apply/2 accepts
+```
+
+```test:state-put-given
+put/2 answers as the walk of every held state did, over generated states and owner values: its state, changed names and dropped faults; one value put costs the same reductions on a surface of 5 states and of 500, within a constant
 ```
 
 ### 1.6 How an event reaches the host {#state-wire}

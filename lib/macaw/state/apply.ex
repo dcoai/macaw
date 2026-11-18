@@ -167,33 +167,40 @@ defmodule Macaw.State.Apply do
   # Values carried from an owner, each judged as `restore/3` judges a stored one, but
   # already terms: a name the surface has no source by, a value its source refuses or one a
   # bound request param refuses is dropped by path, every other value put, in name order.
+  # It costs the values given: each is looked up and put by its name, and the changed
+  # names are the given ones put at a value other than the one held, so no pass over every
+  # state the surface holds is made (#436).
   @spec put(State.t(), term()) :: {:ok, State.t(), [String.t()], [Fault.t()]}
   def put(%State{} = state, %{} = given) when not is_struct(given) do
-    {values, dropped} =
+    {values, changed, dropped} =
       given
       |> Enum.sort()
-      |> Enum.reduce({state.values, []}, fn {name, value}, {values, dropped} ->
+      |> Enum.reduce({state.values, [], []}, fn {name, value}, {values, changed, dropped} ->
         at = [:state, name]
 
         with {:held, true} <- {:held, not local?(state, name)},
-             {:known, true} <- {:known, is_binary(name) and Map.has_key?(values, name)},
+             {:known, {:ok, held}} <- {:known, held(values, name)},
              {:judge, {:ok, judged}} <- {:judge, judge(state, name, value)},
              next = Map.put(values, name, judged),
              {:params, []} <- {:params, Bound.param_faults(state.params, next, [name])} do
-          {next, dropped}
+          {next, if(judged == held, do: changed, else: [name | changed]), dropped}
         else
-          {:held, false} -> {values, [{at, {:local_state, name}} | dropped]}
-          {:known, false} -> {values, [{at, {:unknown_state, name}} | dropped]}
-          {:judge, {:error, reason}} -> {values, [{at, reason} | dropped]}
-          {:params, faults} -> {values, Enum.reverse(faults) ++ dropped}
+          {:held, false} -> {values, changed, [{at, {:local_state, name}} | dropped]}
+          {:known, :error} -> {values, changed, [{at, {:unknown_state, name}} | dropped]}
+          {:judge, {:error, reason}} -> {values, changed, [{at, reason} | dropped]}
+          {:params, faults} -> {values, changed, Enum.reverse(faults) ++ dropped}
         end
       end)
 
-    changed = for {name, value} <- values, Map.fetch!(state.values, name) != value, do: name
-    {:ok, %{state | values: values}, Enum.sort(changed), Enum.reverse(dropped)}
+    # The given names are visited in name order, each once, so the changed ones are too.
+    {:ok, %{state | values: values}, Enum.reverse(changed), Enum.reverse(dropped)}
   end
 
   def put(%State{} = state, _other), do: {:ok, state, [], [{[:state], {:type, :map}}]}
+
+  # A held state's value by its name; a name that is no state's, or isn't text, is none.
+  defp held(values, name) when is_binary(name), do: Map.fetch(values, name)
+  defp held(_values, _name), do: :error
 
   @doc false
   # Whether a name is a `:local` source's, declared but never held (spec/03 §2.1).
