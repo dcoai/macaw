@@ -411,6 +411,40 @@ defmodule Macaw.State do
   end
 
   @doc """
+  The states an event's actions would write (spec/03 §1.5): `{:ok, [{scope, instance,
+  name}]}`, each state an action of the event's cell on its `name` sets, by its identity
+  (`identity/2`), in the actions' declared order and each once, a cell's per-cell state
+  among them (§1.3). Nothing is applied and the event's values aren't read, so the answer
+  is the same whatever they hold; the standard writes (§1.2), which aren't actions, aren't
+  in it. An event that sets nothing answers `[]`.
+
+  It reads the event's cell by its instance id, as `apply/2` does, so its cost is that
+  cell's actions, never a walk of every cell. A runtime that holds some scopes reads here
+  which writes are another's to apply (§2.1). Its faults are `apply/2`'s for an event no
+  cell declares: `{:unknown_instance, instance}` at `[:instance]` and `{:undeclared,
+  name}` at `[:name]`.
+
+      iex> surface = Macaw.Surface.build!("wall", state: %{"pick" => %{type: :text, scope: :session}}, cells: [{"macaw.table", source: "services", actions: [%{on: "sort", set: "pick", value: {:event, [:value, "sort"]}}]}])
+      iex> sources = %{"services" => {%Macaw.Test.Rows{}, nil}}
+      iex> {:ok, validated} = Macaw.Surface.validate(surface, Macaw.Registry.new!([Macaw.Builtin]), sources)
+      iex> {:ok, state} = Macaw.State.new(validated, instances: %{session: "s1"})
+      iex> {:ok, event} = Macaw.Data.Event.new(name: "sort", instance: "wall-table_services", value: %{"sort" => "v"}, initiator: :visitor, time: ~U[2026-11-11 12:00:00Z])
+      iex> Macaw.State.writes(state, event)
+      {:ok, [{:session, "s1", "pick"}]}
+  """
+  @spec writes(t(), Event.t()) ::
+          {:ok, [{atom(), String.t() | nil, String.t()}]} | {:error, [Fault.t(), ...]}
+  def writes(%__MODULE__{} = state, %Event{} = event) do
+    with {:ok, names} <- Apply.writes(state, event) do
+      {:ok,
+       Enum.map(names, fn name ->
+         {:ok, identity} = identity(state, name)
+         identity
+       end)}
+    end
+  end
+
+  @doc """
   Puts values carried from an owner into the state (spec/03 §1.5, §2.1): `{:ok, state,
   changed, dropped}`, `changed` the names whose values changed, in name order. A mirror of
   a `:shared` owner puts the owner's values into its own state as they are published, and

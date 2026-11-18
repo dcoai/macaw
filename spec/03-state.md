@@ -246,6 +246,11 @@ It holds no process, no clock and no reference to a host, so two states built fr
   - **`scopes:`** is a list of the scopes a server holds, `Macaw.State.held_scopes/0` (§2.1), every one by default. A standard state and a per-cell one are `:surface`.
   - **A write to a state of a scope not named** is neither judged nor applied: it is left to the process that holds that scope. The event's cell and name, and every write to a named scope, are judged as `apply/2` judges them, all or nothing.
   - **Its opts' faults,** with nothing applied: opts that aren't a keyword list, `{[], {:type, :keyword}}`; an unknown opt, `{[key], :unknown_key}`; a `scopes:` that isn't a list, `{[:scopes], {:type, :list}}`; an entry that is no held scope, `:local` among them, `{[:scopes, i], {:enum, held}}`, `held` being `held_scopes/0`.
+- **`Macaw.State.writes/2`**, of a state and an event, answers `{:ok, [{scope, instance, name}]}`: the states the event's actions would write, without applying them, so a runtime holding some scopes knows which writes are another's (§2.1).
+  - **Each state an action sets,** of the event's cell on its `name`, a per-cell state among them (§1.3), by its identity (`identity/2`, §2), in the actions' declared order and each once. An event that sets nothing answers `[]`.
+  - **Only the actions are read:** never the event's values, so the answer is the same whatever they hold. The standard writes (§1.2) aren't actions and aren't in it.
+  - **Its faults** are `apply/2`'s for an event no cell declares: `{:unknown_instance, instance}` at `[:instance]`, `{:undeclared, name}` at `[:name]`.
+  - **It costs the event's cell,** read by its instance id as `apply/2` reads it, never a walk of every cell.
 - **`Macaw.State.put/2`**, of a state and values carried from an owner (§2.1), a map of name to value, answers `{:ok, state, changed, dropped}`: `changed` the names whose values changed, in name order, and `dropped` the faults of the values it left out.
   - **Each value is judged as `restore/3` judges a stored one** ([§3.2](#state-persistence-restore)), though it is already a term, never text: one that can't be used is dropped and named in `dropped`, never raised, and every other is put, in name order.
   - **Its faults,** at `[:state, name]`: a name the surface has no source by, `{:unknown_state, name}`; a value not of the type, `{:type, type}`; one outside its values, `{:not_allowed, value}`; one a bound request param refuses, the param's faults at its path. Values that aren't a map are `{[:state], {:type, :map}}`, and nothing is put.
@@ -270,6 +275,14 @@ affected/2 lists the slots to fetch and the cells to render for the changed name
 
 ```test:state-affected-indexed
 affected/2 answers as the walk of every reader over generated surfaces and changes; one changed name costs the same reductions on a surface of 10 cells and of 1,000, the larger at most 1.1 times the smaller
+```
+
+```test:state-writes
+writes/2 answers the identities of the states an event's actions set, in declared order and each once: a set, a per-cell sort and several actions on one event; an event setting nothing answers []; an unknown instance and an undeclared event are faults by path; over generated states and events, the names apply/3 changes beyond the standard writes are among them, each of a scope apply/3 was given, and the answer is the same whatever the event's values
+```
+
+```test:state-writes-indexed
+writes/2 of one event costs the same reductions on a surface of 10 cells and of 1,000, the larger at most 1.1 times the smaller
 ```
 
 ```test:state-put

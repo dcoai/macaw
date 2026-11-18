@@ -79,6 +79,21 @@ defmodule Macaw.State.Apply do
     end
   end
 
+  @doc false
+  # The names an event's actions set, in declared order, each once, read from its cell's
+  # entry by instance id, so the cost is the cell's actions, never a walk of every cell.
+  # Nothing is applied and the event's values are never read. The standard writes aren't
+  # actions and aren't among them.
+  @spec writes(State.t(), Event.t()) :: {:ok, [String.t()]} | {:error, [Fault.t(), ...]}
+  def writes(%State{} = state, %Event{} = event) do
+    with {:ok, cell} <- cell(state, event) do
+      {:ok, cell.actions |> Enum.flat_map(&set(&1, event.name)) |> Enum.uniq()}
+    end
+  end
+
+  defp set(%{on: on, set: name}, on), do: [name]
+  defp set(_action, _name), do: []
+
   # A state's scope: its declared source's, or `:surface` for a standard one (spec/03 §1.2).
   defp scope(state, name) do
     case Map.fetch(state.declared, name) do
