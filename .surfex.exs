@@ -60,6 +60,8 @@
     "Macaw.Component.Declarations.event_paths/0" => "macaw_component's event paths (0.9.0)",
     "Macaw.Component.Client.event/3" =>
       "macaw_component's event wire (macaw_component#39, 0.9.0)",
+    "Macaw.Component.Client.events/2" =>
+      "macaw_component's many-row event builder (macaw_component#80)",
     "Macaw.Component.Slot.check/3" => "macaw_component's binding check",
     "Macaw.Component.Slot.resolve/3" => "macaw_component's binding resolution",
     "Macaw.Live" => "macaw_live, the LiveView runtime, a library above this one",

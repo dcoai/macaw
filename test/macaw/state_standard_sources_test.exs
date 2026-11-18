@@ -203,7 +203,8 @@ defmodule Macaw.StateStandardSourcesTest do
       assert cell.assigns.context.preferences == %{
                zone: "Asia/Tokyo",
                units: :metric,
-               shortcuts: %{}
+               shortcuts: %{},
+               locale: Macaw.Data.Format.Locale.english()
              }
     end
 

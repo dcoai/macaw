@@ -76,8 +76,15 @@ defmodule Macaw.MixProject do
       {:macaw_layers, "~> 0.5.0"},
       # The data model, sources, deliveries and finishing (spec/00 §4).
       {:macaw_data, "~> 0.18.0"},
-      # The component contract (spec/00 §4).
-      {:macaw_component, "~> 0.12.0"},
+      # The component contract (spec/00 §4). git until macaw_component releases the
+      # many-row event form (`Client.events/2`, `Client.row_event/2`, its spec/02 §8.3,
+      # macaw_component#80) the built-in table renders its rows with (#382); Hex ~> then.
+      # Pinned to its main by commit; CI fetches it with the job's token, which
+      # macaw_component's job token allowlist must name this project for. No dependency
+      # of this project asks for macaw_component, so it needs no override.
+      {:macaw_component,
+       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_component.git",
+       ref: "7d1ee4c782322a9f9580c2d6d993d55f5db06764"},
       {:phoenix_html, "~> 4.1"},
       # The component kit reads renders with it; the built-in table is checked by the kit.
       {:lazy_html, "~> 0.1", only: :test},

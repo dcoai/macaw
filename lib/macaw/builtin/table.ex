@@ -26,7 +26,7 @@ defmodule Macaw.Builtin.Table do
   use Macaw.Component, name: "macaw.table", kinds: [:content]
 
   alias Macaw.Builtin.Text
-  alias Macaw.Component.{Context, Drawn}
+  alias Macaw.Component.{Client, Context, Drawn}
   alias Macaw.Data.{Delivery, Table}
 
   @impl true
@@ -127,21 +127,32 @@ defmodule Macaw.Builtin.Table do
 
   defp render_table(table, rows, assigns) do
     settings = assigns.settings
+    context = assigns.context
     names = Table.names(table)
     # The bound columns, checked against the schema at validation; unbound, every column.
-    columns = Context.field(assigns.context, "rows", "columns") || names
+    columns = Context.field(context, "rows", "columns") || names
     sort = if settings["sort"] in names, do: settings["sort"]
     identity = if settings["identity"] in names, do: settings["identity"]
     rows = sorted(rows, sort, settings["order"])
+
+    # What every row shares, built once per render (#382): the select event's instance and
+    # name, encoded and escaped (`Client.events/2`), and the rows' id prefix, checked once
+    # by `Context.id/2` (`"<instance>-r"`, then `-` and the base64url spelling, which is
+    # letters, digits, `-` and `_` and so needs no check of its own).
+    shared = %{
+      identity: identity,
+      select: identity && Client.events(context, "select"),
+      id: identity && Context.id(context, "r") <> "-"
+    }
 
     {:safe,
      [
        ~s(<table class="mw-table"><caption>),
        escape(settings["caption"]),
        "</caption><thead><tr>",
-       Enum.map(columns, &header(&1, sort, settings["order"], assigns.context)),
+       Enum.map(columns, &header(&1, sort, settings["order"], context)),
        "</tr></thead><tbody>",
-       Enum.map(rows, &row(&1, columns, identity, assigns.context)),
+       Enum.map(rows, &row(&1, columns, shared)),
        "</tbody></table>"
      ]}
   end
@@ -165,7 +176,7 @@ defmodule Macaw.Builtin.Table do
 
     # With a link for the sort (socketless, given the host's links: spec/03 §3.3), the
     # header is a link to the sorted view, which works with no socket and no script.
-    case Macaw.Component.Client.link(context, "sort", value: value) do
+    case Client.link(context, "sort", value: value) do
       nil ->
         [
           ~s(<th scope="col"#{aria}><button type="button"),
@@ -182,49 +193,47 @@ defmodule Macaw.Builtin.Table do
     end
   end
 
-  defp row(row, columns, identity, context) do
-    {id, select} =
-      case identity && Map.get(row, identity) do
-        value when value != nil and value != false ->
-          spelled = Text.value(value)
-          picked = picked(value, spelled)
+  defp row(row, columns, %{identity: identity} = shared) do
+    case identity && Map.get(row, identity) do
+      value when value != nil and value != false ->
+        spelled = Text.value(value)
+        picked = picked(value, spelled)
+        escaped = escape(spelled)
 
-          {~s( id="#{Context.id(context, "r-" <> Base.url_encode64(spelled, padding: false))}"),
-           [
-             ~s(<button type="button"),
-             event(context, "select", value: picked, identity: %{identity => picked}),
-             ~s( value="),
-             escape(spelled),
-             ~s(">Select ),
-             escape(spelled),
-             "</button> "
-           ]}
-
-        _ ->
-          {"", []}
-      end
-
-    [
-      "<tr#{id}>",
-      columns
-      |> Enum.with_index()
-      |> Enum.map(fn {column, i} ->
-        [
-          "<td>",
-          if(i == 0, do: select, else: []),
-          escape(Text.value(Map.get(row, column))),
-          "</td>"
+        select = [
+          ~s(<button type="button"),
+          Client.row_event(shared.select, value: picked, identity: %{identity => picked}),
+          ~s( value="),
+          escaped,
+          ~s(">Select ),
+          escaped,
+          "</button> "
         ]
-      end),
-      "</tr>"
-    ]
+
+        id = [shared.id | Base.url_encode64(spelled, padding: false)]
+        [~s(<tr id="), id, ~s(">) | cells(columns, row, select)]
+
+      _ ->
+        ["<tr>" | cells(columns, row, [])]
+    end
   end
+
+  # A row's cells, the select button in the first shown one; walked once, with no index.
+  defp cells([], _row, _select), do: ["</tr>"]
+
+  defp cells([column | rest], row, select),
+    do: ["<td>", select, escape(Text.value(Map.get(row, column))), "</td>" | cells(rest, row)]
+
+  defp cells([], _row), do: ["</tr>"]
+
+  defp cells([column | rest], row),
+    do: ["<td>", escape(Text.value(Map.get(row, column))), "</td>" | cells(rest, row)]
 
   # The attributes that make a button emit an event, macaw_component's client protocol
   # (spec/03 §1.6): rendered in :live and :socketless, none in :neutral and :print.
   defp event(context, name, opts) do
     context
-    |> Macaw.Component.Client.event(name, opts)
+    |> Client.event(name, opts)
     |> Phoenix.HTML.attributes_escape()
     |> Phoenix.HTML.safe_to_string()
   end
@@ -261,5 +270,9 @@ defmodule Macaw.Builtin.Table do
   defp key(%Date{} = d), do: Date.to_gregorian_days(d)
   defp key(value), do: value
 
-  defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+  # Text escaped as iodata to splice into the markup, never flattened per cell (#382).
+  defp escape(text) when is_binary(text) do
+    {:safe, escaped} = Phoenix.HTML.html_escape(text)
+    escaped
+  end
 end
