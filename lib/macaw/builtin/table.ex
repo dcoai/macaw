@@ -28,7 +28,7 @@ defmodule Macaw.Builtin.Table do
   use Macaw.Component, name: "macaw.table", kinds: [:content]
 
   alias Macaw.Builtin.{Columns, Selection, Text}
-  alias Macaw.Component.{Client, Context, Drawn}
+  alias Macaw.Component.{Client, Context, Drawn, Mode}
   alias Macaw.Data.{Delivery, Table}
 
   @impl true
@@ -143,7 +143,11 @@ defmodule Macaw.Builtin.Table do
     # by `Context.id/2` (`"<instance>-r"`, then `-` and the base64url spelling, which is
     # letters, digits, `-` and `_` and so needs no check of its own). The columns are read
     # from the packed table, each cell's text escaped once (#381), and no row is built.
+    # Where events work, a row's identity is encoded once (`Client.row_scalar/1`, #410) and
+    # spliced as both its event's value and its identity; where they don't, the builder is
+    # inert and nothing is encoded.
     shared = %{
+      encode: Mode.allows?(context.mode, :events),
       cells: Enum.map(columns, &Columns.read(table, &1, fn v -> escape(Text.value(v)) end)),
       identity: identity && {identity, Columns.read(table, identity)},
       select: identity && Client.events(context, "select"),
@@ -217,7 +221,7 @@ defmodule Macaw.Builtin.Table do
     case identity && {elem(identity, 0), Columns.at(elem(identity, 1), i)} do
       {field, value} when value != nil and value != false ->
         spelled = Text.value(value)
-        picked = picked(value, spelled)
+        picked = scalar(picked(value, spelled), shared.encode)
         escaped = escape(spelled)
 
         select = [
@@ -260,6 +264,11 @@ defmodule Macaw.Builtin.Table do
     |> Phoenix.HTML.attributes_escape()
     |> Phoenix.HTML.safe_to_string()
   end
+
+  # A row's identity for its event: encoded once where events work, else the term, which
+  # an inert builder never reads.
+  defp scalar(picked, true), do: Client.row_scalar(picked)
+  defp scalar(picked, false), do: picked
 
   # A row's identity as the term it is: Client.event/3 writes it for the wire and
   # State.event/3 reads it back, so the selection equals the row's identity (#292). An atom
