@@ -4,20 +4,22 @@ defmodule Macaw.Surface.Legal do
   # one of the host's sources, read through the source with the request's viewer, for a
   # page param's or a state's `values_from`. A field whose schema declares its values
   # answers them without a fetch; any other is fetched once, bounded as a slot's fetch is,
-  # and its column's distinct values are the legal ones. Every failure is a value. The
-  # values are a set, each spelled once here, so a check of a value is a membership test,
-  # never a walk of them (#413).
+  # and its column's distinct values are the legal ones, or, given a `manager:`
+  # (`Macaw.Surface.Reader`, #443), read as its distinct values through it. Every failure
+  # is a value. The values are a set, each spelled once here, so a check of a value is a
+  # membership test, never a walk of them (#413), and one call reads each `{source,
+  # field}` once.
 
   alias Macaw.Data.{Bounded, Delivery, Schema, Source, Table}
   alias Macaw.Data.Source.Request
-  alias Macaw.Surface.Sources
+  alias Macaw.Surface.{Reader, Sources}
 
-  @keys [:sources, :now, :viewer, :timeout]
+  @keys [:sources, :now, :viewer, :timeout, :manager]
 
   @doc false
-  # The env a check reads: `sources:` and `now:` required, `viewer:` (`nil`, anonymous)
-  # and `timeout:` (5 seconds) optional. `{:ok, env}` with the defaults filled in, or every
-  # fault at once, by key.
+  # The env a check reads: `sources:` and `now:` required, `viewer:` (`nil`, anonymous),
+  # `timeout:` (5 seconds) and `manager:` (`nil`, none) optional. `{:ok, env}` with the
+  # defaults filled in, or every fault at once, by key.
   @spec env(term()) :: {:ok, keyword()} | {:error, [Macaw.Layers.Fault.t(), ...]}
   def env(env) when is_list(env) do
     if Keyword.keyword?(env) do
@@ -28,10 +30,11 @@ defmodule Macaw.Surface.Legal do
           Macaw.Surface.Env.duplicate_faults(env) ++
           required(env, :sources, &(is_map(&1) and not is_struct(&1)), {:type, :map}) ++
           required(env, :now, &match?(%DateTime{}, &1), {:type, :time}) ++
-          optional(env, :timeout, &(is_integer(&1) and &1 >= 0), {:type, :non_neg_integer})
+          optional(env, :timeout, &(is_integer(&1) and &1 >= 0), {:type, :non_neg_integer}) ++
+          Reader.faults(Keyword.fetch(env, :manager))
 
       case Macaw.Layers.Fault.sort(faults) do
-        [] -> {:ok, Keyword.merge([viewer: nil, timeout: 5_000], env)}
+        [] -> {:ok, Keyword.merge([viewer: nil, timeout: 5_000, manager: nil], env)}
         faults -> {:error, faults}
       end
     else
@@ -56,6 +59,19 @@ defmodule Macaw.Surface.Legal do
   end
 
   @doc false
+  # Each `{source, field}` of `froms` read once, as `values/4` reads it, by `{source,
+  # field}`; `env` as `env/1` answered it.
+  @spec read([{String.t(), String.t()}], keyword()) ::
+          %{{String.t(), String.t()} => {:ok, MapSet.t()} | {:error, term()}}
+  def read(froms, env) do
+    froms
+    |> Enum.uniq()
+    |> Map.new(fn {source, field} = from ->
+      {from, values(env[:sources], source, field, env)}
+    end)
+  end
+
+  @doc false
   # A field's current values: `{:ok, values}`, a set, a category's by spelling, or
   # `{:error, reason}`: a source the host doesn't give, `{:unknown_source, name}`; one it
   # gives malformed, `{:bad_source, name}`; a field the source doesn't describe,
@@ -67,7 +83,7 @@ defmodule Macaw.Surface.Legal do
          {:describe, {:ok, description}} <- {:describe, Source.describe(struct, context)},
          {:field, true} <- {:field, Map.has_key?(description.schema.fields, field)} do
       case Schema.values(description.schema, field) do
-        nil -> fetched(struct, description, field, env)
+        nil -> read(struct, description, source, field, env)
         values -> {:ok, MapSet.new(values, &spelled/1)}
       end
     else
@@ -78,9 +94,21 @@ defmodule Macaw.Surface.Legal do
     end
   end
 
-  defp fetched(struct, description, field, env) do
+  defp read(struct, description, source, field, env) do
     {:ok, request} = Request.new(now: env[:now], viewer: env[:viewer])
 
+    case Keyword.get(env, :manager) do
+      nil -> fetched(struct, description, request, field, env)
+      {module, arg} -> distinct(module.distinct(arg, source, field, request))
+    end
+  end
+
+  # A reader's distinct values, its answer judged: a set as it is, spelled by the reader.
+  defp distinct({:ok, %MapSet{}} = answer), do: answer
+  defp distinct({:error, reason}), do: {:error, {:unavailable, reason}}
+  defp distinct(_other), do: {:error, {:unavailable, :answer}}
+
+  defp fetched(struct, description, request, field, env) do
     case Bounded.run(fn -> Source.fetch(struct, description, request) end,
            timeout: env[:timeout]
          ) do
@@ -117,8 +145,5 @@ defmodule Macaw.Surface.Legal do
   @doc false
   # A value as a check compares it: an atom naming a category by its spelling.
   @spec spelled(term()) :: term()
-  def spelled(value) when is_atom(value) and value not in [nil, true, false],
-    do: Atom.to_string(value)
-
-  def spelled(value), do: value
+  defdelegate spelled(value), to: Reader
 end

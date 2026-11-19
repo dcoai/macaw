@@ -25,10 +25,12 @@ defmodule Macaw.Surface.Env do
   # What fetching reads.
   @spec fetch_faults(keyword()) :: [{[atom(), ...], term()}]
   def fetch_faults(env) do
-    for key <- [:ceiling, :now, :row_height, :timeout, :width],
-        {:ok, value} <- [Keyword.fetch(env, key)],
-        fault <- fault(key, value),
-        do: fault
+    for(
+      key <- [:ceiling, :now, :row_height, :timeout, :width],
+      {:ok, value} <- [Keyword.fetch(env, key)],
+      fault <- fault(key, value),
+      do: fault
+    ) ++ Macaw.Surface.Reader.faults(Keyword.fetch(env, :manager))
   end
 
   @doc false

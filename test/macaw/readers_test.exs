@@ -170,7 +170,9 @@ defmodule Macaw.ReadersTest do
 
   # The requests fetching sends for the readers: those equal but for the budget pool at
   # the largest of theirs.
-  defp pooled(readers) do
+  # Without a manager a derived source's output sends nothing; through one, every pooled
+  # request is a window (`:all`).
+  defp pooled(readers, which \\ :sent) do
     for %{reader: {kind, name, request}} <- readers, kind in [:source, :derived] do
       {name, request}
     end
@@ -178,7 +180,7 @@ defmodule Macaw.ReadersTest do
     |> Enum.map(fn {{name, request}, group} ->
       {name, %{request | budget: group |> Enum.map(&elem(&1, 1).budget) |> Enum.max()}}
     end)
-    |> Enum.reject(fn {name, _request} -> name == "derived" end)
+    |> Enum.reject(fn {name, _request} -> which == :sent and name == "derived" end)
     |> Enum.sort()
   end
 
@@ -220,6 +222,32 @@ defmodule Macaw.ReadersTest do
             assert request.now == @now
         end
       end
+    end
+  end
+
+  # #443: a manager's reader over the same sources gives every cell what the direct path
+  # gives it, and is asked each pooled request once, the requests the sources were sent.
+  @tag verifies: "fetch-manager"
+  property "fetch/2 through a manager answers what fetching the sources answers" do
+    check all(c <- case_gen(), max_runs: 150) do
+      {v, env} = setup_case(c)
+      direct = Surface.fetch(v, env)
+      sent()
+
+      manager = {Macaw.Test.Reader, %Macaw.Test.Reader{sources: env[:sources], notify: self()}}
+      assert Surface.fetch(v, Keyword.put(env, :manager, manager)) == direct
+
+      {:ok, readers} = Surface.readers(v, env)
+      assert windows() == pooled(readers, :all)
+      sent()
+    end
+  end
+
+  defp windows(acc \\ []) do
+    receive do
+      {:window, name, request} -> windows([{name, request} | acc])
+    after
+      0 -> Enum.sort(acc)
     end
   end
 

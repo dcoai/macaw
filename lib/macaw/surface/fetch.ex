@@ -4,7 +4,8 @@ defmodule Macaw.Surface.Fetch do
   # (`Macaw.Surface.Readers`): each source reader's request pooled within the surface by
   # source and request, at the largest budget, each fetch bounded in a process of its own,
   # packed into its table, finished, reduced to each reader, and drawn by the readers' one
-  # rule. A state reader is delivered from the state, never fetched.
+  # rule. A state reader is delivered from the state, never fetched. With a `manager:`
+  # (`Macaw.Surface.Reader`, #443), each pool's window is read through it instead.
 
   alias Macaw.Component.Drawn
   alias Macaw.Data.{Bounded, Delivery, Source}
@@ -47,16 +48,8 @@ defmodule Macaw.Surface.Fetch do
     # Only the timeout reaches each fetch's process, not the env and its link builder.
     timeout = Keyword.fetch!(env, :timeout)
 
-    outcomes =
-      readers
-      |> Enum.filter(&fetched?/1)
-      |> Enum.group_by(&key/1)
-      |> Task.async_stream(
-        fn {key, group} -> {key, fetch_group(validated, sources, key, group, timeout)} end,
-        timeout: :infinity,
-        ordered: true
-      )
-      |> Map.new(fn {:ok, pair} -> pair end)
+    groups = readers |> Enum.filter(&fetched?/1) |> Enum.group_by(&key/1)
+    outcomes = outcomes(validated, groups, sources, timeout, Keyword.get(env, :manager))
 
     by_cell = Enum.group_by(readers, & &1.cell)
 
@@ -73,6 +66,42 @@ defmodule Macaw.Surface.Fetch do
         end)
 
       {cell, %{deliveries: deliveries, drawn: Drawn.pick(states)}}
+    end)
+  end
+
+  # Each pool's outcome by its key. Without a manager, each pool is fetched from its
+  # source, the fetches concurrently, each bounded in a process of its own. With one
+  # (`Macaw.Surface.Reader`), each pool's window is read through it once, in this process:
+  # a manager's reader reads what its manager has published, so nothing is copied back
+  # from another process and its own bound is the reader's.
+  defp outcomes(validated, groups, sources, timeout, nil) do
+    groups
+    |> Task.async_stream(
+      fn {key, group} -> {key, fetch_group(validated, sources, key, group, timeout)} end,
+      timeout: :infinity,
+      ordered: true
+    )
+    |> Map.new(fn {:ok, pair} -> pair end)
+  end
+
+  defp outcomes(validated, groups, sources, _timeout, {module, arg}) do
+    Map.new(groups, fn {{name, request} = key, group} ->
+      request = %{request | budget: Finish.pooled(Enum.map(group, &budget/1))}
+
+      outcome =
+        case Sources.entry(sources, name) do
+          {:ok, _struct, _context} ->
+            case module.window(arg, name, request) do
+              :loading -> :loading
+              answer -> outcome(answer, description(validated, hd(group)), request)
+            end
+
+          # A source gone since the readers were read, as without a manager.
+          _gone ->
+            {:invalid, [{[:sources, name], :unknown_source}]}
+        end
+
+      {key, outcome}
     end)
   end
 
@@ -107,24 +136,24 @@ defmodule Macaw.Surface.Fetch do
   # refuses, is `invalid`.
   defp fetched(struct, description, request, timeout) do
     case Bounded.run(fn -> Source.fetch(struct, description, request) end, timeout: timeout) do
-      {:ok, {:ok, %Delivery{} = delivery}, _spent} ->
-        with {:ok, packed} <- pack(delivery),
-             {:ok, finished} <- Finish.finish(packed, description, request) do
-          {:ok, finished}
-        else
-          {:error, faults} -> {:invalid, faults}
-        end
-
-      {:ok, error, _spent} ->
-        {:down, error}
-
-      {:down, reason} ->
-        {:down, reason}
-
-      :hung ->
-        :loading
+      {:ok, answer, _spent} -> outcome(answer, description, request)
+      {:down, reason} -> {:down, reason}
+      :hung -> :loading
     end
   end
+
+  # A source's answer, or a reader's window, as its pool's outcome: a delivery packed and
+  # finished, any other answer `down`.
+  defp outcome({:ok, %Delivery{} = delivery}, description, request) do
+    with {:ok, packed} <- pack(delivery),
+         {:ok, finished} <- Finish.finish(packed, description, request) do
+      {:ok, finished}
+    else
+      {:error, faults} -> {:invalid, faults}
+    end
+  end
+
+  defp outcome(error, _description, _request), do: {:down, error}
 
   # A slot's status and its delivery, `nil` for none.
   defp slot_outcome(_validated, %{reader: {:invalid, faults}}, _outcomes, _values),

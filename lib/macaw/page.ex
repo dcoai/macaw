@@ -339,7 +339,9 @@ defmodule Macaw.Page do
   The request-time check of the page's params (spec/07 §2.2, spec/06 §5), before anything
   renders: each param whose legal values come from data (`values_from/1`) and whose value
   isn't `nil` against its source's current values, read through the host's source with
-  the request's viewer. `params` are the values `params/2` answered.
+  the request's viewer, or through its `Macaw.Surface.Reader` given as `manager:` (#443).
+  Each `{source, field}` is read once, however many params take their values from it.
+  `params` are the values `params/2` answered.
 
   It answers `{:ok, params}`; `{:not_found, faults}`, a `404`-class refusal as `params/2`'s
   is, each illegal value `{[name], {:not_allowed, value}}`; or `{:error, faults}` when the
@@ -347,8 +349,8 @@ defmodule Macaw.Page do
   the host doesn't give `{[name], {:unknown_source, source}}`, one it gives malformed
   `{:bad_source, source}`, a field it doesn't describe `{:unknown_field, field}`, a source
   that can't answer now `{:unavailable, why}`, and a bad env by key, as
-  `Macaw.Surface.legal/2` judges it (`sources:` and `now:` required, `viewer:` and
-  `timeout:` optional).
+  `Macaw.Surface.legal/2` judges it (`sources:` and `now:` required, `viewer:`,
+  `timeout:` and `manager:` optional).
 
       iex> {:ok, page} = Macaw.Page.new(name: "service", path: "/service/:service", title: "S", h1: "S", template: ["site"], params: %{"service" => %{type: :category, values_from: "services.host"}})
       iex> sources = %{"services" => {%Macaw.Test.Rows{rows: [%{"t" => ~U[2026-11-18 12:00:00Z], "v" => 1, "host" => "api"}]}, nil}}
@@ -363,12 +365,18 @@ defmodule Macaw.Page do
     alias Macaw.Surface.Legal
 
     with {:ok, env} <- Legal.env(env) do
-      {illegal, unchecked} =
-        for {name, {source, field}} <- Enum.sort(values_from(page)),
+      checked =
+        for {name, from} <- Enum.sort(values_from(page)),
             (value = Map.get(params, name)) != nil,
-            reduce: {[], []} do
+            do: {name, from, value}
+
+      # Each `{source, field}` read once, however many params take their values from it.
+      read = Legal.read(Enum.map(checked, &elem(&1, 1)), env)
+
+      {illegal, unchecked} =
+        for {name, from, value} <- checked, reduce: {[], []} do
           {illegal, unchecked} ->
-            case Legal.values(env[:sources], source, field, env) do
+            case Map.fetch!(read, from) do
               {:ok, values} ->
                 if MapSet.member?(values, Legal.spelled(value)),
                   do: {illegal, unchecked},

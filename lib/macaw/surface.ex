@@ -610,11 +610,15 @@ defmodule Macaw.Surface do
   window over a `:time` field, a numeric range over a `:number` one, both as the request's
   `window`, a box over a `:point` one as its `box`), all before pooling.
   Each fetch runs bounded in a process of its own, so it never blocks or crashes the caller.
-  A source gone or malformed since validation draws its cell `invalid`, and so does a value
+  With `manager:`, a host's `Macaw.Surface.Reader` as `{module, arg}` (#443), each pooled
+  request is read through its `window/3` once, in the caller, instead of fetched from the
+  source, and what it answers is packed, finished and reduced as a fetch's is; its
+  `:loading` draws the cells `loading` and its error `down`. A source gone or malformed since validation draws its cell `invalid`, and so does a value
   of `env` that can't fetch: a `ceiling:` that isn't a positive integer, a `now:` that isn't
   a `DateTime`, a `width:` or `row_height:` that isn't a positive number, a `timeout:` that
   isn't a non-negative integer, a `mode:`, `theme:`, `heading_level:` or `links:` a cell's
-  context refuses, any key given twice, a `state:` that isn't one of this surface, or no `state:`
+  context refuses, a `manager:` that isn't `nil` or a reader (`{[:manager], {:type,
+  :reader}}`), any key given twice, a `state:` that isn't one of this surface, or no `state:`
   for a surface whose initial values need the host's. A bound param the source refuses
   draws its cell `invalid`. Leaving out `now:` or `ceiling:` is a wrong call, and raises.
   """
@@ -801,7 +805,7 @@ defmodule Macaw.Surface do
   `{[:registry], {:type, :registry}}`, `{[:ceiling], :required}`, and a value given that
   can't be used: `{[:ceiling], {:type, :pos_integer}}`, `{[:now], {:type, :time}}`, `{[:width],
   {:type, :pos_number}}`, the same at `[:row_height]`, `{[:timeout], {:type,
-  :non_neg_integer}}`, and a context's faults at `[:mode]`, `[:theme]` and
+  :non_neg_integer}}`, `{[:manager], {:type, :reader}}`, and a context's faults at `[:mode]`, `[:theme]` and
   `[:heading_level]`, a `links:` it can't use by key (`{[:links], {:type, :keyword}}`,
   `{[:links, key], :unknown_key}`, `{[:links, :params], {:type, :map}}`, `{[:links, :to],
   :required}` and `{[:links, :to], :not_a_function}`), `{[:state], {:type, :state}}`, and
@@ -922,11 +926,13 @@ defmodule Macaw.Surface do
   writes, whatever the number of legal ones. This is the request-time check's I/O: each `"source.field"` is
   read once through the host's source, with the request's viewer: the field's declared
   values when its schema has them, else the distinct values of a fetch of it, bounded as a
-  slot's fetch is.
+  slot's fetch is, or, with `manager:`, its distinct values read through the host's
+  `Macaw.Surface.Reader` (`distinct/4`, #443).
 
   `env`: `sources:`, the host's sources by name, and `now:`, required; `viewer:`, `nil`
-  for the anonymous viewer; `timeout:`, 5 seconds. A bad env is its faults by key
-  (`{[:sources], {:type, :map}}`, `{[:now], :required}`, `{[key], :unknown_key}` and the
+  for the anonymous viewer; `timeout:`, 5 seconds; `manager:`, `nil` or a reader as
+  `{module, arg}`. A bad env is its faults by key (`{[:sources], {:type, :map}}`,
+  `{[:now], :required}`, `{[:manager], {:type, :reader}}`, `{[key], :unknown_key}` and the
   like). A state whose values can't be read is a fault at `[:state, name, :values_from]`:
   `{:unknown_source, name}`, `{:bad_source, name}`, `{:unknown_field, field}`, or
   `{:unavailable, why}` for a source that can't answer now.
@@ -948,13 +954,7 @@ defmodule Macaw.Surface do
           {name, {source, field}}
         end
 
-      read =
-        froms
-        |> Enum.map(&elem(&1, 1))
-        |> Enum.uniq()
-        |> Map.new(fn {source, field} = from ->
-          {from, Macaw.Surface.Legal.values(env[:sources], source, field, env)}
-        end)
+      read = Macaw.Surface.Legal.read(Enum.map(froms, &elem(&1, 1)), env)
 
       {legal, faults} =
         Enum.reduce(froms, {%{}, []}, fn {name, from}, {legal, faults} ->
