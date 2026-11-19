@@ -52,6 +52,15 @@ spelling:
   script:
     - elixir ci/spelling.exs
 
+# The top level holds only what ci/root.exs allows or .gitignore ignores (#445): a stray
+# file at the root ships in every checkout, and Hex's `files:` would hide it from a release.
+root:
+  image: $ELIXIR_IMAGE
+  stage: check
+  script:
+    - elixir ci/root.exs --self-test
+    - elixir ci/root.exs
+
 # The Hex docs build without a warning (#290): a reference ExDoc can't resolve, such as a
 # short `Registry.` it reads as Elixir's own module, or a hidden one, renders unlinked on
 # hexdocs. ex_doc is a dev dependency, so the job builds in dev.
