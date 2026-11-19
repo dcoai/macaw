@@ -959,7 +959,8 @@ defmodule Macaw.Surface do
   read once through the host's source, with the request's viewer: the field's declared
   values when its schema has them, else the distinct values of a fetch of it, bounded as a
   slot's fetch is, or, with `manager:`, its distinct values read through the host's
-  `Macaw.Surface.Reader` (`distinct/4`, #443).
+  `Macaw.Surface.Reader` (`distinct/4`, #443). It is `legal/3` with every name; a host
+  checking one event reads only the states it writes with `legal/3`'s `names:`.
 
   `env`: `sources:`, the host's sources by name, and `now:`, required; `viewer:`, `nil`
   for the anonymous viewer; `timeout:`, 5 seconds; `manager:`, `nil` or a reader as
@@ -978,27 +979,38 @@ defmodule Macaw.Surface do
   """
   @spec legal(Macaw.Surface.Validated.t(), keyword()) ::
           {:ok, %{String.t() => MapSet.t()}} | {:error, [Fault.t(), ...]}
-  def legal(%Macaw.Surface.Validated{state: state}, env) do
-    with {:ok, env} <- Macaw.Surface.Legal.env(env) do
-      froms =
-        for {name, %{values_from: from}} <- state, from != nil do
-          [source, field] = String.split(from, ".")
-          {name, {source, field}}
-        end
+  def legal(%Macaw.Surface.Validated{} = validated, env), do: legal(validated, env, [])
 
-      read = Macaw.Surface.Legal.read(Enum.map(froms, &elem(&1, 1)), env)
+  @doc """
+  The current legal values of the named states only (spec/07 §2.2): `legal/2`'s answer
+  for those names, read at the cost of their sources alone, so a host checking one event
+  reads only the states its actions write (`Macaw.State.writes/2`), whatever the
+  surface's other states. `legal/2` is it with every name.
 
-      {legal, faults} =
-        Enum.reduce(froms, {%{}, []}, fn {name, from}, {legal, faults} ->
-          case Map.fetch!(read, from) do
-            {:ok, values} -> {Map.put(legal, name, values), faults}
-            {:error, reason} -> {legal, [{[:state, name, :values_from], reason} | faults]}
-          end
-        end)
+  `options`: `names:`, the state names to read, every state's when not given. Each named
+  state declaring `values_from` answers its `MapSet` as `legal/2` does, its source and
+  field read once whatever the names that share them; a named state that doesn't declare
+  `values_from` answers no entry, and no source is read for it, a standard state or a
+  preference (spec/03 §1.2, §1.7.3) among them, since an action may write one. `env` is
+  `legal/2`'s, and its faults come with the options' at once: a name no state of the
+  surface has, `{[:names], {:unknown_state, name}}`; names that aren't a list,
+  `{[:names], {:type, :list}}`; another key, `{[key], :unknown_key}`; a key given twice,
+  `{[key], :duplicate}`; options that aren't a keyword list, `{[], {:type, :keyword}}`.
 
-      if faults == [], do: {:ok, legal}, else: {:error, Fault.sort(faults)}
-    end
-  end
+      iex> rows = [%{"t" => ~U[2026-11-18 12:00:00Z], "v" => 1, "host" => "a"}]
+      iex> sources = %{"services" => {%Macaw.Test.Rows{rows: rows}, nil}}
+      iex> state = %{"host" => %{type: :category, values_from: "services.host"}, "tier" => %{type: :category, values_from: "services.host"}, "open" => %{type: :number}}
+      iex> surface = Macaw.Surface.build!("status", state: state, cells: [{"macaw.table", source: "services"}])
+      iex> {:ok, validated} = Macaw.Surface.validate(surface, Macaw.Registry.new!([Macaw.Builtin]), sources)
+      iex> env = [sources: sources, now: ~U[2026-11-18 12:05:00Z]]
+      iex> Macaw.Surface.legal(validated, env, names: ["host", "open"])
+      {:ok, %{"host" => MapSet.new(["a"])}}
+      iex> Macaw.Surface.legal(validated, env, names: ["nope"])
+      {:error, [{[:names], {:unknown_state, "nope"}}]}
+  """
+  @spec legal(Macaw.Surface.Validated.t(), keyword(), keyword()) ::
+          {:ok, %{String.t() => MapSet.t()}} | {:error, [Fault.t(), ...]}
+  defdelegate legal(validated, env, options), to: Macaw.Surface.Legal
 
   # -- the forms ---------------------------------------------------------------------------
 

@@ -16,6 +16,82 @@ defmodule Macaw.Surface.Legal do
 
   @keys [:sources, :now, :viewer, :timeout, :manager]
 
+  # The states every surface has undeclared, the standard ones and the viewer's
+  # preferences (spec/03 §1.2, §1.7.3): an action may write one, and none declares
+  # `values_from`.
+  @undeclared Macaw.State.standard() ++ Macaw.State.preferences()
+
+  @doc false
+  # `Macaw.Surface.legal/3`: the named `values_from` states' current values, each named
+  # state looked up by name and each `{source, field}` among them read once, so the cost
+  # is the named sources', never the surface's other states'. The env's faults and the
+  # options' come at once.
+  @spec legal(Macaw.Surface.Validated.t(), term(), term()) ::
+          {:ok, %{String.t() => MapSet.t()}} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  def legal(%Macaw.Surface.Validated{state: state}, env, options) do
+    case {env(env), names(state, options)} do
+      {{:ok, env}, {:ok, names}} -> read_named(state, names, env)
+      {env, names} -> {:error, Macaw.Layers.Fault.sort(faults(env) ++ faults(names))}
+    end
+  end
+
+  defp faults({:ok, _value}), do: []
+  defp faults({:error, faults}), do: faults
+
+  # The names the options ask for, each a state of the surface, every state's by default.
+  defp names(state, options) when is_list(options) do
+    if Keyword.keyword?(options) do
+      unknown = for {key, _value} <- options, key != :names, do: {[key], :unknown_key}
+
+      case unknown ++ Macaw.Surface.Env.duplicate_faults(options) ++ known(state, options) do
+        [] -> {:ok, Keyword.get_lazy(options, :names, fn -> Map.keys(state) end)}
+        faults -> {:error, faults}
+      end
+    else
+      {:error, [{[], {:type, :keyword}}]}
+    end
+  end
+
+  defp names(_state, _options), do: {:error, [{[], {:type, :keyword}}]}
+
+  defp known(state, options) do
+    case Keyword.fetch(options, :names) do
+      :error ->
+        []
+
+      {:ok, names} when is_list(names) ->
+        for name <- Enum.uniq(names),
+            not is_map_key(state, name),
+            name not in @undeclared,
+            do: {[:names], {:unknown_state, name}}
+
+      {:ok, _other} ->
+        [{[:names], {:type, :list}}]
+    end
+  end
+
+  defp read_named(state, names, env) do
+    froms =
+      for name <- Enum.uniq(names),
+          {:ok, %{values_from: from}} <- [Map.fetch(state, name)],
+          from != nil do
+        [source, field] = String.split(from, ".")
+        {name, {source, field}}
+      end
+
+    read = read(Enum.map(froms, &elem(&1, 1)), env)
+
+    {legal, faults} =
+      Enum.reduce(froms, {%{}, []}, fn {name, from}, {legal, faults} ->
+        case Map.fetch!(read, from) do
+          {:ok, values} -> {Map.put(legal, name, values), faults}
+          {:error, reason} -> {legal, [{[:state, name, :values_from], reason} | faults]}
+        end
+      end)
+
+    if faults == [], do: {:ok, legal}, else: {:error, Macaw.Layers.Fault.sort(faults)}
+  end
+
   @doc false
   # The env a check reads: `sources:` and `now:` required, `viewer:` (`nil`, anonymous),
   # `timeout:` (5 seconds) and `manager:` (`nil`, none) optional. `{:ok, env}` with the

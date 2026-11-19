@@ -101,6 +101,7 @@ a state source's values_from of the wrong form or beside values is refused as it
 
 **A state value** is checked at each change, and an illegal one is refused while the state keeps its value ([03 §1.7.1](03-state.md#state-values-from)).
 - **`Macaw.Surface.legal/2`,** of a validated surface and an env, reads the current values of every state source declaring `values_from`: `{:ok, legal}`, each such state's values by name as a `MapSet`, a category's by spelling, or `{:error, faults}`, the env's faults, and a state whose values can't be read at `[:state, name, :values_from]`. **Each value is spelled once, when it is read,** so a write's check is a membership test of each value written, at a cost that doesn't grow with the legal values (#413).
+- **`Macaw.Surface.legal/3`,** of a validated surface, an env and `names:`, answers `legal/2`'s values of the named states only (#456), so a host checking one event reads only the states its actions write (`Macaw.State.writes/2`). Each named state declaring `values_from` answers its set as `legal/2` does, each `{source, field}` among them read once; a named state that doesn't declare `values_from`, a standard state ([03 §1.2](03-state.md#state-standard)) or a preference ([03 §1.7.3](03-state.md#state-preferences)) among them, answers no entry and reads nothing; the surface's other states are never looked at, so the cost is the named sources', whatever the surface's size. A name no state has is `{[:names], {:unknown_state, name}}`, names that aren't a list `{[:names], {:type, :list}}`, and another option `{[key], :unknown_key}`, with the env's faults at once. `legal/2` is it with every name.
 - **`Macaw.State.apply/3`'s `legal:`** takes them ([03 §1.5](03-state.md#state-value)), `%{}` by default. A write to a `values_from` state, or each value of a `multi` one's, must be among them: one outside them is `{:not_allowed, value}` at `[:state, name]`, and with none given for the state `{:unchecked, :values_from}` there, so a change that wasn't checked is never applied. `nil` is always legal, so clearing a state needs no check. As for every fault of `apply/3`, nothing is applied. An entry is a set, as `legal/2` reads it, or a list, spelled at each call. A `legal:` that isn't a map is `{[:legal], {:type, :map}}`, and an entry that is neither a set nor a list `{[:legal, name], {:type, :list}}`.
 - **What a host does:** read the legal values when it builds the state and again whenever the source changes, and give them to every `apply/3`. A value restored from persistence or put from an owner is judged by its type and values ([03 §3.2](03-state.md#state-persistence-restore)); the check is the change's.
 
@@ -114,6 +115,10 @@ legal/2 reads a values_from state's current values through its source; apply/3 w
 
 ```test:values-from-manager
 with a manager, check/3 and legal/2 read each {source, field} through distinct/4 once per call, two params or states of one field read once, a field whose schema declares its values read with no call, and over generated rows answer what the direct path answers; a reader's error is {:unavailable, reason}; a manager that is not a reader is a fault at [:manager]; without one, check/3 too reads one field once for several params
+```
+
+```test:values-from-names
+legal/3 with names: answers, for each name, what legal/2 answers for it, a state with no values_from, a standard one or a preference no entry; it reads only the named states' sources, at a cost that doesn't grow with the surface's other values_from states; an unknown name is {[:names], {:unknown_state, name}}, and bad options are faults by key with the env's
 ```
 
 ```test:values-from-set
