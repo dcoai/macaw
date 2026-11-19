@@ -545,6 +545,47 @@ defmodule Macaw.Page do
   @spec surfaces(Macaw.Page.Validated.t()) :: [Macaw.Page.Validated.entry()]
   def surfaces(%Macaw.Page.Validated{surfaces: surfaces}), do: surfaces
 
+  @doc """
+  The page document shown whole, as readable data (spec/06 §1.3): `{:ok, explained}` or
+  every fault at once, by key or by path from the page. It reads no source and validates
+  nothing: what it shows is what the documents say, and what the host supplies.
+
+  `explained` is `to_map/1`'s map with two keys beside `page`:
+
+    * `surfaces`, every surface the page holds by name, its containers' panes among them,
+      each `Macaw.Surface.to_map/1` of it: its cells, state, actions and controls;
+    * `host`, what the host supplies, each part named and marked `host: true`, with
+      `given` whether this env gives it: `sources`, each source the documents bind or the
+      host gives, by name, with `bound` the paths in `explained` that bind it; `values`,
+      each `{:host, key}` initial by key, as `sources` are; `registry`; `auth`, the viewer
+      the host's auth answers; and `callbacks`, `"links.to"` and `"manager"`.
+
+  Only names are read of the host's parts: a source's configuration and credentials, the
+  registry's packages, the viewer, a callback and a host value never appear (macaw_data
+  spec/01 §7). Without its `host` key, `from_map/2` of the page's map and
+  `Macaw.Surface.from_map/2` of each surface's rebuild the page and its surfaces.
+
+  `env` is a keyword list: `surfaces:` as `validate/3` takes it, required; `sources:` and
+  `host:` maps by name, `registry:`, `viewer:`, `manager:` and `links:` as `show/2` and
+  `Macaw.State.new/2` take them, each optional. Its faults: `{[], {:type, :keyword}}`,
+  `{[key], :unknown_key}`, `{[key], :duplicate}`, `{[:surfaces], :required}`, `{:type,
+  :map}` at a map's key, `{:type, :names}` for a map with a key that is no name (never
+  echoed), `{[:registry], {:type, :registry}}`, the `manager:` and `links:` faults
+  `show/2` gives; then a surface the page names that `surfaces:` doesn't hold,
+  `{:unknown_surface, name}` at its `:surface`, and one that isn't a `%Macaw.Surface{}`
+  `{:bad_surface, name}` there.
+
+      iex> {:ok, page} = Macaw.Page.new(name: "home", path: "/", title: "Home", h1: "Home", template: ["site"], regions: %{"main" => ["welcome"]})
+      iex> {:ok, welcome} = Macaw.Surface.build("welcome", cells: [{"macaw.table", source: "orders"}])
+      iex> {:ok, explained} = Macaw.Page.explain(page, surfaces: %{"welcome" => welcome}, sources: %{"orders" => {:configured, "secret"}})
+      iex> explained.host.sources
+      %{"orders" => %{host: true, given: true, bound: [[:surfaces, "welcome", :surface, :cells, "table_orders", :source]]}}
+      iex> Enum.sort(Map.keys(explained))
+      [:host, :page, :surfaces, :version]
+  """
+  @spec explain(t(), keyword()) :: {:ok, map()} | {:error, [Fault.t(), ...]}
+  def explain(%__MODULE__{} = page, env), do: Macaw.Page.Explain.explain(page, env)
+
   # -- the forms ---------------------------------------------------------------------------
 
   @doc "The page as its node: its keys, every name a string, `regions` and `params` only when not empty."

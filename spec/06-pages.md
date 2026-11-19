@@ -95,6 +95,31 @@ a page of a stack and known surfaces validates, each region's surfaces validated
 two mains, no main, a missing h1, an unknown surface, a surface named twice, an unknown or unfillable region and a surface's own faults are faults at their paths from the page, all at once
 ```
 
+### 1.3 The page explained {#pages-page-explain}
+
+**`Macaw.Page.explain/2`,** of a page and an `env`, answers the page document shown whole, as readable data, so a host can show a visitor the declaration that makes a page (#449): `{:ok, explained}` or `{:error, faults}`, every fault at once. It reads no source and validates nothing: it shows what the documents say, and names what the host supplies.
+
+**`explained`** is the page's map form (`to_map/1`, §1.1), `%{version, page}`, with two keys beside it:
+- **`surfaces`,** every surface the page holds, by name, each in its own map form (`Macaw.Surface.to_map/1`, §3.1): its cells, state, actions and controls. Its regions are read in name order, each fill in flow order, and each surface followed depth first by its container cells' panes ([05 §5.1](05-components.md#components-containers)), to the containers' depth; a surface named twice is held once.
+- **`host`,** what the host supplies, **each part named and marked `host: true`**, with `given` whether this `env` gives it:
+  - `sources`, each source the documents bind or the `env` gives, by name, `bound` the paths in `explained` that bind it, in order: a cell's slot or shorthand `source`, a state's `values_from` and a page param's `values_from`. A source bound and not given is shown so, and one given and bound nowhere has `bound: []`;
+  - `values`, each value a state's `{:host, key}` initial reads ([03 §1.1](03-state.md#state-declare)), by key, with `given` and `bound` as a source's;
+  - `registry`, the host's registry ([12 §1.1](12-registry.md#registry-host));
+  - `auth`, the viewer the host's auth answers, `given` when the `env` gives one that isn't `nil`, the anonymous viewer;
+  - `callbacks`, each host callback a render calls, by name: `"links.to"`, a socketless render's href function ([03 §3.3](03-state.md#state-persistence-links)), and `"manager"`, a source manager's reader (§3.5).
+
+**Only names are read of the host's parts.** A source's configuration and credentials, the registry's packages, the viewer, a callback and a host value never appear in `explained` ([macaw_data 01 §7](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-credentials)): a page names a source, and the host maps the name to its configuration. **Without its `host` key it rebuilds the page:** `from_map/2` of `%{version, page}` answers the page, and `Macaw.Surface.from_map/2` of each of `surfaces` the surface, equal to the ones explained.
+
+Its `env` is a keyword list: `surfaces:`, as `validate/3` takes it, required; `sources:`, the host's sources by name as `validate/3` takes them, and `host:`, the host's values by key as `Macaw.State.new/2` takes them; `registry:`, `viewer:`, `manager:` and `links:` as `Macaw.Surface.show/2` takes them; each but `surfaces:` optional. **Its faults:** an `env` that isn't a keyword list is `{[], {:type, :keyword}}`, a key it doesn't take `{[key], :unknown_key}`, one given twice `{[key], :duplicate}`, `surfaces:` missing `{[:surfaces], :required}`, a `surfaces:`, `sources:` or `host:` that isn't a map `{[key], {:type, :map}}`, a `sources:` or `host:` with a key that is no name `{[key], {:type, :names}}`, never echoing it, a `registry:` that isn't one `{[:registry], {:type, :registry}}`, and the `manager:` and `links:` faults `show/2` gives (§3.7); with a bad `env`, nothing of the page is read. Then a surface the page names that `surfaces:` doesn't hold is `{:unknown_surface, name}` at its `:surface` (`[:regions, region, i, :surface]`, a pane's `[…, :cells, cell, :panes, j, :surface]`), and one that isn't a `%Macaw.Surface{}` `{:bad_surface, name}` there, never echoing it.
+
+```test:page-explain
+a page and its surfaces, panes among them, explained and stripped of the host key, rebuild through from_map/2 equal to the page and each surface, over generated pages; a bad env is a fault by key with nothing read, and a surface the page names but the env doesn't hold is a fault at its path
+```
+
+```test:page-explain-host
+each source a document binds or the host gives, each host value key, the registry, auth and each callback is named and marked host: true with whether it is given and where it is bound; no source's configuration, credential, viewer, callback or host value appears in the explained document, over generated configs
+```
+
 ## 2. Templates and layers {#pages-templates}
 
 A **template** is a registered, named arrangement of regions, with its options declared as parameters ([05](05-components.md#components-parameters)), a landmark role per region and, per region, a default collapse behavior and a breakpoint. **Layers** stack on it, through macaw_layers' fragment kernel ([macaw_layers 02](https://github.com/dcoai/macaw_layers/blob/main/spec/02-fragments.md#documents-fragments)), never a second stacker:
