@@ -11,10 +11,16 @@ defmodule Macaw.Surface.Judged do
   # judged them before: the chrome judges the heading level; the readers need the ceiling
   # and judge every value fetching reads; the cells judge what a cell's context reads, the
   # values and the panes. The readers and the cells resolve the state, so a state they
-  # can't render at is their fault; the chrome reads none.
+  # can't render at is their fault; the chrome reads it for the viewer's theme alone, and a
+  # state it can't resolve is no fault of its own: it renders with no theme class.
+  #
+  # The viewer's `theme` preference is resolved once a state is (`Macaw.Surface.Theme`):
+  # `theme` the registry's theme it names, put into the env as `:theme` so every cell's
+  # context carries it, or `nil` unset or unknown, and `theme_faults` its one fault, an
+  # unknown name, which falls back to the env's own theme.
 
   alias Macaw.State
-  alias Macaw.Surface.{Cells, Env, Validated}
+  alias Macaw.Surface.{Cells, Env, Theme, Validated}
 
   # Fetching's defaults and rendering's, which share the sizes.
   @defaults [
@@ -32,7 +38,18 @@ defmodule Macaw.Surface.Judged do
   def defaults, do: @defaults
 
   @enforce_keys [:env, :level, :chrome, :readers, :cells]
-  defstruct [:env, :level, :state, :chrome, :readers, :cells, cell_faults: [], resolved: :unread]
+  defstruct [
+    :env,
+    :level,
+    :state,
+    :chrome,
+    :readers,
+    :cells,
+    :theme,
+    cell_faults: [],
+    theme_faults: [],
+    resolved: :unread
+  ]
 
   @type judgment :: :ok | {:error, [Macaw.Layers.Fault.t(), ...]}
   @type t :: %__MODULE__{
@@ -42,7 +59,9 @@ defmodule Macaw.Surface.Judged do
           chrome: judgment() | nil,
           readers: judgment() | nil,
           cells: judgment() | nil,
+          theme: Macaw.Layers.Theme.t() | nil,
           cell_faults: [Macaw.Layers.Fault.t()],
+          theme_faults: [Macaw.Layers.Fault.t()],
           resolved: {:ok, State.t()} | {:error, [Macaw.Layers.Fault.t(), ...]} | :unread
         }
 
@@ -74,18 +93,19 @@ defmodule Macaw.Surface.Judged do
       )
 
     resolved =
-      if (:readers in wanted and readers == []) or (:cells in wanted and cells == []),
-        do: State.resolve(validated, Keyword.get(env, :state)),
-        else: :unread
+      if (:readers in wanted and readers == []) or (:cells in wanted and cells == []) or
+           (:chrome in wanted and duplicates == []),
+         do: State.resolve(validated, Keyword.get(env, :state)),
+         else: :unread
 
-    {env, level, state} =
+    {env, level, state, {theme, theme_faults}} =
       case resolved do
         {:ok, state} ->
           {env, level} = Cells.context_env(validated, env, state)
-          {env, level, state}
+          {env, level, state, Theme.chosen(validated, state.values)}
 
         _other ->
-          {env, nil, nil}
+          {env, nil, nil, {nil, []}}
       end
 
     %__MODULE__{
@@ -95,7 +115,9 @@ defmodule Macaw.Surface.Judged do
       chrome: if(:chrome in wanted, do: judgment(chrome, :ok)),
       readers: if(:readers in wanted, do: judgment(readers, resolved)),
       cells: if(:cells in wanted, do: judgment(cells, resolved)),
+      theme: theme,
       cell_faults: cells,
+      theme_faults: theme_faults,
       resolved: resolved
     }
   end

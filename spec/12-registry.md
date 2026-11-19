@@ -31,6 +31,11 @@ A host enables what pages may name, by package. **The package side is `macaw_com
   ```test:registry-templates
   a registry holds its packages' templates and layers by name, closed to unlisted packages, looked up by either spelling; a member that doesn't build, a name two share, a layer on an unknown template and a print naming no layer on its template are faults at once
   ```
+- **Themes** ([11](11-themes.md#themes-runtime)): `new/2` and `new!/2` take `themes:`, the `%Macaw.Layers.Theme{}` values the host adds, and `from_config/1` reads them from the configuration. The registry holds the built-in themes, `"default"`, `"dark"`, `"color_safe"` and `"print"`, and those, and nothing else: closed by default, so the viewer's `theme` preference names a theme the host offers or none ([06 §3.6.1](06-pages.md#pages-surface-theme)). A theme's name is lower-case words, so its class and stylesheet can't be broken out of: an entry that isn't a theme is `{:type, :theme}` at `[:themes, i]`, a name that isn't words `{:type, :word}` at `[:themes, i, :name]`, a name two themes share, a built-in's among them, `{:duplicate_theme, name}` at `[:themes]`, and themes that aren't a list `{[:themes], {:type, :list}}`. `theme(registry, name)` answers `{:ok, theme}` or `:error` by spelling, no atom made, and `themes/1` lists `{name, theme}` in name order.
+
+  ```test:registry-themes
+  a registry holds the built-in themes and the host's by name, closed to any other, looked up by either spelling, and from_config reads them; a theme that isn't one, a name that isn't words and a name two share are faults at once
+  ```
 - **Hooks:** `hooks/1` is `Macaw.Component.Package.hooks/1` over the registry's packages, from which a host or `macaw_live` generates the module that registers them.
 
 ```test:registry-build

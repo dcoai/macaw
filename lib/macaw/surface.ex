@@ -883,6 +883,38 @@ defmodule Macaw.Surface do
   defp mode(%{transport_pid: nil}), do: :socketless
 
   @doc """
+  The theme a render of `env` applies (spec/06 §3.6, spec/03 §1.7.3): `{:ok, %{theme:,
+  class:, stylesheet:, faults:}}`. With the viewer's `theme` preference set to a name the
+  registry the surface was validated against holds (`Macaw.Registry.theme/2`), `theme` is
+  that theme, the one every cell's context carries whatever `theme:` the env gives, and
+  `class` its class, `"mw-theme-<name>"`, which the surface's `div` carries beside
+  `mw-surface`. Unset, `theme` is the env's `theme:`, else `Macaw.Layers.Theme.default/0`,
+  and `class` is `nil`: the render is what it always was. `stylesheet` is `{path, css}`, the
+  theme's rule (`Macaw.Layers.Theme.Sheet.rule/1`) at its content address, which the
+  host serves from `'self'` and the page links.
+
+  A preference naming no theme the registry holds is a fault, and the render falls back as
+  if it were unset: `faults` is `[{[:state, "theme"], {:unknown_theme, name}}]`, `[]`
+  otherwise. The state is `env`'s `state:` as the cells read it, so a live render of a new
+  state applies its theme, and so does one restored from a URL with no socket.
+
+  Its own faults, never a raise: a `theme:` a cell's context refuses, at `[:theme]`, any key
+  given twice, `{[key], :duplicate}`, a state it can't render at, as `cells/3`'s, a theme's
+  name its stylesheet can't hold, `{[:theme, :name], {:type, :word}}`, and `{[], {:type,
+  :keyword}}` for an `env` that isn't a keyword list.
+  """
+  @spec theme(Macaw.Surface.Validated.t(), keyword()) ::
+          {:ok,
+           %{
+             theme: Macaw.Layers.Theme.t(),
+             class: String.t() | nil,
+             stylesheet: {String.t(), String.t()},
+             faults: [Fault.t()]
+           }}
+          | {:error, [Fault.t(), ...]}
+  defdelegate theme(validated, env), to: Macaw.Surface.Theme, as: :applied
+
+  @doc """
   The stylesheet a validated surface's layout places its cells by, and its path, its content
   address: `{path, css}`, for the host to serve from `'self'` (spec/06 §3.3). The grid's,
   the stack's and the flow's are each one sheet; an areas layout's is its template's.

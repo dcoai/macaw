@@ -17,13 +17,26 @@ defmodule Macaw.Registry do
   `__template__/0` is a template and one answering `__layer__/0` a layer, each built as
   the registry is, so a template that doesn't build fails the boot. So are presets (spec/07
   §1): a member answering `__preset__/0` is a preset, a fragment of one component's settings.
+
+  Themes (spec/12 §1.1, spec/11 §1) are closed the same way: a registry holds the built-in
+  themes (`"default"`, `"dark"`, `"color_safe"` and `"print"`) and the ones `themes:` lists,
+  each a `%Macaw.Layers.Theme{}`, by name, and nothing else. A surface's `theme` preference
+  renders in the theme of its name here.
   """
 
   alias Macaw.Component.Package
-  alias Macaw.Layers.{Fault, Names}
+  alias Macaw.Layers.{Color, Fault, Names, Theme}
 
   @enforce_keys [:packages, :components, :layouts]
-  defstruct [:packages, :components, :layouts, templates: %{}, layers: %{}, presets: %{}]
+  defstruct [
+    :packages,
+    :components,
+    :layouts,
+    templates: %{},
+    layers: %{},
+    presets: %{},
+    themes: %{}
+  ]
 
   @type t :: %__MODULE__{
           packages: [module()],
@@ -31,7 +44,8 @@ defmodule Macaw.Registry do
           layouts: %{String.t() => module()},
           templates: %{String.t() => Macaw.Template.t()},
           layers: %{String.t() => Macaw.Template.Layer.t()},
-          presets: %{String.t() => Macaw.Preset.t()}
+          presets: %{String.t() => Macaw.Preset.t()},
+          themes: %{String.t() => Theme.t()}
         }
 
   @doc """
@@ -53,11 +67,19 @@ defmodule Macaw.Registry do
   two presets share is `{:duplicate_preset, name, [{module, package}, …]}`, and a preset of
   a component no listed package provides `{:unknown_component, name}` at `[package, module,
   :component]`.
+
+  `themes:` the themes the host adds to the built-in ones, each a `%Macaw.Layers.Theme{}`
+  whose name is lower-case words, so its class and its stylesheet can't be broken out of:
+  one that isn't a theme is `{:type, :theme}` at `[:themes, i]`, one whose name isn't
+  words `{:type, :word}` at `[:themes, i, :name]`, and a name two of them share, or one
+  shares with a built-in, `{:duplicate_theme, name}` at `[:themes]`. Themes that aren't a
+  list are `{[:themes], {:type, :list}}`.
   """
   @spec new([module()], keyword()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
   def new(packages, opts \\ []) when is_list(packages) and is_list(opts) do
     packages = Enum.uniq(packages)
     {layouts, layout_faults} = build_layouts(Keyword.get(opts, :layouts, []))
+    {themes, theme_faults} = build_themes(Keyword.get(opts, :themes, []))
 
     # Each package's entries and faults in package order, gathered in one pass.
     {entries, faults} =
@@ -86,7 +108,9 @@ defmodule Macaw.Registry do
           not Map.has_key?(components, preset.component),
           do: {[package, module, :component], {:unknown_component, preset.component}}
 
-    case Fault.sort(faults ++ duplicates ++ layout_faults ++ template_faults ++ unknown_component) do
+    all = faults ++ duplicates ++ layout_faults ++ theme_faults ++ template_faults
+
+    case Fault.sort(all ++ unknown_component) do
       [] ->
         {:ok,
          %__MODULE__{
@@ -95,7 +119,8 @@ defmodule Macaw.Registry do
            layouts: layouts,
            templates: templates,
            layers: layers,
-           presets: for({:preset, p, _m, _pkg} <- presets, into: %{}, do: {p.name, p})
+           presets: for({:preset, p, _m, _pkg} <- presets, into: %{}, do: {p.name, p}),
+           themes: themes
          }}
 
       all ->
@@ -117,6 +142,37 @@ defmodule Macaw.Registry do
   end
 
   defp build_layouts(other), do: {%{}, [{[:layouts], {:not_a_list, other}}]}
+
+  # The built-in themes, by name: what every registry holds.
+  @builtin_themes ~w(default dark color_safe print)
+
+  # The built-in themes and the host's, by name: every entry a theme of a word's name,
+  # every name once.
+  defp build_themes(added) when is_list(added) do
+    judged =
+      added
+      |> Enum.with_index()
+      |> Enum.map(fn
+        {%Theme{name: name} = theme, i} ->
+          if is_binary(name) and Color.name?(name),
+            do: {:ok, theme},
+            else: {:error, {[:themes, i, :name], {:type, :word}}}
+
+        {_other, i} ->
+          {:error, {[:themes, i], {:type, :theme}}}
+      end)
+
+    themes =
+      for(name <- @builtin_themes, do: Theme.builtin(name)) ++ for({:ok, t} <- judged, do: t)
+
+    duplicates =
+      for {name, [_, _ | _]} <- Enum.group_by(themes, & &1.name),
+          do: {[:themes], {:duplicate_theme, name}}
+
+    {Map.new(themes, &{&1.name, &1}), for({:error, fault} <- judged, do: fault) ++ duplicates}
+  end
+
+  defp build_themes(_other), do: {%{}, [{[:themes], {:type, :list}}]}
 
   # A layout exports every callback of `Macaw.Layout`.
   defp layout?(module) do
@@ -141,7 +197,8 @@ defmodule Macaw.Registry do
 
   @doc """
   The registry a configuration names (spec/12 §1.1): `packages:`, `Macaw.Builtin` first and
-  always, and `layouts:`: `{:ok, registry}` or every fault, as `new/2` gives them. It reads
+  always, `layouts:` and `themes:`: `{:ok, registry}` or every fault, as `new/2` gives
+  them. It reads
   only the keyword list it is given. A host keeps its configuration where it keeps its own,
   and builds its registry from it once, at boot, with `from_config!/1`:
 
@@ -153,7 +210,11 @@ defmodule Macaw.Registry do
   @spec from_config(keyword()) :: {:ok, t()} | {:error, [Fault.t(), ...]}
   def from_config(config) when is_list(config) do
     packages = [Macaw.Builtin | List.wrap(Keyword.get(config, :packages, []))]
-    new(packages, layouts: Keyword.get(config, :layouts, []))
+
+    new(packages,
+      layouts: Keyword.get(config, :layouts, []),
+      themes: Keyword.get(config, :themes, [])
+    )
   end
 
   @doc "`from_config/1`, or an `ArgumentError` with every fault: a host's boot."
@@ -208,6 +269,21 @@ defmodule Macaw.Registry do
   @doc "Every preset, `{name, preset}`, in name order."
   @spec presets(t()) :: [{String.t(), Macaw.Preset.t()}]
   def presets(%__MODULE__{presets: presets}), do: Enum.sort(presets)
+
+  @doc """
+  A theme by name, a string or an atom read as its spelling: `{:ok, theme}` or `:error`
+  (spec/12 §1.1). A registry holds the built-in themes and the host's `themes:`.
+
+      iex> {:ok, theme} = Macaw.Registry.theme(Macaw.Registry.from_config!([]), :dark)
+      iex> theme.name
+      "dark"
+  """
+  @spec theme(t(), String.t() | atom()) :: {:ok, Theme.t()} | :error
+  def theme(%__MODULE__{themes: themes}, name), do: by_name(themes, name)
+
+  @doc "Every theme, `{name, theme}`, in name order."
+  @spec themes(t()) :: [{String.t(), Theme.t()}]
+  def themes(%__MODULE__{themes: themes}), do: Enum.sort(themes)
 
   @doc "Every template, `{name, template}`, in name order."
   @spec templates(t()) :: [{String.t(), Macaw.Template.t()}]

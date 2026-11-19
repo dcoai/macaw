@@ -666,6 +666,25 @@ validation prepares each cell, keeping the data, and a render with the env's def
 every built-in cell's context, at its defaults and at its kit fixture's settings, under generated modes, themes, heading levels, sizes, links, preferences and selections, is the one Context.new judges from the same parts; building 100 cells judges the env's context once and no cell's again, at a bounded cost
 ```
 
+#### 3.6.1 The viewer's theme {#pages-surface-theme}
+
+**A render applies the viewer's `theme` preference** ([03 §1.7.3](03-state.md#state-preferences)). Set, the theme is the one of its name among the themes of the registry the surface was validated against (`Macaw.Registry.theme/2`, [12 §1.1](12-registry.md#registry-host)), which the validated surface holds, so a render needs no registry in hand:
+- **every cell's context** carries it as `theme`, whatever `theme:` the env gives, and a cell prepares again in it as for any theme it is handed (§3.6);
+- **the surface's `div`** carries its class beside `mw-surface`, `class="mw-surface mw-theme-<name>"` with `_` as `-`, so the theme's custom properties scope every cell ([macaw_layers 04 §6](https://github.com/dcoai/macaw_layers/blob/main/spec/04-themes.md#themes-delivery));
+- **`Macaw.Surface.theme/2`** of the validated surface and `render/3`'s `env` answers what a render applies: `{:ok, %{theme:, class:, stylesheet:, faults:}}`, `stylesheet` the theme's rule, as macaw_layers compiles it, and its content address, `{path, css}`, which the host serves from `'self'` and the page links ([10 §1](10-web.md#web-csp)).
+
+The state is the env's `state:` as the cells read it, so a live render of a new state applies its theme, and so does a render with no socket of a state restored from the URL ([03 §3.2](03-state.md#state-persistence-restore)).
+
+**Unset, a render is what it always was,** byte for byte: the env's `theme:`, else `Macaw.Layers.Theme.default/0`, in every context, no theme class, and `class: nil`. **A name the registry doesn't hold is a fault,** `{[:state, "theme"], {:unknown_theme, name}}` in `theme/2`'s `faults`, and the render falls back as if it were unset. The preference is judged a name when it is written; which themes there are is the host's registry's, so only a render can tell. `theme/2`'s own faults, never a raise: a `theme:` a cell's context refuses, at `[:theme]`, any key given twice, `{[key], :duplicate}`, a state it can't render at, as `cells/3`'s, a theme's name its stylesheet can't hold, `{[:theme, :name], {:type, :word}}`, and `{[], {:type, :keyword}}` for an `env` that isn't a keyword list. `chrome/2` reads the state for the class alone: a state it can't resolve is no fault of its own, and it renders no class.
+
+```test:render-theme-unset
+with no theme chosen a render, its cells and its chrome are what a render with no state renders, byte for byte, in the env's theme or the default and with no class, and theme/2 answers that theme with no class
+```
+
+```test:render-theme-unknown
+a theme the registry doesn't hold is theme/2's fault and the render falls back to the env's theme, else the default, as if unset; theme/2's own faults are by key, never a raise
+```
+
 ### 3.7 One call {#pages-surface-show}
 
 **`Macaw.Surface.show/2`** validates, fetches and renders a surface in one call: `{:ok, html}`, a `Phoenix.HTML` safe value, or `{:error, faults}`, the faults `validate/3` gives, unchanged. Its first argument is a `%Macaw.Surface{}`, `{:ok, surface}` or `{:error, faults}` (a pipe from `new/1` or `build/2`, whose faults it answers as they are), or the attrs `new/1` takes. Its `env` is `fetch/2`'s and `render/3`'s, with the defaults a host would otherwise restate on every call:

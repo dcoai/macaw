@@ -243,11 +243,15 @@ defmodule Macaw.Surface.Cells do
   # The env every cell's context is built from, the link builder of the resolved state put
   # in, and the cells' heading level: one below the surface's title when it has one. `env`
   # holds its defaults filled in already (`Macaw.Surface.Judged`), which calls this once.
+  # The viewer's theme (`Macaw.Surface.Theme.chosen/2`), when one is chosen, is the theme
+  # every cell renders in, whatever `theme:` the env gave; with none, the env's stands.
   @spec context_env(Validated.t(), keyword(), State.t()) :: {keyword(), pos_integer()}
   def context_env(validated, env, state) do
+    {chosen, _faults} = Macaw.Surface.Theme.chosen(validated, state.values)
     env = Keyword.put(env, :link, link(state, env))
     # The viewer's preferences reach every cell's context (spec/03 §1.7.3).
     env = Keyword.put(env, :preferences, Macaw.State.Preferences.context(state.values))
+    env = if chosen, do: Keyword.put(env, :theme, chosen), else: env
 
     {env, level(validated, env[:heading_level])}
   end
@@ -392,7 +396,7 @@ defmodule Macaw.Surface.Cells do
   # The chrome from an env judged already (`render/2`'s, #412).
   @spec judged_chrome(Validated.t(), Judged.t()) ::
           {:ok, Macaw.Surface.chrome()} | {:error, [Macaw.Layers.Fault.t(), ...]}
-  def judged_chrome(validated, %Judged{chrome: :ok, env: env}) do
+  def judged_chrome(validated, %Judged{chrome: :ok, env: env} = judged) do
     surface = validated.surface
     {layout, options} = validated.layout
     level = env[:heading_level]
@@ -403,7 +407,7 @@ defmodule Macaw.Surface.Cells do
        open:
          {:safe,
           [
-            ~s(<div class="mw-surface" id="#{surface.name}">),
+            ~s(<div class="#{surface_class(judged.theme)}" id="#{surface.name}">),
             title,
             ~s(<div class="#{layout.container(options)}">)
           ]},
@@ -412,6 +416,11 @@ defmodule Macaw.Surface.Cells do
   end
 
   def judged_chrome(_validated, %Judged{chrome: {:error, faults}}), do: {:error, faults}
+
+  # The surface's classes: the viewer's theme's class beside `mw-surface` when one is
+  # chosen (spec/11 §1), so its custom properties scope every cell; none chosen, as always.
+  defp surface_class(nil), do: "mw-surface"
+  defp surface_class(theme), do: "mw-surface " <> Macaw.Surface.Theme.class(theme)
 
   defp title(text, level),
     do: [~s(<h#{level} class="mw-surface-title">), escape(text), "</h#{level}>"]

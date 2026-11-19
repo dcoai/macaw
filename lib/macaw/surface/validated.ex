@@ -47,6 +47,9 @@ defmodule Macaw.Surface.Validated do
   `prepared`, what its component's `prepare/2` built for the placement with what it was
   built from. So a render rebuilds none of them per call.
 
+  `themes` is the host's registry's themes by name (spec/12 §1.1), so a render resolves the
+  viewer's `theme` preference (spec/03 §1.7.3) with no registry in hand.
+
   Rendering takes only a validated surface, so nothing renders that hasn't passed.
   """
 
@@ -83,7 +86,8 @@ defmodule Macaw.Surface.Validated do
     :identities,
     :events,
     :rendering,
-    exports: %{}
+    exports: %{},
+    themes: %{}
   ]
 
   @type rendering :: %{
@@ -125,7 +129,8 @@ defmodule Macaw.Surface.Validated do
           identities: %{String.t() => %{String.t() => [String.t(), ...]}},
           events: %{String.t() => map()},
           rendering: %{String.t() => rendering()},
-          exports: %{String.t() => String.t()}
+          exports: %{String.t() => String.t()},
+          themes: %{String.t() => Macaw.Layers.Theme.t()}
         }
 
   @doc false
@@ -212,7 +217,8 @@ defmodule Macaw.Surface.Validated do
           identities: identities,
           events: Macaw.State.Wire.cells(surface.name, cells),
           rendering: rendering(surface, cells, layout),
-          exports: exports
+          exports: exports,
+          themes: registry.themes
         })
 
       all ->
