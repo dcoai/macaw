@@ -15,9 +15,10 @@ defmodule Macaw.Surface.Cell do
     * `place`, where it sits, as its surface's layout reads it: `%{x, y, w, h}` on the
       grid (spec/06 §3.3);
     * `actions`, what its component's events do: a list, each `%{on: event, set: state,
-      value: {:event, path}}` (spec/03 §1.3) or `%{on: event, navigate: page, params:
-      %{name => value}}` (spec/06 §5); `nil`, the default, for its component's default
-      actions, and `[]` for none;
+      value: {:event, path}}` (spec/03 §1.3), `%{on: event, reset: target}`, the states it
+      takes back to where the page started, `:view`, `:page` or a list of names (spec/03
+      §1.3), or `%{on: event, navigate: page, params: %{name => value}}` (spec/06 §5);
+      `nil`, the default, for its component's default actions, and `[]` for none;
     * `exports`, its own state it makes public (spec/03 §5.1): a map of an export's name
       to one of its parameters, whose per-cell state `<cell>.<param>` the surface exports
       under that name; `%{}` by default;
@@ -51,11 +52,12 @@ defmodule Macaw.Surface.Cell do
   @type place :: term()
   @typedoc """
   An action: the event it runs on, and either the state it sets and from what (spec/03
-  §1.3), or the page it navigates to and its params, each an event path or a literal
-  (spec/06 §5).
+  §1.3), the states it resets (spec/03 §1.3), or the page it navigates to and its
+  params, each an event path or a literal (spec/06 §5).
   """
   @type action ::
           %{on: String.t(), set: String.t(), value: {:event, atom() | list()}}
+          | %{on: String.t(), reset: :view | :page | [String.t(), ...]}
           | %{on: String.t(), navigate: String.t(), params: %{String.t() => term()}}
 
   @type slot :: %{
@@ -97,6 +99,7 @@ defmodule Macaw.Surface.Cell do
   @pane_keys [:name, :label, :surface]
   @action_keys [:on, :set, :value]
   @navigate_keys [:navigate, :params]
+  @reset_keys [:on, :reset]
   @slot_keys [:source, :fields, :params]
   @doc "A cell's keys, in order."
   @spec keys() :: [atom(), ...]
@@ -321,7 +324,8 @@ defmodule Macaw.Surface.Cell do
 
   # A `navigate` action (spec/06 §5): the page it goes to, and its params, each an event
   # path or a literal; whether the target declares them is the page's validation.
-  defp action(%{navigate: _} = action, path) when not is_struct(action) do
+  defp action(%{navigate: _} = action, path)
+       when not is_struct(action) and not is_map_key(action, :reset) do
     unknown =
       for key <- Map.keys(action),
           key not in @navigate_keys,
@@ -339,6 +343,31 @@ defmodule Macaw.Surface.Cell do
 
     case unknown ++ both ++ o ++ t ++ p do
       [] -> {%{on: on, navigate: to, params: params}, []}
+      faults -> {nil, faults}
+    end
+  end
+
+  # A `reset` action (spec/03 §1.3): the states it takes back to their initial values,
+  # `:view`, `:page` or a list of names; whether the names are the surface's states, and
+  # of a scope a reset may take back, is validation's.
+  defp action(%{reset: _} = action, path) when not is_struct(action) do
+    unknown =
+      for key <- Map.keys(action),
+          key not in @reset_keys,
+          key not in @action_keys,
+          key not in @navigate_keys,
+          do: {path ++ [key], :unknown_key}
+
+    other =
+      if Enum.any?([:set, :value, :navigate, :params], &Map.has_key?(action, &1)),
+        do: [{path ++ [:reset], :one_effect}],
+        else: []
+
+    {on, o} = action_name(Map.fetch(action, :on), path ++ [:on])
+    {target, t} = reset_target(Map.fetch!(action, :reset), path ++ [:reset])
+
+    case unknown ++ other ++ o ++ t do
+      [] -> {%{on: on, reset: target}, []}
       faults -> {nil, faults}
     end
   end
@@ -369,6 +398,32 @@ defmodule Macaw.Surface.Cell do
   end
 
   defp action(_other, path), do: {nil, [{path, {:type, :action}}]}
+
+  # A reset's target: the view, the page's view, or the named states, each a name read as
+  # its spelling, at least one and each once.
+  defp reset_target(word, _path) when word in [:view, "view"], do: {:view, []}
+  defp reset_target(word, _path) when word in [:page, "page"], do: {:page, []}
+
+  defp reset_target([_ | _] = names, path) do
+    {spelled, faults} =
+      names
+      |> Enum.with_index()
+      |> Enum.reduce({[], []}, fn {given, i}, {spelled, faults} ->
+        case Names.name(given) do
+          name when is_binary(name) and name != "" ->
+            if name in spelled,
+              do: {spelled, faults ++ [{path ++ [i], {:duplicate, name}}]},
+              else: {spelled ++ [name], faults}
+
+          _other ->
+            {spelled, faults ++ [{path ++ [i], {:type, :name}}]}
+        end
+      end)
+
+    {spelled, faults}
+  end
+
+  defp reset_target(_other, path), do: {nil, [{path, {:type, :reset}}]}
 
   defp navigate_params(%{} = params, path) when not is_struct(params) do
     Enum.reduce(params, {%{}, []}, fn {given, value}, {acc, faults} ->

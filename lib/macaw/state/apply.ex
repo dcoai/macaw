@@ -1,13 +1,13 @@
 defmodule Macaw.State.Apply do
   @moduledoc false
   # Applying an event to a surface's state and what a change makes stale (spec/03 §1.2,
-  # §1.3, §1.5): the standard writes, then the cell's `set` actions in order, every write
-  # judged, all or nothing; no clock is read.
+  # §1.3, §1.5): the standard writes, then the cell's `set` and `reset` actions in order,
+  # every write judged, all or nothing; no clock is read.
 
   alias Macaw.Data.Event
   alias Macaw.Layers.Fault
   alias Macaw.State
-  alias Macaw.State.{Bound, Preferences, Selection, Source}
+  alias Macaw.State.{Bound, Preferences, Reset, Selection, Source}
 
   @scopes Source.scopes() -- [:local]
 
@@ -75,21 +75,20 @@ defmodule Macaw.State.Apply do
   def apply(%State{} = state, %Event{} = event, scopes, legal \\ %{}) do
     with {:ok, cell} <- cell(state, event) do
       writes =
-        for {name, _value} = write <- standard(state, cell, event) ++ actions(cell, event),
+        for {_kind, name, _value} = write <-
+              standard(state, cell, event) ++ actions(state, cell, event, legal),
             scope(state, name) in scopes,
             do: write
 
-      {values, faults} =
-        Enum.reduce(writes, {state.values, []}, fn {name, value}, {values, faults} ->
-          with {:ok, judged} <- judge(state, name, value),
-               :ok <- legal(state, name, judged, legal) do
-            {Map.put(values, name, judged), faults}
-          else
-            {:error, reason} -> {values, faults ++ [{[:state, name], reason}]}
-          end
-        end)
+      {values, faults} = Enum.reduce(writes, {state.values, []}, &write(state, legal, &1, &2))
 
-      changed = for {name, value} <- values, Map.fetch!(state.values, name) != value, do: name
+      # Only a written state can change, so the changed names are read from the writes.
+      changed =
+        for {_kind, name, _value} <- writes,
+            Map.fetch!(state.values, name) != Map.fetch!(values, name),
+            uniq: true,
+            do: name
+
       changed = Enum.sort(changed)
 
       case Fault.sort(faults ++ Bound.param_faults(state.params, values, changed)) do
@@ -99,20 +98,36 @@ defmodule Macaw.State.Apply do
     end
   end
 
-  @doc false
-  # The names an event's actions set, in declared order, each once, read from its cell's
-  # entry by instance id, so the cost is the cell's actions, never a walk of every cell.
-  # Nothing is applied and the event's values are never read. The standard writes aren't
-  # actions and aren't among them.
-  @spec writes(State.t(), Event.t()) :: {:ok, [String.t()]} | {:error, [Fault.t(), ...]}
-  def writes(%State{} = state, %Event{} = event) do
-    with {:ok, cell} <- cell(state, event) do
-      {:ok, cell.actions |> Enum.flat_map(&set(&1, event.name)) |> Enum.uniq()}
+  # A set's value is judged as the state's and checked against its legal values; a
+  # reset's is its initial, judged when the state was built, or its fallback, already
+  # checked (spec/03 §1.3).
+  defp write(state, legal, {:set, name, value}, {values, faults}) do
+    with {:ok, judged} <- judge(state, name, value),
+         :ok <- legal(state, name, judged, legal) do
+      {Map.put(values, name, judged), faults}
+    else
+      {:error, reason} -> {values, faults ++ [{[:state, name], reason}]}
     end
   end
 
-  defp set(%{on: on, set: name}, on), do: [name]
-  defp set(_action, _name), do: []
+  defp write(_state, _legal, {:reset, name, value}, {values, faults}),
+    do: {Map.put(values, name, value), faults}
+
+  @doc false
+  # The names an event's actions set or reset, in declared order, each once, read from
+  # its cell's entry by instance id, so the cost is the cell's actions and the states they
+  # reset, never a walk of every cell. Nothing is applied and the event's values are never
+  # read. The standard writes aren't actions and aren't among them.
+  @spec writes(State.t(), Event.t()) :: {:ok, [String.t()]} | {:error, [Fault.t(), ...]}
+  def writes(%State{} = state, %Event{} = event) do
+    with {:ok, cell} <- cell(state, event) do
+      {:ok, cell.actions |> Enum.flat_map(&set(state, &1, event.name)) |> Enum.uniq()}
+    end
+  end
+
+  defp set(_state, %{on: on, set: name}, on), do: [name]
+  defp set(state, %{on: on, reset: target}, on), do: Reset.targets(state, target)
+  defp set(_state, _action, _name), do: []
 
   # A state's legal values as a set of spellings: a set as given, a list spelled into one.
   defp set({name, values}) when is_list(values),
@@ -223,17 +238,22 @@ defmodule Macaw.State.Apply do
   # The standard writes (spec/03 §1.2), by the rule the wire reads values by. A `"reset"`
   # from a component writing `window` is the window's reset, an event of its own: the
   # window goes back to its initial value, whatever the event carries (§1.7.4).
+  # It is the one-state case of the `reset` action (§1.3).
   defp standard(state, %{writes: writes}, %Event{name: "reset", identity: nil})
        when is_list(writes) do
     if "window" in writes,
-      do: [{"window", Map.fetch!(state.initial, "window")}],
+      do:
+        for(
+          {name, value} <- elem(Reset.values(state, ["window"], %{}), 0),
+          do: {:reset, name, value}
+        ),
       else: []
   end
 
   defp standard(_state, cell, %Event{identity: identity, value: value}) do
     case write_kind(cell.writes, identity, value) do
-      "selection" -> [{"selection", identity}]
-      "window" -> [{"window", value}]
+      "selection" -> [{:set, "selection", identity}]
+      "window" -> [{:set, "window", value}]
       nil -> []
     end
   end
@@ -251,12 +271,24 @@ defmodule Macaw.State.Apply do
     end
   end
 
-  # The cell's actions on the event, in their declared order, each reading only its path.
-  defp actions(cell, event) do
-    for %{on: on, set: set, value: {:event, path}} <- cell.actions,
+  # The cell's actions on the event, in their declared order: a set reads only its path,
+  # and a reset writes each state it takes back at its reset value (spec/03 §1.3).
+  defp actions(state, cell, event, legal) do
+    for %{on: on} = action <- cell.actions,
         on == event.name,
-        do: {set, read(event, path)}
+        write <- action(state, action, event, legal),
+        do: write
   end
+
+  defp action(_state, %{set: set, value: {:event, path}}, event, _legal),
+    do: [{:set, set, read(event, path)}]
+
+  defp action(state, %{reset: target}, _event, legal) do
+    {values, _dropped} = Reset.values(state, Reset.targets(state, target), legal)
+    for {name, value} <- values, do: {:reset, name, value}
+  end
+
+  defp action(_state, _navigate, _event, _legal), do: []
 
   @doc false
   # The field of an event an event path names (spec/03 §1.3): only that field is read, and

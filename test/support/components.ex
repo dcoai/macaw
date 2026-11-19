@@ -290,9 +290,38 @@ defmodule Macaw.Test.Pager do
   def render(:content, %{settings: settings}), do: {:safe, "<p>page #{settings["page"]}</p>"}
 end
 
+defmodule Macaw.Test.Button do
+  @moduledoc false
+  # A pure control with one event and no state of its own: a page's actions say what its
+  # press does, a reset among them (spec/03 §1.3). Socketless with links it is a link to
+  # the view its press gives (§3.3).
+  use Macaw.Component, name: "test.button", kinds: [:content]
+
+  alias Macaw.Component.Client
+
+  @impl true
+  def declarations(_settings), do: {:ok, events: ["press"]}
+
+  @impl true
+  def render(:content, %{context: context}) do
+    case Client.link(context, "press") do
+      nil ->
+        attrs =
+          for {k, v} <- Client.event(context, "press"), do: [" ", k, ~s(="), escape(v), ~s(")]
+
+        {:safe, [~s(<button type="button"), attrs, ">Reset</button>"]}
+
+      href ->
+        {:safe, [~s(<a href="), escape(href), ~s(">Reset</a>)]}
+    end
+  end
+
+  defp escape(text), do: text |> Phoenix.HTML.html_escape() |> Phoenix.HTML.safe_to_string()
+end
+
 defmodule Macaw.Test.StatePackage do
   @moduledoc false
-  def __members__, do: [Macaw.Test.Dial, Macaw.Test.Brush, Macaw.Test.Pager]
+  def __members__, do: [Macaw.Test.Dial, Macaw.Test.Brush, Macaw.Test.Pager, Macaw.Test.Button]
 end
 
 defmodule Macaw.Test.Contexts do

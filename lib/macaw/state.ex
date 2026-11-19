@@ -23,7 +23,7 @@ defmodule Macaw.State do
 
   alias Macaw.Layers.{Fault, Names}
   alias Macaw.Data.Event
-  alias Macaw.State.{Apply, Bound, Persist, Preferences, Source, Wire}
+  alias Macaw.State.{Apply, Bound, Persist, Preferences, Reset, Source, Wire}
   alias Macaw.Surface.Validated
 
   @standard ~w(selection window)
@@ -41,7 +41,8 @@ defmodule Macaw.State do
     :selection,
     :links,
     :identities,
-    :instances
+    :instances,
+    :resets
   ]
   defstruct [
     :surface,
@@ -54,7 +55,8 @@ defmodule Macaw.State do
     :selection,
     :links,
     :identities,
-    :instances
+    :instances,
+    :resets
   ]
 
   @typedoc "A wire payload `read/1` decoded, which `event/3` takes in place of the params."
@@ -73,7 +75,9 @@ defmodule Macaw.State do
   selection is read by, by its own name and its canonical one; `links`, the surface's
   links, which `selection` is written through; `identities`, the validated surface's
   index of the cells the selection is handed to, which `selection/2` reads; `instances`, the
-  instance of each held scope (spec/03 §2.1), `nil` where the host gave none.
+  instance of each held scope (spec/03 §2.1), `nil` where the host gave none; `resets`, the
+  names a view's and a page's reset take back, in name order, which `reset/3` reads
+  (spec/03 §1.3).
   """
   @type t :: %__MODULE__{
           surface: String.t(),
@@ -86,7 +90,8 @@ defmodule Macaw.State do
           selection: %{String.t() => atom()},
           links: %{String.t() => String.t()},
           identities: %{String.t() => %{String.t() => [String.t(), ...]}},
-          instances: %{atom() => String.t() | nil}
+          instances: %{atom() => String.t() | nil},
+          resets: %{view: [String.t()], page: [String.t()]}
         }
 
   @doc """
@@ -171,7 +176,8 @@ defmodule Macaw.State do
              Map.merge(instances, %{
                surface: validated.surface.name,
                shared: validated.surface.name
-             })
+             }),
+           resets: Reset.index(declared, @standard)
          }}
 
       faults ->
@@ -471,6 +477,58 @@ defmodule Macaw.State do
   """
   @spec put(t(), term()) :: {:ok, t(), [String.t()], [Fault.t()]}
   def put(%__MODULE__{} = state, values), do: Apply.put(state, values)
+
+  @doc """
+  Takes states back to where the page started (spec/03 §1.3): `{:ok, state, changed,
+  dropped}`, `changed` the names whose values changed, in name order, or `{:error,
+  faults}` with nothing reset. It is the `reset` action's effect, which `apply/2` applies
+  for a cell's action; a host calls it for a reset of its own.
+
+  The target is one of:
+
+    * `:view`, every `:surface` state, the standard and per-cell ones among them;
+    * `:page`, a page-level reset: every `:surface` state and every `:page` one;
+    * a list of names, the named states, a `:viewer` preference such as `"theme"` among
+      the ones it may name.
+
+  A `:viewer` preference is reset only when named, and a `:session` or `:shared` state
+  never, even when named: they are the visit's and every viewer's, not the view's.
+
+  Each state goes back to its value in the state `new/2` built: the declaration resolved,
+  never a snapshot of a clock, so a relative window resets to one relative to each fetch's
+  now. `opts`: `legal:`, the current legal values of each `values_from` state, by name,
+  as `apply/3` takes them. An initial no longer among them falls back to `nil`, always
+  legal (a state's declared default is its literal `initial`, the value judged), and the
+  drop is named in `dropped`, `{:not_allowed, initial}` at `[:state, name]`; an illegal
+  value is never written. A state not given values for is reset to its initial as the
+  fresh page holds it. `apply/2` and `apply/3` apply a reset action's fallback alike but
+  answer only the changed names: this is where a host reads the drops.
+
+  Its faults: a target that is none of the three, `{[:reset], {:type, :reset}}`; a name the
+  surface holds no state by, `{:unknown_state, name}` at `[:reset, i]`; a `:local` one,
+  `{:local_state, name}`; a mirror, `{:mirrored, name}`; a `:session` or `:shared` one,
+  `{:reset_scope, scope}`; a name given twice, `{:duplicate, name}`. Opts that aren't a
+  keyword list are `{[], {:type, :keyword}}`, an unknown opt `{[key], :unknown_key}`, and
+  a `legal:` `apply/3` refuses its faults.
+
+  It costs the states it resets: a view's and a page's names are listed once, by `new/2`,
+  and a named reset looks each name up, never walking every state the surface holds.
+
+      iex> surface = Macaw.Surface.build!("status", cells: [{"macaw.table", source: "services"}])
+      iex> sources = %{"services" => {%Macaw.Test.Rows{}, nil}}
+      iex> {:ok, validated} = Macaw.Surface.validate(surface, Macaw.Registry.new!([Macaw.Builtin]), sources)
+      iex> {:ok, fresh} = Macaw.State.new(validated)
+      iex> {:ok, event} = Macaw.Data.Event.new(name: "sort", instance: "status-table_services", value: %{"sort" => "v", "order" => "desc"}, initiator: :visitor, time: ~U[2026-11-11 12:00:00Z])
+      iex> {:ok, sorted, _changed} = Macaw.State.apply(fresh, event)
+      iex> {:ok, reset, changed, []} = Macaw.State.reset(sorted, :view)
+      iex> changed
+      ["table_services.order", "table_services.sort"]
+      iex> reset == fresh
+      true
+  """
+  @spec reset(t(), :view | :page | [String.t()], keyword()) ::
+          {:ok, t(), [String.t()], [Fault.t()]} | {:error, [Fault.t(), ...]}
+  def reset(%__MODULE__{} = state, target, opts \\ []), do: Reset.reset(state, target, opts)
 
   @doc """
   The state of a surface instance after a change to the region it fills (spec/06 §4):

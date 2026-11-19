@@ -105,7 +105,7 @@ window takes a time window, a numeric range and a box, each with an optional as_
 
 ### 1.3 Writing state: events and actions {#state-actions}
 
-**A component emits events and never decides what they mean.** Its **placement** decides, by declaring **actions**: a cell gains the key `actions`, a list; with no key, its component's default actions apply (below), and `[]` is none. Each action maps one of the component's declared events to an effect (macaw_compose#22, R9). This section specifies the `set` effect. `navigate` is pages' ([06 §5](06-pages.md#pages-actions), #165).
+**A component emits events and never decides what they mean.** Its **placement** decides, by declaring **actions**: a cell gains the key `actions`, a list; with no key, its component's default actions apply (below), and `[]` is none. Each action maps one of the component's declared events to an effect (macaw_compose#22, R9). This section specifies the `set` effect and the `reset` effect (below). `navigate` is pages' ([06 §5](06-pages.md#pages-actions), #165).
 
 ```elixir
 cells: [
@@ -144,6 +144,67 @@ cells: [
 
 ```test:state-cell-actions
 a cell's actions build and round-trip through the map and JSON forms; an action on an undeclared event, setting an unknown state, with a path outside the five, or not of an action's shape, is a fault at its path, all at once; a cell whose component or settings fail has its actions unchecked; event_paths/0 is the five paths
+```
+
+#### Resetting state: the `reset` action {#state-reset}
+
+**A `reset` action takes the view back to where the page started** (#448): the sort, the filters, the selection and the window, with no host code. With URL persistence a reload brings a change back, so a reset is the visitor's only way back without editing the URL.
+
+```elixir
+cells: [
+  {"macaw.table", source: "services"},
+  {"app.button", name: "reset", actions: [%{on: "press", reset: :view}]}
+]
+```
+
+- **A reset action** is `%{on: event, reset: target}`, beside `set` and `navigate`. Its target is one of:
+  - **`:view`**, every `:surface` state: the declared ones, the variables, each cell's per-cell state (its sort, its order, its range) and the standard `selection` and `window`;
+  - **`:page`**, a page-level reset: every `:surface` state and every `:page` one;
+  - **a list of names**, the named states, at least one and each once. It may name a state of any scope a view holds, `:region` and `:viewer` among them, and a preference such as `theme` (§1.7.3).
+- **What a reset never takes back:**
+  - a **preference** unless it is named: `:view` and `:page` leave the viewer's theme, zone, units and shortcuts as they are;
+  - a **`:session` or `:shared` state**, even when named: they are the visit's and every viewer's, never one view's;
+  - a **mirror** (§5.2), whose value is its export's, put by the page.
+- **Each state goes back to its value in the state `new/2` built** (`initial`), never to a snapshot of what a value resolves against: a window of `last` resets to a window of `last`, resolved against each fetch's now ([06 §3.5](06-pages.md#pages-surface-fetch)), not against the page's load time.
+- **Initials are judged against current data.** Given the current legal values of a `values_from` state (§1.7.1), `apply/3`'s and `reset/3`'s `legal:`, its initial is judged against them as a change is ([07 §2.2](07-documents.md#documents-request-check)), the rule `restore/3` applies to a URL. An initial no longer among them falls back to `nil`, which is always legal: a state's declared default is its literal `initial`, the very value judged, and a `{:host, key}` or `{:param, name}` initial declares none. The drop is reported by `reset/3`, `{:not_allowed, initial}` at `[:state, name]` (below). An illegal value is never written. A state the host gives no legal values for resets to its initial as the fresh page holds it, since the page started there.
+- **Built** with the cell, every fault at once at `[:cells, cell, :actions, i | path]`: `on` and `reset` as an action's (§1.3); a target none of the three, or an empty list, `{:type, :reset}` at `[..., :reset]`; a name that isn't one `{:type, :name}` at `[..., :reset, j]`, and one given twice `{:duplicate, name}` there; `set`, `value`, `navigate` or `params` beside `reset` `:one_effect` at `[..., :reset]`, since an action has one effect; any other key `:unknown_key`.
+- **Validated with the surface** (§1.4's pass), each name at `[..., :reset, j]`: a name of no state source, `{:unknown_state, name}`; a `:local` one, `{:local_state, name}`; a mirror, `{:mirrored, name}`; a `:session` or `:shared` one, `{:reset_scope, scope}`. An own reset action on an event turns off the component's default actions on it, as any own action does.
+- **Applied by `apply/2`,** in the cell's declared order with its other actions, so a later `set` on the same event writes over the reset. Its answer is the names whose values changed, so `affected/2` fetches and renders exactly the readers of the states the reset moved: a state already at its initial value isn't among them, and a request param left as it was fetches nothing. `apply/3`'s `scopes:` leave a reset of another scope's state to its holder, and `writes/2` lists every state a reset action takes back, by identity, in the actions' declared order and each once, so a view's reset sends nothing to the visit's process, and a runtime that gives `legal:` for the names `writes/2` answers judges every reset initial. With `legal:` a fallback is applied as `reset/3` applies it and `apply/3` answers its changed names as for any event; it reports no drop. A host reads the drops from `reset/3`, which answers them.
+- **`Macaw.State.reset/3`,** of a state, a target and opts, is the effect alone, pure, for a host's reset of its own: `{:ok, state, changed, dropped}`, `changed` in name order, `dropped` the fallbacks above, or `{:error, faults}` with nothing reset. `reset/2` is it with no opts.
+  - **Its opts:** `legal:`, as `apply/3` takes it. Opts that aren't a keyword list are `{[], {:type, :keyword}}`, an unknown opt `{[key], :unknown_key}`, and a `legal:` `apply/3` refuses its faults.
+  - **Its faults:** a target none of the three, `{[:reset], {:type, :reset}}`; and at `[:reset, i]`, a name of no held state `{:unknown_state, name}`, a `:local` one `{:local_state, name}`, a mirror `{:mirrored, name}`, a `:session` or `:shared` one `{:reset_scope, scope}`, and a name given twice `{:duplicate, name}`.
+  - **It costs the states it resets, never a pass over every state the surface holds:** `new/2` lists, once, the names a `:view` and a `:page` reset take back, and a named reset looks each name up. Resetting a view of a few states costs the same on a surface that also holds 10 other states and 1,000.
+- **Persistence** follows from the values: `persist/3` writes only values that differ from their initial ones (§3.2), so after a reset the carrier holds none of the reset states. After a URL reset a shared link is the plain page.
+- **With no socket,** the reset control renders as a link, as the table's sort headers do (§3.3): the link builder applies the event as a click would, so its `href` is the page's URL with the reset states' parameters removed and the visit's other params kept.
+- **Data:** a reset never touches a source. Taking data back, `reset: all`, is #446's item 8.
+- **The forms** write the action as it is held, `:view` and `:page` as the document's words and a list as its names; it round-trips through `to_map/1` and `from_map/1`, and through `to_json/1` and `from_json/2`.
+
+```test:state-reset-action
+a reset action of view, page or names builds and round-trips through the map and JSON forms; a target none of the three, an empty or bad name list, a name given twice, set or navigate beside reset and an unknown key are faults at their paths; at validation an unknown, local, mirrored, session or shared name is a fault at its index, all at once, and an own reset action turns off the component's defaults on its event
+```
+
+```test:state-reset-pure
+reset/3 takes a view's surface states back, a page's surface and page states, and named states, a viewer preference only when named; session and shared state are refused even when named, with unknown, local, mirrored and duplicate names and a bad target or opts, nothing reset; it answers the changed names in name order
+```
+
+```test:state-reset-fresh
+over generated sequences of view changes, reset: view through apply/2 gives the state of the fresh page, viewer, session and shared state untouched, and the persisted URL is the plain page's
+```
+
+```test:state-reset-live
+a reset action through apply/2 answers the changed names, so affected/2 fetches and renders exactly their readers; a state already at its initial value changes nothing; writes/2 lists every state it takes back, a view's all of :surface scope, so nothing is sent to the visit; a later set on the same event writes over it
+```
+
+```test:state-reset-links
+rendered socketless with links, a reset control is a link to the page's URL with the reset states' params removed and the visit's other params kept, and following it renders the starting page
+```
+
+```test:state-reset-legal
+given legal values, an initial no longer among them falls back to nil, reported by reset/3 by path, and an illegal value is never written; a live runtime giving apply/3 legal: for the names writes/2 answers judges a reset's initials, and apply/3 answers validly; a relative window resets to a window resolved against each fetch's now, not the page's load time
+```
+
+```test:state-reset-cost
+resetting a view costs the same reductions on a surface holding 10 other states and 1,000, and a named reset of one state the same on 10 states and 1,000
 ```
 
 #### Default actions: per-cell state {#state-default-actions}
@@ -467,7 +528,7 @@ the four preferences exist undeclared at their defaults, at :viewer scope with a
 
 #### 1.7.4 `window`'s reset {#state-window-reset}
 
-**A reset is its own event:** a `"reset"` event with no identity, from a component declaring `writes` of `window`, takes `window` back to its initial value, whatever value it carries (macaw_frame's double-click, [macaw_frame 05 §6.1](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md#data-brush)). It runs as the standard writes do (§1.2), before the cell's actions; a window already at its initial value changes nothing. A page control resets the window by a cell action of its own, a `set` of `window` to `nil` (§1.3).
+**A reset is its own event:** a `"reset"` event with no identity, from a component declaring `writes` of `window`, takes `window` back to its initial value, whatever value it carries (macaw_frame's double-click, [macaw_frame 05 §6.1](https://github.com/dcoai/macaw_frame/blob/main/spec/05-data-and-state.md#data-brush)). It is the one-state case of the `reset` action ([§1.3](#state-reset)), `reset: ["window"]`, written by the component rather than the page: the window goes back to its value in `initial` by the same mechanism. It runs as the standard writes do (§1.2), before the cell's actions; a window already at its initial value changes nothing. A page control resets the window by a cell action of its own, `%{on: event, reset: ["window"]}` (§1.3), or a `set` of `window` to `nil`.
 
 ```test:window-reset-event
 a reset event from a component writing window takes the window back to its initial value whatever it carries, through apply/2 and the wire, and changes nothing when the window is already there

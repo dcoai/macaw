@@ -584,6 +584,20 @@ defmodule Macaw.Surface.Validated do
   defp set_faults({:declared, %{from: {:export, _, _}}}, name, at), do: [{at, {:mirrored, name}}]
   defp set_faults(_known, _name, _at), do: []
 
+  # A named state a reset takes back (spec/03 §1.3): one of the surface's, held, and of a
+  # scope a reset may take back. A visit's and a shared state are another's to hold, never
+  # a view's, so a reset refuses them even when named; a mirror is the export's, put by
+  # the page.
+  defp reset_faults({:unknown, fault}, _name, _at), do: [fault]
+
+  defp reset_faults({:declared, %{from: {:export, _, _}}}, name, at),
+    do: [{at, {:mirrored, name}}]
+
+  defp reset_faults({:declared, %{scope: scope}}, _name, at) when scope in [:session, :shared],
+    do: [{at, {:reset_scope, scope}}]
+
+  defp reset_faults(_known, _name, _at), do: []
+
   # A cell's actions (spec/03 §1.3): each `set` names a state source, which needs only the
   # surface; each `on` an event the component declares, which needs its declarations. A
   # cell whose declarations can't be had has its actions unchecked, as its slots do.
@@ -596,6 +610,12 @@ defmodule Macaw.Surface.Validated do
       for {action, i} <- Enum.with_index(actions),
           Map.has_key?(action, :set),
           f <- set_faults(known(state, action.set, at ++ [i, :set]), action.set, at ++ [i, :set]),
+          do: f
+
+    resets =
+      for {%{reset: [_ | _] = names}, i} <- Enum.with_index(actions),
+          {name, j} <- Enum.with_index(names),
+          f <- reset_faults(known(state, name, at ++ [i, :reset, j]), name, at ++ [i, :reset, j]),
           do: f
 
     ons =
@@ -612,7 +632,7 @@ defmodule Macaw.Surface.Validated do
           [{at, {:unchecked, :settings}}]
       end
 
-    sets ++ ons
+    sets ++ resets ++ ons
   end
 
   # A cell's source shorthand (spec/06 §3.2) binds its component's one slot: checked as
