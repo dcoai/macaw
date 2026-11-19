@@ -534,4 +534,115 @@ defmodule Macaw.Page.Graph do
   """
   @spec crossing(t()) :: [edge()]
   def crossing(%__MODULE__{crossing: crossing}), do: crossing
+
+  # -- described (spec/06 §1.4) ------------------------------------------------------------
+
+  @typedoc "What a described node is (spec/06 §1.4): a feed is a `:source`."
+  @type kind :: :source | :derived | :state | :export | :cell
+
+  @typedoc "A described node: its id, kind, label, surface (or `nil`) and rank."
+  @type described_node :: %{
+          id: String.t(),
+          kind: kind(),
+          label: String.t(),
+          surface: String.t() | nil,
+          rank: non_neg_integer()
+        }
+
+  @typedoc "A described edge: its two ends' ids, the binding's kind and its label."
+  @type described_edge :: %{
+          source: String.t(),
+          target: String.t(),
+          kind: :export | :mirror | :input | :slot | :request | :param | :window | :selection,
+          label: String.t()
+        }
+
+  @typedoc "A page's data flow described as plain nodes and edges (spec/06 §1.4)."
+  @type described :: %{nodes: [described_node()], edges: [described_edge()]}
+
+  @doc """
+  The page's data flow as plain nodes and edges (spec/06 §1.4), for a diagram drawn with
+  no dependency on this library: of a graph, or of a `%Macaw.Page.Validated{}` its graph,
+  `{:ok, %{nodes, edges}}`, read from the graph's own nodes, ranks and edges.
+
+    * **Nodes,** each `%{id, kind, label, surface, rank}`: every node of the graph and
+      every cell a binding ends at, but a standard state (`window`, `selection`) no binding
+      reads. `kind` is `:source` (a feed), `:derived`, `:state`, `:export` or `:cell`;
+      `id` its kind and name, `"source:<name>"`, `"derived:<name>"`,
+      `"state:<surface>.<name>"`, `"export:<surface>.<name>"` or
+      `"cell:<surface>.<cell>"`; `label` its name, a surface's own as
+      `"<surface>.<name>"`; `surface` its surface's name, `nil` for a source or a derived
+      source; `rank` its rank in the graph, a cell's one more than its greatest input's.
+      In rank order, then as the graph orders nodes.
+    * **Edges,** each `%{source, target, kind, label}`, one per binding, in the graph's
+      order: its ends' ids, `kind` the binding's (`:export`, `:mirror`, `:input`, `:slot`,
+      `:request`, `:param`, `:window`, `:selection`), and `label` that kind's word and what
+      it binds: `"slot rows"`, `"request rows.service"`, `"param sort"`, `"input 0"`,
+      `"window rows"`, `"export"`, `"mirror"`, `"selection"`.
+
+  Anything else is `{:error, [{[], {:type, :graph}}]}`.
+  """
+  @spec describe(term()) :: {:ok, described()} | {:error, [Fault.t(), ...]}
+  def describe(%Macaw.Page.Validated{graph: %__MODULE__{} = graph}), do: describe(graph)
+
+  def describe(%__MODULE__{} = graph) do
+    standard = Macaw.State.standard()
+
+    held =
+      for node <- graph.order,
+          not unread_standard?(node, standard, graph.readers),
+          do: {Map.fetch!(graph.ranks, node), node}
+
+    cells =
+      for {{:cell, _, _} = cell, into} <- graph.inputs,
+          do: {1 + Enum.max(for(%{from: from} <- into, do: Map.fetch!(graph.ranks, from))), cell}
+
+    nodes = for {rank, node} <- Enum.sort(held ++ cells), do: described_node(node, rank)
+
+    edges =
+      for edge <- graph.edges do
+        {kind, label} = described_via(edge.via)
+        %{source: id(edge.from), target: id(edge.to), kind: kind, label: label}
+      end
+
+    {:ok, %{nodes: nodes, edges: edges}}
+  end
+
+  def describe(_other), do: {:error, [{[], {:type, :graph}}]}
+
+  # A standard state no binding reads: every surface holds one, so it is left out.
+  defp unread_standard?({:state, _surface, name} = node, standard, readers),
+    do: name in standard and not Map.has_key?(readers, node)
+
+  defp unread_standard?(_node, _standard, _readers), do: false
+
+  defp described_node(node, rank) do
+    {kind, label, surface} =
+      case node do
+        {:feed, name} -> {:source, name, nil}
+        {:derived, name} -> {:derived, name, nil}
+        {kind, surface, name} -> {kind, surface <> "." <> name, surface}
+      end
+
+    %{
+      id: Atom.to_string(kind) <> ":" <> label,
+      kind: kind,
+      label: label,
+      surface: surface,
+      rank: rank
+    }
+  end
+
+  defp id({:feed, name}), do: "source:" <> name
+  defp id({:derived, name}), do: "derived:" <> name
+  defp id({kind, surface, name}), do: Atom.to_string(kind) <> ":" <> surface <> "." <> name
+
+  defp described_via(:export), do: {:export, "export"}
+  defp described_via(:mirror), do: {:mirror, "mirror"}
+  defp described_via(:selection), do: {:selection, "selection"}
+  defp described_via({:input, i}), do: {:input, "input #{i}"}
+  defp described_via({:slot, slot}), do: {:slot, "slot #{slot}"}
+  defp described_via({:request, slot, param}), do: {:request, "request #{slot}.#{param}"}
+  defp described_via({:param, param}), do: {:param, "param #{param}"}
+  defp described_via({:window, slot}), do: {:window, "window #{slot}"}
 end

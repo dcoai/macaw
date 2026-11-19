@@ -120,6 +120,33 @@ a page and its surfaces, panes among them, explained and stripped of the host ke
 each source a document binds or the host gives, each host value key, the registry, auth and each callback is named and marked host: true with whether it is given and where it is bound; no source's configuration, credential, viewer, callback or host value appears in the explained document, over generated configs
 ```
 
+### 1.4 The page's data flow described {#pages-page-describe}
+
+**`Macaw.Page.Graph.describe/1`,** of a page's graph ([03 §6.2](03-state.md#state-dag-graph)), or of a `%Macaw.Page.Validated{}` its `graph`, answers how data flows through the page as plain nodes and edges, so a host can show a visitor a diagram of it, drawn by a library this one doesn't depend on (macaw_frame's `diagrams.page_flow`, #451): `{:ok, %{nodes, edges}}`, plain maps of strings, atoms and integers. It is read from the graph's own nodes, ranks and edges, never from the surfaces again, and anything that isn't a graph is `{:error, [{[], {:type, :graph}}]}`.
+
+- **Its nodes,** each `%{id, kind, label, surface, rank}`: every node of the graph and every cell a binding ends at, but a standard state (`window`, `selection`, [03 §1.2](03-state.md#state-standard)) no binding reads, which every surface holds.
+  - `kind`: `:source`, a host source (the graph's feed); `:derived`, a derived source; `:state`, a state the controls change; `:export`; and `:cell`, a cell that shows what it reads;
+  - `id`, unique on the page: its kind and its name, `"source:<name>"`, `"derived:<name>"`, `"state:<surface>.<name>"`, `"export:<surface>.<name>"` and `"cell:<surface>.<cell>"`;
+  - `label`, its name, `"<surface>.<name>"` for a surface's own;
+  - `surface`, its surface's name, `nil` for a source and a derived source;
+  - `rank`, its rank in the graph, and a cell's one more than its greatest input's.
+
+  They are in rank order, then as the graph orders its nodes, cells among them.
+- **Its edges,** each `%{source, target, kind, label}`, one per binding of the graph, in its order: `source` and `target` its two ends' ids, `kind` the binding's (`:export`, `:mirror`, `:input`, `:slot`, `:request`, `:param`, `:window`, `:selection`), and `label` that kind's word and what it binds: `"slot rows"`, `"request rows.service"`, `"param sort"`, `"input 0"`, `"window rows"`, `"export"`, `"mirror"` and `"selection"`.
+- **It costs the graph's size:** one pass over its nodes and its edges, the order sorted once, so a page twice the size costs about twice as much.
+
+```test:page-describe
+over generated pages, describe/1 answers one node per graph node, the unread standard states left out, and per cell a binding ends at, each with its kind, id, label, surface and rank, and one edge per graph edge between those ids with its kind and label; a validated page describes as its graph; anything else is a type fault
+```
+
+```test:page-describe-change
+a page given another cell bound to a state, or another export, describes with exactly that cell and its own per-cell states, or that export, and their bindings added, and with nothing else changed
+```
+
+```test:page-describe-cost
+describing a page of 50 surfaces costs, per node and edge, within a bound of what a page of 5 surfaces costs
+```
+
 ## 2. Templates and layers {#pages-templates}
 
 A **template** is a registered, named arrangement of regions, with its options declared as parameters ([05](05-components.md#components-parameters)), a landmark role per region and, per region, a default collapse behavior and a breakpoint. **Layers** stack on it, through macaw_layers' fragment kernel ([macaw_layers 02](https://github.com/dcoai/macaw_layers/blob/main/spec/02-fragments.md#documents-fragments)), never a second stacker:
