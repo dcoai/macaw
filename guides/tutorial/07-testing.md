@@ -56,7 +56,7 @@ defmodule MyApp.Components.StatTest do
 end
 ```
 
-`mix test` then runs seventeen tests for the component, `Macaw.Component.Conformance.checks/0`:
+`mix test` then runs eighteen tests for the component, `Macaw.Component.Conformance.checks/0`:
 
 | Check | Holds |
 |---|---|
@@ -77,6 +77,7 @@ end
 | `:context` | every fixture renders, the same twice, at pixel ratio 2 and under reduced motion; a contained value initialized again into either renders |
 | `:selection` | a pure component renders under a selection in its context, readable and the same twice, and under `selection: nil` as with none |
 | `:prepared` | `prepare/2`, where defined, answers its data purely, reading only the settings and the context's stable fields; a render given `prepared: nil` renders the same as given the data |
+| `:held` | a render given the rows its host already holds, by scope and version (the `held` assign), answers the bytes it draws given `held: nil`; a component that ignores `held` passes |
 
 A **fixture** is a map of `name` (how findings name it), `settings`, `deliveries` (one per
 slot), `bindings` (each slot's resolved binding, `%{slot => %{role => field}}`, carried by
@@ -184,7 +185,7 @@ defmodule MyApp.Components.FindingsTest do
   end
 
   test "the checks and the check sets" do
-    assert length(Conformance.checks()) == 17
+    assert length(Conformance.checks()) == 18
     assert Conformance.check_sets() == [:visual]
   end
 end

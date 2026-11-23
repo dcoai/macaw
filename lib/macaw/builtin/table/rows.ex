@@ -20,8 +20,10 @@ defmodule Macaw.Builtin.Table.Rows do
   row's place in that chunk, and its selection mark (`:selected`, `:muted` or `nil`). It
   is `nil` where the chunk has no version, and such a row's markup is never to be reused.
   **The scope** is what every row's markup reads besides: `{instance, events?, columns,
-  identity field}`. Two rows with equal versions in renders with equal scopes have equal
-  markup, so a runtime may keep a row's markup by `{scope, version}` and reuse it.
+  identity field, remove}`, its remove control's words and form or `nil`. Two rows with equal versions in renders with equal scopes have equal
+  markup, so a runtime may keep a row's markup by `{scope, version}` and reuse it, and
+  hand it back as macaw_component's `held` assign: the table then answers that row's
+  markup as held and doesn't draw it (#465).
 
   A chunk's version covers all of its rows, so a change to one row changes the version of
   every row its chunk holds (up to `Macaw.Data.Table.chunk_rows/0`), and rows of a chunk
@@ -46,8 +48,8 @@ defmodule Macaw.Builtin.Table.Rows do
   @typedoc "A row's content version: its chunk's version, its place in it, its mark; or none."
   @type version() :: {String.t(), non_neg_integer(), :selected | :muted | nil} | nil
 
-  @typedoc "What every row's markup reads: the instance, whether events work, the columns, the identity field."
-  @type scope() :: {String.t(), boolean(), [String.t()], String.t() | nil}
+  @typedoc "What every row's markup reads: the instance, whether events work, the columns, the identity field, the remove control."
+  @type scope() :: {String.t(), boolean(), [String.t()], String.t() | nil, term()}
 
   @typedoc "A live table's range: the first row drawn, how many, and the rows in all."
   @type range() :: {non_neg_integer(), non_neg_integer(), non_neg_integer()} | nil

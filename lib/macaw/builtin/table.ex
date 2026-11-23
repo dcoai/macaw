@@ -38,7 +38,9 @@ defmodule Macaw.Builtin.Table do
       markup above in every mode, each row keyed by its identity's spelling, else its
       position in the delivery, so a runtime placing rows by key sends only the rows that
       changed, and versioned by its chunk's version, its place there and its mark, so a
-      runtime can keep a row's markup by scope and version;
+      runtime can keep a row's markup by scope and version; handed the rows its runtime
+      holds (macaw_component's `held` assign), a row held by the render's scope and its
+      version takes the held markup and isn't drawn, the bytes unchanged (#465);
     * **stylesheet:** `stylesheet/0`, served at `stylesheet_path/0`, its content address.
   """
 
@@ -189,8 +191,9 @@ defmodule Macaw.Builtin.Table do
     shared = %{
       encode: Mode.allows?(context.mode, :events),
       # Each column read once, its values as they are: a cell's text is written and escaped
-      # as its row is drawn, so a live range writes only the cells it draws (#440).
-      cells: Enum.map(columns, &Columns.read(table, &1)),
+      # as its row is drawn, so a live range writes only the cells it draws (#440). Read
+      # here when nothing is held; given held rows, only once a row isn't held (#465).
+      cells: if(is_nil(assigns[:held]), do: Enum.map(columns, &Columns.read(table, &1))),
       identity: identity && {identity, Columns.read(table, identity)},
       select: identity && Client.events(context, "select"),
       id: identity && Context.id(context, "r") <> "-",
@@ -205,6 +208,14 @@ defmodule Macaw.Builtin.Table do
       # links, the POST form it is sent by.
       remove: remove(context, settings, identity)
     }
+
+    # What every row's markup reads besides its own content and mark (#439): the instance
+    # its select event and id name, whether events work, the columns, the identity field
+    # and the remove control. The rows the runtime holds (macaw_component's `held` assign,
+    # #465) are by this scope and a row's version: a row whose pair is held takes the held
+    # markup and isn't drawn.
+    scope = {context.instance, shared.encode, columns, identity, remove_scope(shared.remove)}
+    shared = Map.merge(shared, %{scope: scope, held: assigns[:held]})
 
     # Each row keyed (#434): `{key, version, markup}` in the order drawn, the keys unique
     # within the render, which the set of identities drawn so far makes so.
@@ -228,6 +239,7 @@ defmodule Macaw.Builtin.Table do
           {rows, _seen} = rows_at(Enum.slice(present ++ missing, from, count), shared, %{})
           rows
       end
+      |> drawn(shared, table, columns)
 
     head = [
       ~s(<table class="mw-table"><caption>),
@@ -247,9 +259,7 @@ defmodule Macaw.Builtin.Table do
       gap_after: gap_after,
       tail: [tail | remove_form(shared.remove)],
       range: range,
-      # What every row's markup reads besides its own content and mark (#439): the
-      # instance its select event and id name, whether events work, and the columns.
-      scope: {context.instance, shared.encode, columns, identity, remove_scope(shared.remove)}
+      scope: scope
     }
   end
 
@@ -352,38 +362,22 @@ defmodule Macaw.Builtin.Table do
     end
   end
 
-  # A row's keyed part, `{key, markup}`, and the identities drawn so far.
+  # A row's keyed part, `{key, version, markup}`, and the identities drawn so far. Its key,
+  # mark and version are read whether or not it is held (#465); its markup is drawn only
+  # when the runtime doesn't hold it by the render's scope and its version.
   defp row(i, %{identity: identity} = shared, seen) do
     case identity && {elem(identity, 0), Columns.at(elem(identity, 1), i)} do
       {field, value} when value != nil and value != false ->
         spelled = Text.value(value)
-        picked = scalar(picked(value, spelled), shared.encode)
-        escaped = escape(spelled)
-
-        select = [
-          ~s(<button type="button"),
-          Client.row_event(shared.select, value: picked, identity: %{field => picked}),
-          ~s( value="),
-          escaped,
-          ~s(">Select ),
-          escaped,
-          "</button> "
-        ]
-
-        id = [shared.id | Base.url_encode64(spelled, padding: false)]
         mark = Selection.at(shared.selection, i)
-        attributes = Selection.attributes(mark)
-
-        markup = [
-          ~s(<tr id="),
-          id,
-          ?",
-          attributes,
-          ?>
-          | cells_at(shared.cells, i, select, remove_cell(shared.remove, picked, value, escaped))
-        ]
-
         version = version(shared.chunks, i, mark)
+
+        markup =
+          case held(shared, version) do
+            nil when shared.cells != nil -> identified(i, shared, field, value, spelled, mark)
+            nil -> {:draw, i, mark}
+            held -> held
+          end
 
         # Keyed by its identity's spelling, which its id already spells; an identity
         # drawn already keys the row by its position, so no two rows share a key.
@@ -393,9 +387,85 @@ defmodule Macaw.Builtin.Table do
 
       _ ->
         mark = Selection.at(shared.selection, i)
-        markup = ["<tr", Selection.attributes(mark), ?> | cells_at(shared.cells, i, [], [])]
-        {{i, version(shared.chunks, i, mark), markup}, seen}
+        version = version(shared.chunks, i, mark)
+
+        markup =
+          case held(shared, version) do
+            nil when shared.cells != nil -> plain(i, shared, mark)
+            nil -> {:draw, i, mark}
+            held -> held
+          end
+
+        {{i, version, markup}, seen}
     end
+  end
+
+  # Given held rows, the rows not held, each left as `{:draw, i, mark}`, drawn once the
+  # columns are read, and read only if a row isn't held (#465). With nothing held, every
+  # row was drawn as it was walked.
+  defp drawn(rows, %{cells: nil} = shared, table, columns) do
+    if Enum.any?(rows, &match?({_key, _version, {:draw, _i, _mark}}, &1)) do
+      shared = %{shared | cells: Enum.map(columns, &Columns.read(table, &1))}
+
+      Enum.map(rows, fn
+        {key, version, {:draw, i, mark}} -> {key, version, draw(i, shared, mark)}
+        row -> row
+      end)
+    else
+      rows
+    end
+  end
+
+  defp drawn(rows, _shared, _table, _columns), do: rows
+
+  # A row drawn after its walk: with an identity or without one, as the walk draws it.
+  defp draw(i, %{identity: identity} = shared, mark) do
+    case identity && {elem(identity, 0), Columns.at(elem(identity, 1), i)} do
+      {field, value} when value != nil and value != false ->
+        identified(i, shared, field, value, Text.value(value), mark)
+
+      _ ->
+        plain(i, shared, mark)
+    end
+  end
+
+  # A row with no identity, drawn: its mark and its cells.
+  defp plain(i, shared, mark),
+    do: ["<tr", Selection.attributes(mark), ?> | cells_at(shared.cells, i, [], [])]
+
+  # The markup the runtime holds for a row (#465), by the render's scope and the row's
+  # version, or `nil`: none for a row of no version, whose markup is never reused, nor with
+  # nothing held.
+  defp held(%{held: nil}, _version), do: nil
+  defp held(_shared, nil), do: nil
+  defp held(%{held: held, scope: scope}, version), do: Map.get(held, {scope, version})
+
+  # A row with an identity, drawn: its select button in its first cell, its id from its
+  # identity, its mark, and its remove control.
+  defp identified(i, shared, field, value, spelled, mark) do
+    picked = scalar(picked(value, spelled), shared.encode)
+    escaped = escape(spelled)
+
+    select = [
+      ~s(<button type="button"),
+      Client.row_event(shared.select, value: picked, identity: %{field => picked}),
+      ~s( value="),
+      escaped,
+      ~s(">Select ),
+      escaped,
+      "</button> "
+    ]
+
+    id = [shared.id | Base.url_encode64(spelled, padding: false)]
+
+    [
+      ~s(<tr id="),
+      id,
+      ?",
+      Selection.attributes(mark),
+      ?>
+      | cells_at(shared.cells, i, select, remove_cell(shared.remove, picked, value, escaped))
+    ]
   end
 
   # A row's cells, the select button in the first shown one and its remove control after
