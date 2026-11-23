@@ -9,8 +9,9 @@ defmodule Macaw.Builtin.Choice do
   #     the text persistence writes, and a submit button. With no JavaScript, submitting it
   #     loads the view chosen, which `restore/3` reads back (spec/03 §3.3).
   #   * **Live forms** (`:live`, and `:socketless` with no links, inert until the socket
-  #     connects as any event wire is): one `<form phx-change="mw-event">` a choice, its
-  #     select named `mw` and each option's value the event's JSON payload
+  #     connects as any event wire is): one `<form phx-change="mw-event">` a choice, with
+  #     a stable id, `<instance>-choice-<i>-form`, its select named `mw` and each
+  #     option's value the event's JSON payload
   #     (`Client.event/3`'s), so a change sends the one LiveView event every control sends
   #     (spec/03 §1.6), read by `Macaw.State.event/3`. A choice of a control of several
   #     carries the others' current values, so each change writes them all.
@@ -162,8 +163,12 @@ defmodule Macaw.Builtin.Choice do
             ]
           end
 
+        # A stable id for each live form, so LiveView recovers its select after a
+        # reconnect (form recovery needs one) and two choices never share one.
         [
-          ~s(<form class="mw-control-choice" phx-change="),
+          ~s(<form class="mw-control-choice" id="),
+          Context.id(context, "choice-#{i}-form"),
+          ~s(" phx-change="),
           Client.event_name(),
           ~s(">),
           label(id, choice_label),

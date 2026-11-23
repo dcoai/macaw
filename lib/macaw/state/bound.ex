@@ -83,8 +83,9 @@ defmodule Macaw.State.Bound do
   # unless its component names those they read, `Macaw.RequestReads`, #441), the slot
   # bound to it, and for `window` every slot whose
   # source has a window field, of any kind; the cells whose settings bind it, the cell of
-  # every slot in `fetch`, and for `selection` every cell it is handed to (`identities`,
-  # spec/03 §1.7). A name nothing reads has no entry.
+  # every slot in `fetch`, for `selection` every cell it is handed to (`identities`,
+  # spec/03 §1.7), and for each state a control chooses (its `choices`, spec/05 §6.7) the
+  # control, whose current choice it is. A name nothing reads has no entry.
   @spec readers([String.t()], %{String.t() => Validated.cell()}, map()) :: %{
           String.t() => map()
         }
@@ -95,6 +96,7 @@ defmodule Macaw.State.Bound do
       built = Map.fetch!(cells, cell)
       settings = Map.values(built.bound)
       handed = if Map.has_key?(identities, cell), do: ["selection"], else: []
+      chosen = for %{state: name} <- built.choices || [], do: name
 
       slots =
         built.slots
@@ -115,7 +117,9 @@ defmodule Macaw.State.Bound do
 
       # A preference reaches every cell in its context (§1.7.3), so it renders every cell.
       prefs = Macaw.State.Preferences.names()
-      for(name <- settings ++ handed ++ prefs, do: {name, {:render, {i, cell}}}) ++ slots
+
+      for(name <- settings ++ handed ++ chosen ++ prefs, do: {name, {:render, {i, cell}}}) ++
+        slots
     end)
     |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
     |> Map.new(fn {name, entries} ->

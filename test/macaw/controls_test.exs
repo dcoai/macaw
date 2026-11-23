@@ -288,6 +288,67 @@ defmodule Macaw.ControlsTest do
              ~s(class="mw-surface mw-theme-house-blend")
   end
 
+  @tag verifies: "controls-rerender"
+  test "a control renders again when its state changes, and its live forms carry stable ids" do
+    v = validated()
+    legal = legal(v)
+    {:ok, state} = State.new(v)
+
+    # Each control is a reader of the states it chooses, beside what read them already: the
+    # table's request reads range, so it is fetched and rendered too.
+    assert State.affected(state, ["range"]) ==
+             %{fetch: [{"birds", "rows"}], render: ["range", "birds"]}
+
+    assert "sort" in State.affected(state, ["birds.sort"]).render
+    assert "sort" in State.affected(state, ["birds.order"]).render
+    assert "theme" in State.affected(state, ["theme"]).render
+
+    # Whatever wrote it, an event or an owner's put, the control renders at its new current.
+    {:ok, put, ["range"], []} = State.put(state, %{"range" => "east"})
+    assert "range" in State.affected(put, ["range"]).render
+
+    selected = fn html, cell ->
+      for o <- html |> doc() |> LazyHTML.query("#demo-#{cell} option[selected]"),
+          do: LazyHTML.text(o)
+    end
+
+    assert selected.(html(v, mode: :live, state: put, legal: legal), "range") == ["east"]
+    live = html(v, mode: :live, state: state, legal: legal)
+    {:ok, chose, ["birds.sort"]} = choose(v, state, live, "sort", "wingspan", legal)
+    assert "sort" in State.affected(chose, ["birds.sort"]).render
+    assert "wingspan" in selected.(html(v, mode: :live, state: chose, legal: legal), "sort")
+
+    # A surface with no control has the readers it had: only what binds a state reads it.
+    plain =
+      Surface.build!("plain",
+        state: %{"range" => %{type: :category, values_from: "birds.range"}},
+        cells: [
+          {"macaw.table", name: "birds", source: "birds", params: %{"range" => {:state, "range"}}}
+        ]
+      )
+
+    {:ok, pv} = Surface.validate(plain, registry(), sources())
+    {:ok, pstate} = State.new(pv)
+    assert State.affected(pstate, ["range"]) == %{fetch: [{"birds", "rows"}], render: ["birds"]}
+
+    # Each live form has an id of its own, its choice's place, and no id repeats.
+    forms = live |> doc() |> LazyHTML.query(~s(form[phx-change="mw-event"]))
+    ids = for form <- forms, do: form |> LazyHTML.attribute("id") |> hd()
+
+    assert ids == [
+             "demo-sort-choice-0-form",
+             "demo-sort-choice-1-form",
+             "demo-range-choice-0-form",
+             "demo-theme-choice-0-form"
+           ]
+
+    all =
+      for node <- live |> doc() |> LazyHTML.query("[id]"),
+          do: node |> LazyHTML.attribute("id") |> hd()
+
+    assert all == Enum.uniq(all)
+  end
+
   @tag verifies: "controls-socketless"
   test "with no socket each control is a GET form over the URL that restore/4 reads back" do
     v = validated()
