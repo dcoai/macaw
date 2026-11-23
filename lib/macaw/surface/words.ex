@@ -50,6 +50,8 @@ defmodule Macaw.Surface.Words do
     :value,
     :navigate,
     :reset,
+    :add,
+    :remove,
     :exports,
     :from,
     :panes,
@@ -60,7 +62,7 @@ defmodule Macaw.Surface.Words do
   @atoms [:grid, :navigation, :content, :control, :container] ++
            [:time, :number, :category, :text, :color, :point] ++
            [:local, :surface, :page, :region, :session, :viewer, :shared] ++
-           [:view]
+           [:view, :all]
 
   @key_table Vocabulary.table(@keys)
   @atom_table Vocabulary.table(@atoms)

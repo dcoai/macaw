@@ -17,6 +17,9 @@ defmodule Macaw.Builtin do
     * `Macaw.Builtin.Sort`, `"macaw.sort"`: a choice of a table's sort field and order.
     * `Macaw.Builtin.Filter`, `"macaw.filter"`: a choice of one value of one field.
     * `Macaw.Builtin.ThemeSwitch`, `"macaw.theme_switch"`: a choice of the viewer's theme.
+    * `Macaw.Builtin.AddForm`, `"macaw.add_form"`: a form adding a row to the visitor's
+      overlay of a source.
+    * `Macaw.Builtin.Reset`, `"macaw.reset"`: one button taking the page back to its start.
   """
 
   @doc "The package's members."
@@ -35,6 +38,8 @@ defmodule Macaw.Builtin do
       Macaw.Builtin.Split,
       Macaw.Builtin.Sort,
       Macaw.Builtin.Filter,
-      Macaw.Builtin.ThemeSwitch
+      Macaw.Builtin.ThemeSwitch,
+      Macaw.Builtin.AddForm,
+      Macaw.Builtin.Reset
     ]
 end

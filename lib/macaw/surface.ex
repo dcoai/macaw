@@ -814,7 +814,8 @@ defmodule Macaw.Surface do
   :non_neg_integer}}`, `{[:manager], {:type, :reader}}`, and a context's faults at `[:mode]`, `[:theme]` and
   `[:heading_level]`, a `links:` it can't use by key (`{[:links], {:type, :keyword}}`,
   `{[:links, key], :unknown_key}`, `{[:links, :params], {:type, :map}}`, `{[:links, :to],
-  :required}` and `{[:links, :to], :not_a_function}`), a `legal:` `Macaw.State.apply/3`
+  :required}`, `{[:links, :to], :not_a_function}`, and a `hidden:` that isn't a map of
+  text, `{[:links, :hidden], {:type, :map}}` or `{[:links, :hidden, name], {:type, :text}}`), a `legal:` `Macaw.State.apply/3`
   refuses (`{[:legal], {:type, :map}}`), `{[:state], {:type, :state}}`, and
   `{[key], :duplicate}` for any key given twice. An env that isn't a keyword list
   is `{[], {:type, :keyword}}`. Then validation's faults; then a

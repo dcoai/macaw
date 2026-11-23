@@ -141,7 +141,9 @@ defmodule Macaw.Surface.Cells do
   # The cells' link builder (spec/03 §3.3): with `links:` and in `:socketless`, an event's
   # href is the host's `to` of the params a visit arrived with, the state the event would
   # give written into them, as a click would apply it. An event the state refuses has no
-  # link, as its click would change nothing.
+  # link, as its click would change nothing, and neither has one that changes a visitor's
+  # overlay (spec/13 §3.5): a change held on the server is a write, sent as a POST, never
+  # a GET anyone could follow.
   defp link(state, env) do
     case Keyword.get(env, :links) do
       nil ->
@@ -168,10 +170,12 @@ defmodule Macaw.Surface.Cells do
     ]
 
     with {:ok, event} <- Event.new(attrs),
-         {:ok, next, _changed} <- State.apply(state, event) do
+         {:ok, next, changed} <- State.apply(state, event),
+         false <- Enum.any?(changed, &match?({:overlay, _source}, &1)) do
       to.(State.persist(next, Url, params))
     else
       {:error, _faults} -> nil
+      true -> nil
     end
   end
 
@@ -278,6 +282,7 @@ defmodule Macaw.Surface.Cells do
     rendering = Map.fetch!(validated.rendering, name)
     settings = settings(validated, name, env, values)
     {settings, drawn} = choices(validated, cell, settings, env, state, drawn)
+    settings = Macaw.Surface.Changes.settings(validated, name, settings, env, state)
 
     handed = handed(validated, name, values)
     context = context(validated, name, env, level, selection(cell, handed))

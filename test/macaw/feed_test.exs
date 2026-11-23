@@ -289,7 +289,7 @@ defmodule Macaw.FeedTest do
     names = for {name, _} <- Registry.components(Registry.new!([Macaw.Builtin])), do: name
 
     assert Enum.sort(names) ==
-             ~w(macaw.accordion macaw.drawer macaw.feed macaw.filter macaw.meter macaw.record macaw.sort macaw.split macaw.stat macaw.status_grid macaw.table macaw.tabs macaw.theme_switch)
+             ~w(macaw.accordion macaw.add_form macaw.drawer macaw.feed macaw.filter macaw.meter macaw.record macaw.reset macaw.sort macaw.split macaw.stat macaw.status_grid macaw.table macaw.tabs macaw.theme_switch)
 
     for mode <- [:live, :socketless, :neutral, :print] do
       html =

@@ -22,7 +22,8 @@ defmodule Macaw.Surface.Validated do
   action setting it, so a cell's `bound` and `actions` are its explicit wiring. `state` is
   every state source of the surface, its declared ones and the per-cell ones, by name.
 
-  `readers` is each state's readers by its name, built here once (spec/03 §1.5): the
+  `readers` is each state's readers by its name, and each changed source's under
+  `{:overlay, source}` (spec/13 §3.3), built here once (spec/03 §1.5): the
   slots a change of it fetches again and the cells it renders again, in reading order, so
   `Macaw.State.affected/2` reads the changed names' entries and walks nothing.
 
@@ -53,6 +54,11 @@ defmodule Macaw.Surface.Validated do
   A control cell's `choices` are the states it offers (spec/05 §6.7, `Macaw.Control`), each
   `%{key, state}`, `nil` for any other cell; `offered` is the `values_from` states among
   them, in name order, whose legal values a render reads when the host gives none.
+
+  `changes` is each source a cell's `add` or `remove` action changes (spec/13 §3), by its
+  name, `%{description:, cells:}`: the description its slots read it by, and the cells
+  whose actions change it, in reading order. Its readers are in `readers` under
+  `{:overlay, source}`.
 
   Rendering takes only a validated surface, so nothing renders that hasn't passed.
   """
@@ -92,7 +98,8 @@ defmodule Macaw.Surface.Validated do
     :rendering,
     exports: %{},
     themes: %{},
-    offered: []
+    offered: [],
+    changes: %{}
   ]
 
   @type rendering :: %{
@@ -131,13 +138,14 @@ defmodule Macaw.Surface.Validated do
           layout: {module(), term()},
           order: [String.t()],
           state: %{String.t() => Macaw.State.Source.t()},
-          readers: %{String.t() => map()},
+          readers: %{(String.t() | {:overlay, String.t()}) => map()},
           identities: %{String.t() => %{String.t() => [String.t(), ...]}},
           events: %{String.t() => map()},
           rendering: %{String.t() => rendering()},
           exports: %{String.t() => String.t()},
           themes: %{String.t() => Macaw.Layers.Theme.t()},
-          offered: [String.t()]
+          offered: [String.t()],
+          changes: %{String.t() => %{description: Description.t(), cells: [String.t(), ...]}}
         }
 
   @doc false
@@ -213,6 +221,7 @@ defmodule Macaw.Surface.Validated do
         {module, options} = layout
         order = module.order(surface.cells, options)
         identities = identities(cells, surface.links)
+        changes = changed_sources(cells, order)
 
         Prepared.build(%__MODULE__{
           surface: surface,
@@ -220,7 +229,12 @@ defmodule Macaw.Surface.Validated do
           layout: layout,
           order: order,
           state: Map.merge(declared, per_cell),
-          readers: Macaw.State.Bound.readers(order, cells, identities),
+          readers:
+            Map.merge(
+              Macaw.State.Bound.readers(order, cells, identities),
+              overlay_readers(changes, cells, order)
+            ),
+          changes: changes,
           identities: identities,
           events: Macaw.State.Wire.cells(surface.name, cells),
           rendering: rendering(surface, cells, layout),
@@ -408,7 +422,7 @@ defmodule Macaw.Surface.Validated do
       end
 
     actions = cell.actions || []
-    action_faults = actions(path, actions, configured, state)
+    action_faults = actions(path, actions, configured, state) ++ changes(path, actions, described)
     {choices, choice_faults} = choices(path, actions, configured, state)
     {defaults, default_faults} = defaults(name, cell, configured, state, parameters)
     pane_faults = panes(path, kind, cell.panes, configured)
@@ -628,6 +642,77 @@ defmodule Macaw.Surface.Validated do
     do: [{at, {:reset_scope, scope}}]
 
   defp reset_faults(_known, _name, _at), do: []
+
+  # A cell's `add` and `remove` actions (spec/13 §3): each names a source the surface's
+  # slots read, whose schema declares an identity, so its rows can be told apart.
+  defp changes(path, actions, described) do
+    for {action, i} <- Enum.with_index(actions),
+        effect <- [:add, :remove],
+        source = Map.get(action, effect),
+        source != nil,
+        reason = change_fault(Map.get(described, source, :unread), source),
+        reason != nil,
+        do: {path ++ [:actions, i, effect], reason}
+  end
+
+  defp change_fault({:ok, %Description{schema: schema}}, source) do
+    if Macaw.Data.Schema.identity(schema) == [], do: {:no_identity, source}
+  end
+
+  defp change_fault(:unread, source), do: {:unknown_source, source}
+  defp change_fault(:unknown, source), do: {:unknown_source, source}
+  defp change_fault(:malformed, source), do: {:bad_source, source}
+  defp change_fault({:error, reason}, _source), do: {:describe, reason}
+
+  @doc false
+  # The sources a surface's `add` and `remove` actions change (spec/13 §3), each
+  # `%{description:, cells:}`: its description, and the cells whose actions change it, in
+  # reading order.
+  @spec changed_sources(%{String.t() => cell()}, [String.t()]) :: %{String.t() => map()}
+  def changed_sources(cells, order) do
+    for name <- order,
+        action <- Map.fetch!(cells, name).actions,
+        effect <- [:add, :remove],
+        source = Map.get(action, effect),
+        source != nil do
+      {source, name}
+    end
+    |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+    |> Map.new(fn {source, changers} ->
+      description =
+        Enum.find_value(order, fn name ->
+          Enum.find_value(Map.fetch!(cells, name).slots, fn
+            {_slot, %{source: ^source, description: description}} -> description
+            _other -> nil
+          end)
+        end)
+
+      {source, %{description: description, cells: Enum.uniq(changers)}}
+    end)
+  end
+
+  # Each changed source's readers (spec/13 §3.4), under `{:overlay, source}`: every slot
+  # reading the source fetches again, and its cell and each cell changing it renders, so
+  # `Macaw.State.affected/2` answers an overlay's change as it answers a state's.
+  defp overlay_readers(changes, cells, order) do
+    place = order |> Enum.with_index() |> Map.new()
+
+    Map.new(changes, fn {source, %{cells: changers}} ->
+      fetch =
+        for {name, i} <- Enum.with_index(order),
+            {{slot, %{source: ^source}}, j} <-
+              Map.fetch!(cells, name).slots |> Enum.sort() |> Enum.with_index(),
+            do: {{i, j}, {name, slot}}
+
+      render =
+        (for({_place, {name, _slot}} <- fetch, do: name) ++ changers)
+        |> Enum.uniq()
+        |> Enum.map(&{Map.fetch!(place, &1), &1})
+        |> Enum.sort()
+
+      {{:overlay, source}, %{fetch: Enum.sort(fetch), render: render}}
+    end)
+  end
 
   # A cell's actions (spec/03 §1.3): each `set` names a state source, which needs only the
   # surface; each `on` an event the component declares, which needs its declarations. A

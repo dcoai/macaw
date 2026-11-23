@@ -114,7 +114,7 @@ defmodule Macaw.StateResetTest do
                    "reset" => %{
                      component: "test.button",
                      actions: [
-                       %{on: "press", reset: :all},
+                       %{on: "press", reset: :everything},
                        %{on: "press", reset: []},
                        %{on: "press", reset: ["a", "", "a"]},
                        %{on: "press", reset: :view, set: "a", value: {:event, :value}},
@@ -236,7 +236,7 @@ defmodule Macaw.StateResetTest do
                   {[:reset, 6], {:unknown_state, 7}}
                 ]}
 
-      for target <- [:all, [], "view", nil, %{}],
+      for target <- [:everything, [], "view", nil, %{}],
           do: assert(State.reset(state, target) == {:error, [{[:reset], {:type, :reset}}]})
 
       assert State.reset(state, :view, :legal) == {:error, [{[], {:type, :keyword}}]}

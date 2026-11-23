@@ -30,7 +30,7 @@ defmodule Macaw.Surface.Fetch do
     Keyword.fetch!(judged.env, :ceiling)
 
     case Readers.judged(validated, judged) do
-      {:ok, readers} -> slots(validated, judged.env, readers, judged.state.values)
+      {:ok, readers} -> slots(validated, judged.env, readers, judged.state)
       {:error, _faults} -> refused(validated)
     end
   end
@@ -43,13 +43,15 @@ defmodule Macaw.Surface.Fetch do
     end)
   end
 
-  defp slots(validated, env, readers, values) do
+  defp slots(validated, env, readers, state) do
+    values = state.values
     sources = Keyword.get(env, :sources)
     # Only the timeout reaches each fetch's process, not the env and its link builder.
     timeout = Keyword.fetch!(env, :timeout)
 
     groups = readers |> Enum.filter(&fetched?/1) |> Enum.group_by(&key/1)
-    outcomes = outcomes(validated, groups, sources, timeout, Keyword.get(env, :manager))
+    changes = changes(state)
+    outcomes = outcomes(validated, groups, sources, timeout, Keyword.get(env, :manager), changes)
 
     by_cell = Enum.group_by(readers, & &1.cell)
 
@@ -74,26 +76,29 @@ defmodule Macaw.Surface.Fetch do
   # (`Macaw.Surface.Reader`), each pool's window is read through it once, in this process:
   # a manager's reader reads what its manager has published, so nothing is copied back
   # from another process and its own bound is the reader's.
-  defp outcomes(validated, groups, sources, timeout, nil) do
+  defp outcomes(validated, groups, sources, timeout, nil, changes) do
     groups
     |> Task.async_stream(
-      fn {key, group} -> {key, fetch_group(validated, sources, key, group, timeout)} end,
+      fn {key, group} ->
+        {key, fetch_group(validated, sources, key, group, timeout, changes)}
+      end,
       timeout: :infinity,
       ordered: true
     )
     |> Map.new(fn {:ok, pair} -> pair end)
   end
 
-  defp outcomes(validated, groups, sources, _timeout, {module, arg}) do
+  defp outcomes(validated, groups, sources, _timeout, {module, arg}, changes) do
     Map.new(groups, fn {{name, request} = key, group} ->
-      request = %{request | budget: Finish.pooled(Enum.map(group, &budget/1))}
+      change = Map.get(changes, name)
+      request = asked(%{request | budget: Finish.pooled(Enum.map(group, &budget/1))}, change)
 
       outcome =
         case Sources.entry(sources, name) do
           {:ok, _struct, _context} ->
             case module.window(arg, name, request) do
               :loading -> :loading
-              answer -> outcome(answer, description(validated, hd(group)), request)
+              answer -> outcome(answer, description(validated, hd(group)), request, change)
             end
 
           # A source gone since the readers were read, as without a manager.
@@ -113,12 +118,13 @@ defmodule Macaw.Surface.Fetch do
   # delivery's first rows are first in one order only.
   defp key(%{reader: {_kind, name, request}}), do: {name, %{request | budget: nil}}
 
-  defp fetch_group(validated, sources, {name, request}, group, timeout) do
-    request = %{request | budget: Finish.pooled(Enum.map(group, &budget/1))}
+  defp fetch_group(validated, sources, {name, request}, group, timeout, changes) do
+    change = Map.get(changes, name)
+    request = asked(%{request | budget: Finish.pooled(Enum.map(group, &budget/1))}, change)
 
     case Sources.entry(sources, name) do
       {:ok, struct, _context} ->
-        fetched(struct, description(validated, hd(group)), request, timeout)
+        fetched(struct, description(validated, hd(group)), request, timeout, change)
 
       # A source gone since the readers were read: its cells are invalid.
       _gone ->
@@ -134,9 +140,9 @@ defmodule Macaw.Surface.Fetch do
   # A fetch's outcome: the delivery finished against the description, or the status of a
   # source that failed, crashed or hung. A delivery that doesn't pack, or that finishing
   # refuses, is `invalid`.
-  defp fetched(struct, description, request, timeout) do
+  defp fetched(struct, description, request, timeout, change) do
     case Bounded.run(fn -> Source.fetch(struct, description, request) end, timeout: timeout) do
-      {:ok, answer, _spent} -> outcome(answer, description, request)
+      {:ok, answer, _spent} -> outcome(answer, description, request, change)
       {:down, reason} -> {:down, reason}
       :hung -> :loading
     end
@@ -144,8 +150,9 @@ defmodule Macaw.Surface.Fetch do
 
   # A source's answer, or a reader's window, as its pool's outcome: a delivery packed and
   # finished, any other answer `down`.
-  defp outcome({:ok, %Delivery{} = delivery}, description, request) do
+  defp outcome({:ok, %Delivery{} = delivery}, description, request, change) do
     with {:ok, packed} <- pack(delivery),
+         {:ok, packed, description} <- overlaid(packed, description, request, change),
          {:ok, finished} <- Finish.finish(packed, description, request) do
       {:ok, finished}
     else
@@ -153,7 +160,49 @@ defmodule Macaw.Surface.Fetch do
     end
   end
 
-  defp outcome(error, _description, _request), do: {:down, error}
+  defp outcome(error, _description, _request, _change), do: {:down, error}
+
+  # The visitor's overlays by source (spec/13 §3.4), each `{overlay, filters}`, of the
+  # sources the visitor has changed: a source changed in no way is fetched as it always is.
+  defp changes(state) do
+    for {source, overlay} <- state.overlays,
+        not Macaw.Overlay.empty?(overlay),
+        into: %{},
+        do: {source, {overlay, Map.fetch!(state.policies, source).filters}}
+  end
+
+  # The request a changed source is asked: as many more rows as the visitor removed, so a
+  # budget the source cuts to still holds as many rows once they are retracted.
+  defp asked(request, nil), do: request
+
+  defp asked(%{budget: budget} = request, {overlay, _filters}) when is_integer(budget),
+    do: %{request | budget: budget + map_size(overlay.removed)}
+
+  defp asked(request, _change), do: request
+
+  # A changed source's delivery with its overlay applied (spec/13 §3.4), packed: the
+  # removed rows retracted from the source's table and the added ones the params select
+  # appended; it is finished as one whose source honors nothing but its params, so the
+  # window, the order and the budget are applied to the rows the visitor sees, theirs and
+  # the source's alike. An overlay its table can't take is the delivery's fault.
+  defp overlaid(delivery, description, _request, nil), do: {:ok, delivery, description}
+
+  defp overlaid(%Delivery{rows: %Macaw.Data.Table{} = table} = delivery, description, request, {
+         overlay,
+         filters
+       }) do
+    case Macaw.Overlay.read(overlay, table, filters, request.params) do
+      {:ok, table} ->
+        {:ok, %{delivery | rows: table, served: %{delivery.served | ordered: nil}},
+         %{description | supports: []}}
+
+      {:error, faults} ->
+        {:error, faults}
+    end
+  end
+
+  defp overlaid(_unpacked, _description, _request, _change),
+    do: {:error, [{[:overlay], {:type, :table}}]}
 
   # A slot's status and its delivery, `nil` for none.
   defp slot_outcome(_validated, %{reader: {:invalid, faults}}, _outcomes, _values),

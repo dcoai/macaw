@@ -7,7 +7,7 @@ defmodule Macaw.State.Apply do
   alias Macaw.Data.Event
   alias Macaw.Layers.Fault
   alias Macaw.State
-  alias Macaw.State.{Bound, Preferences, Reset, Selection, Source}
+  alias Macaw.State.{Bound, Changes, Preferences, Reset, Selection, Source}
 
   @scopes Source.scopes() -- [:local]
 
@@ -74,13 +74,19 @@ defmodule Macaw.State.Apply do
           {:ok, State.t(), [String.t()]} | {:error, [Fault.t(), ...]}
   def apply(%State{} = state, %Event{} = event, scopes, legal \\ %{}) do
     with {:ok, cell} <- cell(state, event) do
-      writes =
+      all =
         for {_kind, name, _value} = write <-
               standard(state, cell, event) ++ actions(state, cell, event, legal),
             scope(state, name) in scopes,
             do: write
 
-      {values, faults} = Enum.reduce(writes, {state.values, []}, &write(state, legal, &1, &2))
+      # A visitor's changes to a source's rows are its overlay's (spec/13 §3), held
+      # beside the values, judged and applied all or nothing with them.
+      {changes, writes} = Enum.split_with(all, &match?({_kind, {:overlay, _source}, _v}, &1))
+      {overlays, overlay_faults, moved} = Changes.apply(state, changes)
+
+      {values, faults} =
+        Enum.reduce(writes, {state.values, overlay_faults}, &write(state, legal, &1, &2))
 
       # Only a written state can change, so the changed names are read from the writes.
       changed =
@@ -92,7 +98,7 @@ defmodule Macaw.State.Apply do
       changed = Enum.sort(changed)
 
       case Fault.sort(faults ++ Bound.param_faults(state.params, values, changed)) do
-        [] -> {:ok, %{state | values: values}, changed}
+        [] -> {:ok, %{state | values: values, overlays: overlays}, moved ++ changed}
         all -> {:error, all}
       end
     end
@@ -126,7 +132,11 @@ defmodule Macaw.State.Apply do
   end
 
   defp set(_state, %{on: on, set: name}, on), do: [name]
-  defp set(state, %{on: on, reset: target}, on), do: Reset.targets(state, target)
+
+  defp set(state, %{on: on, reset: target} = action, on),
+    do: Reset.targets(state, target) ++ Changes.names(state, action)
+
+  defp set(state, %{on: on} = action, on), do: Changes.names(state, action)
   defp set(_state, _action, _name), do: []
 
   # A state's legal values as a set of spellings: a set as given, a list spelled into one.
@@ -154,7 +164,8 @@ defmodule Macaw.State.Apply do
           {:ok, allowed} ->
             case Enum.find(
                    List.wrap(value),
-                   &(not MapSet.member?(allowed, Macaw.Surface.Legal.spelled(&1)))
+                   &(not MapSet.member?(allowed, Macaw.Surface.Legal.spelled(&1)) and
+                       not own?(state, from, &1))
                  ) do
               nil -> :ok
               illegal -> {:error, {:not_allowed, illegal}}
@@ -169,11 +180,30 @@ defmodule Macaw.State.Apply do
     end
   end
 
+  # Whether a value is among the visitor's own rows of the source a `values_from` names
+  # (spec/13 §3.4): a row the visitor added holds values the source doesn't, and they are
+  # legal for this visitor alone.
+  defp own?(%State{overlays: overlays}, from, value) when map_size(overlays) > 0 do
+    [source, field] = String.split(from, ".")
+
+    case Map.fetch(overlays, source) do
+      {:ok, overlay} ->
+        MapSet.member?(Macaw.Overlay.values(overlay, field), Macaw.Surface.Legal.spelled(value))
+
+      :error ->
+        false
+    end
+  end
+
+  defp own?(_state, _from, _value), do: false
+
   @doc false
   # A state's scope: its declared source's; a preference's, the viewer's when the host
   # gives the viewer and the visit's otherwise (spec/03 §1.7.3); `:surface` for the other
   # standard ones (§1.2).
-  @spec scope(State.t(), String.t()) :: atom()
+  @spec scope(State.t(), String.t() | {:overlay, String.t()}) :: atom()
+  def scope(_state, {:overlay, _source}), do: :session
+
   def scope(state, name) do
     case Map.fetch(state.declared, name) do
       {:ok, %Source{scope: scope}} ->
@@ -289,10 +319,17 @@ defmodule Macaw.State.Apply do
   defp action(_state, %{set: set, value: {:event, path}}, event, _legal),
     do: [{:set, set, read(event, path)}]
 
-  defp action(state, %{reset: target}, _event, legal) do
+  defp action(state, %{reset: target} = action, _event, legal) do
     {values, _dropped} = Reset.values(state, Reset.targets(state, target), legal)
-    for {name, value} <- values, do: {:reset, name, value}
+    for({name, value} <- values, do: {:reset, name, value}) ++ Changes.writes(state, action, nil)
   end
+
+  # A row added or removed (spec/13 §3): the event's value is the row, or the identity.
+  defp action(state, %{add: _source} = action, event, _legal),
+    do: Changes.writes(state, action, event.value)
+
+  defp action(state, %{remove: _source} = action, event, _legal),
+    do: Changes.writes(state, action, event.value)
 
   defp action(_state, _navigate, _event, _legal), do: []
 

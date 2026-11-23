@@ -52,6 +52,10 @@
     "Macaw.Data.Source.describer/1" => "macaw_data's describe function",
     "Macaw.Data.Delivery.table/2" =>
       "macaw_data's delivery packed into its table, which fetch/2 does once (#381)",
+    "Macaw.Data.Table.append/2" =>
+      "macaw_data's append of a table's chunks, which an overlay's added rows join a delivery by (#453)",
+    "Macaw.Data.Table.apply/2" =>
+      "macaw_data's increment applied, which retracts an overlay's removed rows of other forms (#453)",
     "Macaw.Data.Table.fold_column/4" =>
       "macaw_data's packed-column fold, which the built-ins read columns by (macaw_data#317)",
     "Macaw.Data.Table.count_valid/2" =>

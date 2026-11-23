@@ -44,20 +44,21 @@ defmodule Macaw.State do
     :instances,
     :resets
   ]
-  defstruct [
-    :surface,
-    :declared,
-    :values,
-    :initial,
-    :cells,
-    :params,
-    :readers,
-    :selection,
-    :links,
-    :identities,
-    :instances,
-    :resets
-  ]
+  defstruct overlays: %{},
+            policies: %{},
+            feedback: %{},
+            surface: nil,
+            declared: nil,
+            values: nil,
+            initial: nil,
+            cells: nil,
+            params: nil,
+            readers: nil,
+            selection: nil,
+            links: nil,
+            identities: nil,
+            instances: nil,
+            resets: nil
 
   @typedoc "A wire payload `read/1` decoded, which `event/3` takes in place of the params."
   @opaque read :: {:read, map()}
@@ -77,9 +78,15 @@ defmodule Macaw.State do
   index of the cells the selection is handed to, which `selection/2` reads; `instances`, the
   instance of each held scope (spec/03 §2.1), `nil` where the host gave none; `resets`, the
   names a view's and a page's reset take back, in name order, which `reset/3` reads
-  (spec/03 §1.3).
+  (spec/03 §1.3); `overlays`, each changed source's overlay by its name (spec/13 §3),
+  held at `:session` scope, and `policies` the host's policy for each; `feedback`, a
+  refused row's entered text and faults by the cell that sent it, which its next render
+  shows at their fields.
   """
   @type t :: %__MODULE__{
+          overlays: %{String.t() => Macaw.Overlay.t()},
+          policies: %{String.t() => Macaw.Overlay.Policy.t()},
+          feedback: %{String.t() => %{entered: map(), faults: [Fault.t()]}},
           surface: String.t(),
           declared: %{String.t() => Source.t()},
           values: %{String.t() => term()},
@@ -104,7 +111,13 @@ defmodule Macaw.State do
   instance of each scope the host keys (spec/03 §2.1), a map of `:page` (the page's path),
   `:region` (the name of the region the surface fills), `:session` (the visit) and
   `:viewer` (the viewer) to a non-empty string, `%{}` by default, an instance not given
-  `nil`. A `:local` source is never held, so no host value or param is asked for it. Its
+  `nil`; `overlays:`, the host's policy for each source the surface's `add` and `remove`
+  actions change (spec/13 §3.1), a map of the source's name to a `Macaw.Overlay.Policy` or
+  its keyword list, each such source's overlay built empty, every fault at `[:overlays |
+  path]`: a changed source given none `:required`, a policy for a source nothing changes
+  `{:unknown_source, name}`, a policy's own faults, and `filters:` that leave a declared
+  param out (`:required`) or name an unknown param or field. A `:local` source is never
+  held, so no host value or param is asked for it. Its
   faults, each at `[:state, name, :initial]`: a key the host doesn't give,
   `{:missing_host, key}`; a param not given, `{:missing_param, name}`; a value not of the
   type, `{:type, type}`; a value
@@ -132,8 +145,14 @@ defmodule Macaw.State do
   defp built(validated, opts) do
     unknown =
       for {key, _value} <- opts,
-          key not in [:host, :params, :instances],
+          key not in [:host, :params, :instances, :overlays],
           do: {[key], :unknown_key}
+
+    {overlays, policies, o} =
+      case Macaw.State.Changes.build(validated, Keyword.get(opts, :overlays, %{})) do
+        {:ok, overlays, policies} -> {overlays, policies, []}
+        {:error, faults} -> {%{}, %{}, faults}
+      end
 
     {instances, n} = instances(Keyword.get(opts, :instances, %{}))
     {host, h} = given(opts, :host)
@@ -156,12 +175,14 @@ defmodule Macaw.State do
     bound = Bound.bound_params(validated)
     params = Bound.param_faults(bound, values, Map.keys(values))
 
-    case Fault.sort(unknown ++ h ++ p ++ n ++ initial ++ params) do
+    case Fault.sort(unknown ++ h ++ p ++ n ++ o ++ initial ++ params) do
       [] ->
         cells = validated.events
 
         {:ok,
          %__MODULE__{
+           overlays: overlays,
+           policies: policies,
            surface: validated.surface.name,
            declared: declared,
            values: values,
@@ -304,6 +325,12 @@ defmodule Macaw.State do
       :error
   """
   @spec identity(t(), String.t()) :: {:ok, {atom(), String.t() | nil, String.t()}} | :error
+  def identity(%__MODULE__{} = state, {:overlay, source} = name) do
+    if Map.has_key?(state.overlays, source),
+      do: {:ok, {:session, Map.fetch!(state.instances, :session), name}},
+      else: :error
+  end
+
   def identity(%__MODULE__{} = state, name) do
     cond do
       match?({:ok, %Source{scope: :local}}, Map.fetch(state.declared, name)) ->
@@ -488,6 +515,8 @@ defmodule Macaw.State do
 
     * `:view`, every `:surface` state, the standard and per-cell ones among them;
     * `:page`, a page-level reset: every `:surface` state and every `:page` one;
+    * `:all`, the view and the data: what `:view` takes back, and every overlay of the
+      surface cleared, the visitor's rows added and removed (spec/13 §3.6);
     * a list of names, the named states, a `:viewer` preference such as `"theme"` among
       the ones it may name.
 
@@ -504,7 +533,7 @@ defmodule Macaw.State do
   fresh page holds it. `apply/2` and `apply/3` apply a reset action's fallback alike but
   answer only the changed names: this is where a host reads the drops.
 
-  Its faults: a target that is none of the three, `{[:reset], {:type, :reset}}`; a name the
+  Its faults: a target that is none of the four, `{[:reset], {:type, :reset}}`; a name the
   surface holds no state by, `{:unknown_state, name}` at `[:reset, i]`; a `:local` one,
   `{:local_state, name}`; a mirror, `{:mirrored, name}`; a `:session` or `:shared` one,
   `{:reset_scope, scope}`; a name given twice, `{:duplicate, name}`. Opts that aren't a
@@ -526,7 +555,7 @@ defmodule Macaw.State do
       iex> reset == fresh
       true
   """
-  @spec reset(t(), :view | :page | [String.t()], keyword()) ::
+  @spec reset(t(), :view | :page | :all | [String.t()], keyword()) ::
           {:ok, t(), [String.t()], [Fault.t()]} | {:error, [Fault.t(), ...]}
   def reset(%__MODULE__{} = state, target, opts \\ []), do: Reset.reset(state, target, opts)
 
@@ -660,6 +689,45 @@ defmodule Macaw.State do
       {:error, [{[], {:type, :keyword}}]}
     end
   end
+
+  @doc """
+  The LiveView event an add form sends (spec/13 §3.5), `"mw-submit"`: a form's submission,
+  read by `submit/4`, beside the `"mw-event"` every other control sends.
+  """
+  @spec submit_event() :: String.t()
+  def submit_event, do: "mw-submit"
+
+  @doc """
+  A form a page sent, read and applied (spec/13 §3.5): the one seam for an add form's
+  row, live or with no socket, and for a POST a remove control or a reset sends with no
+  socket. The host routes it, a LiveView's `handle_event("mw-submit", params, socket)` or
+  a controller's POST to the page's address, and macaw reads and applies it.
+
+    * **The carried changes:** a page with no socket keeps the visitor's changes held
+      `:visit` in its own forms, `"mw-changes"`; they are read back first, every row
+      judged again by its schema and the host's rules, as an untrusted carrier is
+      (spec/03 §3.2), and one that can't be used is left out.
+    * **An add form's row,** `"mw-row"`, each field's text by name: read at this edge by
+      the source's schema, as persistence's text is (spec/03 §3.2), then applied as the
+      `add` action of the cell and event the payload `"mw"` names. A refusal is the
+      state holding the cell's feedback, the text entered and the faults by field, which
+      its next render shows at each field.
+    * **Any other payload** is read by `event/3` and applied by `apply/3`.
+
+  It answers `{:ok, state, changed}` as `apply/3` does, the cell's feedback cleared;
+  `{:refused, state, faults}`, nothing applied but the carried changes and the feedback,
+  each fault by path (`[:row, field]` at its field); or `{:error, faults}` for params it
+  can't read: params that aren't a map holding `"mw"`, `{[], {:type, :event_params}}`;
+  `event/3`'s faults of the payload; a row sent to an event that adds nothing,
+  `{["mw-row"], {:no_add, name}}`. `opts`: `now:` (required), the event's time, and
+  `legal:`, as `apply/3` takes it; opts that aren't a keyword list are `{[], {:type,
+  :keyword}}`, an unknown opt `{[key], :unknown_key}`, a missing or bad `now:` `{[:now],
+  :required}` or `{[:now], {:type, :time}}`.
+  """
+  @spec submit(t(), Validated.t(), term(), keyword()) ::
+          {:ok, t(), list()} | {:refused, t(), [Fault.t(), ...]} | {:error, [Fault.t(), ...]}
+  def submit(%__MODULE__{} = state, %Validated{} = validated, params, opts),
+    do: Macaw.State.Changes.submit(state, validated, params, opts)
 
   @doc """
   The state's snapshot (spec/03 §4): `%Macaw.State.Snapshot{}`, what persistence holds

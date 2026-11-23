@@ -15,7 +15,11 @@ defmodule JsonEdge do
   @allowlist %{
     Macaw.State.Wire =>
       "the event wire's inbound edge: the one LiveView event's payload is decoded here, " <>
-        "and every value read into its term (spec/03 §1.6)"
+        "and every value read into its term (spec/03 §1.6)",
+    Macaw.State.Changes =>
+      "the carried changes' edge: a page's POST forms and session persistence carry a " <>
+        "visitor's changes to a source's rows as text, every row read back and judged again " <>
+        "here (spec/13 §3.5)"
   }
 
   @json [[:JSON], [:Jason]]

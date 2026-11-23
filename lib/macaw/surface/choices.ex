@@ -45,7 +45,7 @@ defmodule Macaw.Surface.Choices do
       "state" => name,
       "field" => field(validated, name),
       "current" => Map.get(state.values, name),
-      "options" => options(validated, name, shape, legal)
+      "options" => options(validated, name, shape, own(state, shape, legal, name))
     }
   end
 
@@ -67,6 +67,25 @@ defmodule Macaw.Surface.Choices do
       :error -> nil
     end
   end
+
+  # The legal values with the visitor's own: a `values_from` state of a source the visitor
+  # has added rows to offers their values too (spec/13 §3.4), as `apply/3` takes them.
+  defp own(%State{overlays: overlays}, %{values_from: from}, legal, name)
+       when from != nil and map_size(overlays) > 0 do
+    [source, field] = String.split(from, ".")
+
+    with {:ok, overlay} <- Map.fetch(overlays, source),
+         {:ok, set} <- Map.fetch(legal, name) do
+      Map.put(legal, name, MapSet.union(as_set(set), Macaw.Overlay.values(overlay, field)))
+    else
+      :error -> legal
+    end
+  end
+
+  defp own(_state, _shape, legal, _name), do: legal
+
+  defp as_set(%MapSet{} = set), do: set
+  defp as_set(list) when is_list(list), do: MapSet.new(list, &Macaw.Surface.Legal.spelled/1)
 
   defp shape(validated, name) do
     case Map.fetch(validated.state, name) do

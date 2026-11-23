@@ -50,6 +50,10 @@ defmodule Macaw.State.Reset do
   def names(%State{resets: resets}, target) when target in [:view, :page],
     do: {:ok, Map.fetch!(resets, target)}
 
+  # The view and the visitor's changes to the sources (spec/13 §3.6): the view's names,
+  # and every overlay, which `reset/3` clears.
+  def names(%State{resets: resets}, :all), do: {:ok, Map.fetch!(resets, :view)}
+
   def names(%State{} = state, [_ | _] = names) do
     faults =
       for {name, i} <- Enum.with_index(names),
@@ -91,6 +95,8 @@ defmodule Macaw.State.Reset do
   @spec targets(State.t(), :view | :page | [String.t(), ...]) :: [String.t()]
   def targets(%State{resets: resets}, target) when target in [:view, :page],
     do: Map.fetch!(resets, target)
+
+  def targets(%State{resets: resets}, :all), do: Map.fetch!(resets, :view)
 
   def targets(%State{}, names) when is_list(names), do: names
 
@@ -165,7 +171,12 @@ defmodule Macaw.State.Reset do
       {writes, dropped} = values(state, names, legal)
       values = Enum.reduce(writes, state.values, fn {name, v}, acc -> Map.put(acc, name, v) end)
       changed = for {name, v} <- writes, Map.fetch!(state.values, name) != v, do: name
-      {:ok, %{state | values: values}, changed, dropped}
+
+      # `:all` also takes back the visitor's changes to the sources (spec/13 §3.6).
+      {overlays, [], moved} =
+        Macaw.State.Changes.apply(state, Macaw.State.Changes.writes(state, %{reset: target}, nil))
+
+      {:ok, %{state | values: values, overlays: overlays}, moved ++ changed, dropped}
     end
   end
 end

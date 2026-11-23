@@ -6,11 +6,12 @@ defmodule Macaw.Builtin.Table do
     * **parameters:** `caption` (text, `"Table"`); `identity` (text, `""`), the field naming
       each row, `""` for rows that can't be selected; `sort` (text, `""`, bindable), the
       field rows are sorted by; `order` (`"asc"` or `"desc"`, bindable); `first` (number,
-      `0`, bindable), the first row a live table's range shows;
+      `0`, bindable), the first row a live table's range shows; `remove` (text, `""`), the
+      words of each row's remove control, `""` for none;
     * **declarations:** one slot, `rows`, whose optional `columns` role names the fields
       shown, in order (any type, many), when unbound every column in the delivered table's
       order (`Macaw.Data.Table.names/1`: name order for rows given as maps);
-      events `"sort"`, `"select"` and `"range"`; default actions on `sort` setting `sort`
+      events `"sort"`, `"select"`, `"range"` and `"remove"`; default actions on `sort` setting `sort`
       and `order` from the event's value, so it sorts with no declarations, and on `range`
       setting `first`; it writes
       `selection` as an identity; it observes `:activate` and `:select`; reading load
@@ -27,7 +28,11 @@ defmodule Macaw.Builtin.Table do
       names a column (nil last, ties in delivered order), and with an `identity` field a
       `select` button in each row's first cell and the row's id from its identity; handed
       a selection in its context (spec/03 §1.7.7), the row holding it `mw-selected` with
-      `aria-current`, every other `mw-muted`;
+      `aria-current`, every other `mw-muted`; with an `identity` and `remove` words, each
+      row ends in a cell holding its remove control (spec/05 §6.8), a button emitting
+      `remove` with the row's identity as its value, its accessible name the words and the
+      identity ("Remove Hyacinth"), or with no socket and the host's links a POST form
+      sending the same event; none where the core says the viewer may not change the rows;
     * **keyed rows:** a table's render is `Macaw.Builtin.Table.Rows`, its head, each row
       as `{key, version, markup}`, its tail and its scope, safe HTML that flattens to the
       markup above in every mode, each row keyed by its identity's spelling, else its
@@ -58,6 +63,11 @@ defmodule Macaw.Builtin.Table do
         default: 0,
         bindable: true,
         doc: "the first row a live table's range shows, from 0, moved by its range event"
+      },
+      "remove" => %{
+        type: :text,
+        default: "",
+        doc: "the words of each row's remove control; empty for none"
       }
     }
   end
@@ -83,7 +93,7 @@ defmodule Macaw.Builtin.Table do
           }
         }
       },
-      events: ["sort", "select", "range"],
+      events: ["sort", "select", "range", "remove"],
       actions: [
         %{on: "sort", set: "sort", value: {:event, [:value, "sort"]}},
         %{on: "sort", set: "order", value: {:event, [:value, "order"]}},
@@ -122,6 +132,10 @@ defmodule Macaw.Builtin.Table do
     .mw-table button:focus-visible,.mw-table th a:focus-visible{outline:2px solid var(--mw-info,#3b6fa8);outline-offset:2px}
     .mw-table tr.mw-selected{outline:2px solid var(--mw-info,#3b6fa8);outline-offset:-2px;font-weight:600}
     .mw-table tr.mw-muted{opacity:0.5}
+    .mw-table .mw-remove{inline-size:1%;white-space:nowrap}
+    .mw-table .mw-remove form{display:inline;margin:0}
+    .mw-table .mw-remove button{text-decoration:none;color:var(--mw-bad,#b3261e);border:1px solid currentColor;border-radius:0.25rem;padding:0 0.375rem}
+    .mw-table .mw-hidden{position:absolute;inline-size:1px;block-size:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
     """
   end
 
@@ -185,7 +199,11 @@ defmodule Macaw.Builtin.Table do
       selection: Selection.read(context, table),
       # Where each row's content lies (#439): the chunks the table reads, each with the
       # rows of the table it holds, read once, so a row's version is a lookup.
-      chunks: chunks(table)
+      chunks: chunks(table),
+      # Each row's remove control (spec/05 §6.8): with an identity and its words, where
+      # the viewer may change the rows; its event builder and, socketless with the host's
+      # links, the POST form it is sent by.
+      remove: remove(context, settings, identity)
     }
 
     # Each row keyed (#434): `{key, version, markup}` in the order drawn, the keys unique
@@ -216,6 +234,7 @@ defmodule Macaw.Builtin.Table do
       escape(settings["caption"]),
       "</caption><thead><tr>",
       Enum.map(columns, &header(&1, sort, settings["order"], context)),
+      remove_header(shared.remove),
       "</tr></thead>"
     ]
 
@@ -226,11 +245,11 @@ defmodule Macaw.Builtin.Table do
       gap_before: gap_before,
       rows: rows,
       gap_after: gap_after,
-      tail: tail,
+      tail: [tail | remove_form(shared.remove)],
       range: range,
       # What every row's markup reads besides its own content and mark (#439): the
       # instance its select event and id name, whether events work, and the columns.
-      scope: {context.instance, shared.encode, columns, identity}
+      scope: {context.instance, shared.encode, columns, identity, remove_scope(shared.remove)}
     }
   end
 
@@ -354,7 +373,16 @@ defmodule Macaw.Builtin.Table do
         id = [shared.id | Base.url_encode64(spelled, padding: false)]
         mark = Selection.at(shared.selection, i)
         attributes = Selection.attributes(mark)
-        markup = [~s(<tr id="), id, ?", attributes, ?> | cells_at(shared.cells, i, select)]
+
+        markup = [
+          ~s(<tr id="),
+          id,
+          ?",
+          attributes,
+          ?>
+          | cells_at(shared.cells, i, select, remove_cell(shared.remove, picked, value, escaped))
+        ]
+
         version = version(shared.chunks, i, mark)
 
         # Keyed by its identity's spelling, which its id already spells; an identity
@@ -365,22 +393,111 @@ defmodule Macaw.Builtin.Table do
 
       _ ->
         mark = Selection.at(shared.selection, i)
-        markup = ["<tr", Selection.attributes(mark), ?> | cells_at(shared.cells, i, [])]
+        markup = ["<tr", Selection.attributes(mark), ?> | cells_at(shared.cells, i, [], [])]
         {{i, version(shared.chunks, i, mark), markup}, seen}
     end
   end
 
-  # A row's cells, the select button in the first shown one; walked once, with no index.
-  # A column the table doesn't have is an empty cell in every row.
-  defp cells_at([], _i, _select), do: ["</tr>"]
+  # A row's cells, the select button in the first shown one and its remove control after
+  # the last; walked once, with no index. A column the table doesn't have is an empty cell
+  # in every row.
+  defp cells_at([], _i, _select, remove), do: [remove, "</tr>"]
 
-  defp cells_at([column | rest], i, select),
-    do: ["<td>", select, cell(Columns.at(column, i)), "</td>" | cells_at(rest, i)]
+  defp cells_at([column | rest], i, select, remove),
+    do: ["<td>", select, cell(Columns.at(column, i)), "</td>" | cells_at(rest, i, remove)]
 
-  defp cells_at([], _i), do: ["</tr>"]
+  defp cells_at([], _i, remove), do: [remove, "</tr>"]
 
-  defp cells_at([column | rest], i),
-    do: ["<td>", cell(Columns.at(column, i)), "</td>" | cells_at(rest, i)]
+  defp cells_at([column | rest], i, remove),
+    do: ["<td>", cell(Columns.at(column, i)), "</td>" | cells_at(rest, i, remove)]
+
+  # The remove control's facts (spec/05 §6.8): `nil` with no identity, no words, or a
+  # viewer the core says may not change the rows; else its words escaped once, its event
+  # builder, and the POST form it is sent by with no socket, `nil` for none.
+  defp remove(_context, _settings, nil), do: nil
+
+  defp remove(context, settings, _identity) do
+    words = settings["remove"] || ""
+    changes = settings["changes"] || %{"writable" => true, "form" => nil}
+
+    if words != "" and changes["writable"] and Mode.allows?(context.mode, :events) do
+      %{
+        words: escape(words),
+        events: Client.events(context, "remove"),
+        context: context,
+        form: changes["form"] && Map.put(changes["form"], "id", Context.id(context, "remove"))
+      }
+    end
+  end
+
+  defp remove_scope(nil), do: nil
+  defp remove_scope(remove), do: {remove.words, remove.form}
+
+  defp remove_header(nil), do: []
+
+  defp remove_header(remove),
+    do: [~s(<th scope="col"><span class="mw-hidden">), remove.words, "</span></th>"]
+
+  # A row's remove control, in a cell of its own: a button sending `remove` with the row's
+  # identity, named by the words and the identity, or a POST form sending the same event.
+  defp remove_cell(nil, _picked, _value, _escaped), do: []
+
+  defp remove_cell(%{form: nil} = remove, picked, _value, escaped) do
+    [
+      ~s(<td class="mw-remove"><button type="button"),
+      Client.row_event(remove.events, value: picked),
+      ~s( aria-label="),
+      remove.words,
+      " ",
+      escaped,
+      ~s(">),
+      remove.words,
+      "</button></td>"
+    ]
+  end
+
+  defp remove_cell(%{form: form} = remove, _picked, value, escaped) do
+    {_name, payload} =
+      List.keyfind(
+        Client.event(remove.context, "remove", value: picked(value, Text.value(value))),
+        Client.event_attribute(),
+        0
+      )
+
+    [
+      ~s(<td class="mw-remove"><button type="submit" form="),
+      form["id"],
+      ~s(" name="mw" value="),
+      escape(payload),
+      ~s(" aria-label="),
+      remove.words,
+      " ",
+      escaped,
+      ~s(">),
+      remove.words,
+      "</button></td>"
+    ]
+  end
+
+  # The one POST form every row's remove button submits with no socket, after the table:
+  # the page's address and the fields every POST carries, written once, each button
+  # naming it and carrying its row's event as `mw`.
+  defp remove_form(%{form: %{"action" => action, "hidden" => hidden, "id" => id}}) do
+    [
+      ~s(<form class="mw-remove-form" id="),
+      id,
+      ~s(" method="post" action="),
+      escape(action),
+      ~s(">),
+      for({name, text} <- hidden, do: hidden(name, text)),
+      "</form>"
+    ]
+  end
+
+  defp remove_form(_remove), do: []
+
+  defp hidden(name, value),
+    do: [~s(<input type="hidden" name="), escape(name), ~s(" value="), escape(value), ~s(">)]
 
   # A cell's text, escaped as iodata; a column the table doesn't have reads `nil`.
   defp cell(nil), do: []

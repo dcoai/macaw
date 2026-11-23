@@ -209,15 +209,48 @@ defmodule Macaw.State.Wire do
   defp targets(validated, cell, name) do
     state = validated.state
 
-    for %{on: ^name, set: set, value: {:event, path}} <- cell.actions,
-        %{type: type} = source <- [Map.get(state, set)],
-        type in @read,
-        reduce: %{} do
-      acc -> Map.update(acc, path, [shape(source)], &[shape(source) | &1])
-    end
+    sets =
+      for %{on: ^name, set: set, value: {:event, path}} <- cell.actions,
+          %{type: type} = source <- [Map.get(state, set)],
+          type in @read,
+          do: {path, shape(source)}
+
+    (sets ++ changes(validated, cell, name))
+    |> Enum.reduce(%{}, fn {path, shape}, acc ->
+      Map.update(acc, path, [shape], &[shape | &1])
+    end)
     |> Map.new(fn {path, shapes} ->
       {path, Enum.min_by(shapes, &Enum.find_index(@read, fn t -> t == element(&1) end))}
     end)
+  end
+
+  # What an `add` or a `remove` action reads, by its source's schema (spec/13 §3): an
+  # added row's fields, each `[:value, field]`, and a removed row's identity, the value
+  # itself for one identity field, else each `[:value, field]`.
+  defp changes(validated, cell, name) do
+    for action <- cell.actions,
+        action.on == name,
+        {effect, source} <- Map.take(action, [:add, :remove]),
+        {:ok, %{description: %{schema: schema}}} <- [Map.fetch(validated.changes, source)],
+        place <- places(effect, schema),
+        do: place
+  end
+
+  defp places(:add, schema) do
+    for {field, %{type: type}} <- schema.fields, type in @read, do: {[:value, field], type}
+  end
+
+  defp places(:remove, schema) do
+    case Macaw.Data.Schema.identity(schema) do
+      [field] ->
+        for type <- [Map.fetch!(schema.fields, field).type], type in @read, do: {:value, type}
+
+      fields ->
+        for field <- fields,
+            type = Map.fetch!(schema.fields, field).type,
+            type in @read,
+            do: {[:value, field], type}
+    end
   end
 
   # A `multi` state's value is a list of values of its type (spec/03 §1.7).

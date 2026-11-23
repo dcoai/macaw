@@ -191,7 +191,7 @@ A **registry** lists the components and layouts a host allows its documents to u
 closed by default: a component is only available when its package is listed. The core's
 built-in components (the feed, the meter, the record, the stat, the status grid, the
 table, the containers: tabs, drawer, accordion and split, and the view controls: sort,
-filter and theme switch) are the package
+filter and theme switch, the add form and the reset) are the package
 `Macaw.Builtin`, which a registry built from a configuration always holds, whatever
 the configuration lists. With none, it is the built-in registry, the one `show/2` uses
 when it is given no `registry:`:
@@ -202,11 +202,13 @@ registry = Macaw.Registry.from_config!([])
 Macaw.Registry.components(registry)
 #=> [
 #      {"macaw.accordion", Macaw.Builtin.Accordion},
+#      {"macaw.add_form", Macaw.Builtin.AddForm},
 #      {"macaw.drawer", Macaw.Builtin.Drawer},
 #      {"macaw.feed", Macaw.Builtin.Feed},
 #      {"macaw.filter", Macaw.Builtin.Filter},
 #      {"macaw.meter", Macaw.Builtin.Meter},
 #      {"macaw.record", Macaw.Builtin.Record},
+#      {"macaw.reset", Macaw.Builtin.Reset},
 #      {"macaw.sort", Macaw.Builtin.Sort},
 #      {"macaw.split", Macaw.Builtin.Split},
 #      {"macaw.stat", Macaw.Builtin.Stat},

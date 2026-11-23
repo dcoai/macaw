@@ -20,7 +20,34 @@ defmodule Macaw.State.Persist do
           into: %{},
           do: {name, text}
 
-    persistence.store(carrier, state.surface, values)
+    carrier |> persistence.store(state.surface, values) |> changes(state, persistence)
+  end
+
+  # The visitor's changes held `:session` (spec/13 §3.1), under the surface's own key for
+  # them, `"<surface>:changes"`, as text: never through a URL, which anyone can be handed.
+  defp changes(carrier, _state, Macaw.State.Persistence.Url), do: carrier
+
+  defp changes(carrier, state, persistence) do
+    case Macaw.State.Changes.dump(state, [:session]) do
+      nil -> persistence.store(carrier, changes_key(state), %{})
+      text -> persistence.store(carrier, changes_key(state), %{"overlays" => text})
+    end
+  end
+
+  defp changes_key(state), do: state.surface <> ":changes"
+
+  # The changes held `:session` read back from their key, each row judged again.
+  defp restored_changes(state, Macaw.State.Persistence.Url, _carrier), do: {:ok, state, []}
+
+  defp restored_changes(%State{policies: policies} = state, _persistence, _carrier)
+       when map_size(policies) == 0,
+       do: {:ok, state, []}
+
+  defp restored_changes(state, persistence, carrier) do
+    case persistence.load(carrier, changes_key(state)) do
+      %{"overlays" => text} -> Macaw.State.Changes.load(state, text, [:session])
+      _none -> {:ok, state, []}
+    end
   end
 
   @doc false
@@ -33,10 +60,12 @@ defmodule Macaw.State.Persist do
           |> Enum.sort()
           |> Enum.reduce({state.values, []}, &restored(state, &1, &2, {:persist, legal}))
 
-        {:ok, %{state | values: values}, Enum.reverse(dropped)}
+        {:ok, state, changes} = restored_changes(%{state | values: values}, persistence, carrier)
+        {:ok, state, Enum.reverse(dropped) ++ changes}
 
       _other ->
-        {:ok, state, [{[:state], {:type, :map}}]}
+        {:ok, state, changes} = restored_changes(state, persistence, carrier)
+        {:ok, state, [{[:state], {:type, :map}} | changes]}
     end
   end
 

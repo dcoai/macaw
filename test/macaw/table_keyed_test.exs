@@ -332,18 +332,18 @@ defmodule Macaw.TableKeyedTest do
     %Rows{rows: [{"a", {d, 0, :muted}, _}, {"b", {d, 1, :selected}, _}], scope: scope} =
       rendered(table, [mode: :live, settings: %{"identity" => "host"}] ++ picked)
 
-    assert scope == {"t1", true, ["host", "ms", "seen"], "host"}
+    assert scope == {"t1", true, ["host", "ms", "seen"], "host", nil}
 
     for {opts, other} <- [
           {[mode: :print, settings: %{"identity" => "host"}],
-           {"t1", false, ["host", "ms", "seen"], "host"}},
+           {"t1", false, ["host", "ms", "seen"], "host", nil}},
           {[mode: :live, instance: "t2", settings: %{}],
-           {"t2", true, ["host", "ms", "seen"], nil}},
+           {"t2", true, ["host", "ms", "seen"], nil, nil}},
           {[
              mode: :live,
              settings: %{"identity" => "host"},
              bindings: %{"rows" => %{"columns" => ["ms"]}}
-           ], {"t1", true, ["ms"], "host"}}
+           ], {"t1", true, ["ms"], "host", nil}}
         ] do
       assert %Rows{scope: ^other, rows: [{_, {^d, 0, nil}, _} | _]} = rendered(table, opts)
     end

@@ -51,8 +51,9 @@ defmodule Macaw.Surface.Env do
 
   @doc false
   # The links a socketless render gives (spec/03 §3.3): `nil`, or a keyword list of the
-  # params a visit arrived with (`%{}` unless given) and `to`, the host's function from
-  # params to an href. Every fault at once, by key.
+  # params a visit arrived with (`%{}` unless given), `to`, the host's function from
+  # params to an href, and `hidden`, the fields every POST form carries (a CSRF token,
+  # spec/13 §3.5), names to text. Every fault at once, by key.
   @spec links_faults({:ok, term()} | :error) :: [{[atom(), ...], term()}]
   def links_faults(:error), do: []
   def links_faults({:ok, nil}), do: []
@@ -60,7 +61,23 @@ defmodule Macaw.Surface.Env do
   def links_faults({:ok, links}) do
     if Keyword.keyword?(links) do
       unknown =
-        for {key, _value} <- links, key not in [:params, :to], do: {[:links, key], :unknown_key}
+        for {key, _value} <- links,
+            key not in [:params, :to, :hidden],
+            do: {[:links, key], :unknown_key}
+
+      hidden =
+        case Keyword.fetch(links, :hidden) do
+          {:ok, %{} = hidden} when not is_struct(hidden) ->
+            for {name, text} <- hidden,
+                not (is_binary(name) and is_binary(text)),
+                do: {[:links, :hidden, name], {:type, :text}}
+
+          {:ok, _other} ->
+            [{[:links, :hidden], {:type, :map}}]
+
+          :error ->
+            []
+        end
 
       params =
         case Keyword.fetch(links, :params) do
@@ -76,7 +93,7 @@ defmodule Macaw.Surface.Env do
           :error -> [{[:links, :to], :required}]
         end
 
-      unknown ++ params ++ to
+      unknown ++ params ++ to ++ hidden
     else
       [{[:links], {:type, :keyword}}]
     end

@@ -675,7 +675,7 @@ sources = %{"services" => {%MyApp.Services{}, nil}, "latency" => {%MyApp.Latency
 
 cell = validated.cells["services"]
 {cell.module, cell.settings}
-#=> {Macaw.Builtin.Table, %{"caption" => "Services", "first" => 0, "identity" => "", "order" => "asc", "sort" => ""}}
+#=> {Macaw.Builtin.Table, %{"caption" => "Services", "first" => 0, "identity" => "", "order" => "asc", "remove" => "", "sort" => ""}}
 
 {validated.order, validated.cells["latency"].slots["rows"].params}
 #=> {["services", "latency"], %{"host" => "web-1"}}

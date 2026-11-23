@@ -31,11 +31,11 @@ alias Macaw.Builtin.Table
 
 {:ok, parameters} = Macaw.Component.parameters(Table)
 Map.new(parameters, fn {name, parameter} -> {name, Map.get(parameter, :default)} end)
-#=> %{"caption" => "Table", "first" => 0, "identity" => "", "order" => "asc", "sort" => ""}
+#=> %{"caption" => "Table", "first" => 0, "identity" => "", "order" => "asc", "remove" => "", "sort" => ""}
 
 {:ok, declarations} = Macaw.Component.declarations(Table, %{})
 {Map.keys(declarations.slots), declarations.events, declarations.writes, declarations.reading}
-#=> {["rows"], ["sort", "select", "range"], %{"selection" => :identity}, :scan}
+#=> {["rows"], ["sort", "select", "range", "remove"], %{"selection" => :identity}, :scan}
 
 columns = declarations.slots["rows"].requires["columns"]
 {columns.many, columns.optional}

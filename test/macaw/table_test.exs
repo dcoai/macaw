@@ -77,7 +77,8 @@ defmodule Macaw.TableTest do
               "identity" => %{default: ""},
               "sort" => %{bindable: true},
               "order" => %{values: ["asc", "desc"], bindable: true},
-              "first" => %{type: :number, default: 0, bindable: true}
+              "first" => %{type: :number, default: 0, bindable: true},
+              "remove" => %{type: :text, default: ""}
             }} =
              Component.parameters(Table)
 
@@ -88,8 +89,8 @@ defmodule Macaw.TableTest do
              d.slots["rows"].requires["columns"]
 
     assert {d.events, d.writes, d.observes, d.reading} ==
-             {["sort", "select", "range"], %{"selection" => :identity}, [:activate, :select],
-              :scan}
+             {["sort", "select", "range", "remove"], %{"selection" => :identity},
+              [:activate, :select], :scan}
 
     assert Component.budget(Table, "rows", %{}, Macaw.Test.Contexts.at({600, 320})) == {:ok, 40}
     assert Component.budget(Table, "rows", %{}, Macaw.Test.Contexts.at({600, 32})) == {:ok, 10}
