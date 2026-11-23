@@ -14,6 +14,9 @@ defmodule Macaw.Builtin do
     * `Macaw.Builtin.Drawer`, `"macaw.drawer"`: one pane behind a toggle.
     * `Macaw.Builtin.Accordion`, `"macaw.accordion"`: panes as disclosures, one open at a time.
     * `Macaw.Builtin.Split`, `"macaw.split"`: two panes with a separator between.
+    * `Macaw.Builtin.Sort`, `"macaw.sort"`: a choice of a table's sort field and order.
+    * `Macaw.Builtin.Filter`, `"macaw.filter"`: a choice of one value of one field.
+    * `Macaw.Builtin.ThemeSwitch`, `"macaw.theme_switch"`: a choice of the viewer's theme.
   """
 
   @doc "The package's members."
@@ -29,6 +32,9 @@ defmodule Macaw.Builtin do
       Macaw.Builtin.Tabs,
       Macaw.Builtin.Drawer,
       Macaw.Builtin.Accordion,
-      Macaw.Builtin.Split
+      Macaw.Builtin.Split,
+      Macaw.Builtin.Sort,
+      Macaw.Builtin.Filter,
+      Macaw.Builtin.ThemeSwitch
     ]
 end

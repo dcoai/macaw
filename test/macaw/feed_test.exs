@@ -254,8 +254,24 @@ defmodule Macaw.FeedTest do
 
     surface =
       Surface.build!("all",
+        state: %{
+          "by" => %{type: :text, values: ["n", "what"], initial: "n"},
+          "state" => %{type: :category, values_from: "g.state"}
+        },
         cells: [
           {"macaw.table", source: "s"},
+          {"macaw.sort",
+           name: "sort",
+           kind: :control,
+           actions: [%{on: "sort", set: "by", value: {:event, [:value, "sort"]}}]},
+          {"macaw.filter",
+           name: "filter",
+           kind: :control,
+           actions: [%{on: "filter", set: "state", value: {:event, :value}}]},
+          {"macaw.theme_switch",
+           name: "theme",
+           kind: :control,
+           actions: [%{on: "theme", set: "theme", value: {:event, :value}}]},
           {"macaw.status_grid", source: "g", fields: %{"name" => "host", "status" => "state"}},
           {"macaw.stat", source: "s", fields: %{"value" => "n"}},
           {"macaw.meter", source: "s", settings: %{"max" => 10}, fields: %{"value" => "n"}},
@@ -269,11 +285,11 @@ defmodule Macaw.FeedTest do
         ]
       )
 
-    {:ok, v} = Surface.validate(surface, Registry.new!([Macaw.Builtin]), sources)
+    assert {:ok, v} = Surface.validate(surface, Registry.new!([Macaw.Builtin]), sources)
     names = for {name, _} <- Registry.components(Registry.new!([Macaw.Builtin])), do: name
 
     assert Enum.sort(names) ==
-             ~w(macaw.accordion macaw.drawer macaw.feed macaw.meter macaw.record macaw.split macaw.stat macaw.status_grid macaw.table macaw.tabs)
+             ~w(macaw.accordion macaw.drawer macaw.feed macaw.filter macaw.meter macaw.record macaw.sort macaw.split macaw.stat macaw.status_grid macaw.table macaw.tabs macaw.theme_switch)
 
     for mode <- [:live, :socketless, :neutral, :print] do
       html =
@@ -288,7 +304,8 @@ defmodule Macaw.FeedTest do
             "<meter",
             "<dl>",
             "<ol>",
-            ~s(role="tablist")
+            ~s(role="tablist"),
+            "mw-control"
           ],
           do: assert(html =~ mark, "#{mode}: no #{mark}")
 

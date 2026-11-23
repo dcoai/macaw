@@ -127,6 +127,7 @@ defmodule Macaw.Surface.Cells do
        fetched: fetched,
        level: judged.level,
        env: judged.env,
+       state: judged.state,
        values: judged.state.values
      }}
   end
@@ -135,7 +136,7 @@ defmodule Macaw.Surface.Cells do
 
   # One cell of a known name, built from what was judged: its cost is its own.
   defp one(%{validated: validated, fetched: fetched} = given, name),
-    do: entry(validated, name, fetched, given.level, given.env, given.values)
+    do: entry(validated, name, fetched, given.level, given.env, given.state)
 
   # The cells' link builder (spec/03 §3.3): with `links:` and in `:socketless`, an event's
   # href is the host's `to` of the params a visit arrived with, the state the event would
@@ -174,11 +175,11 @@ defmodule Macaw.Surface.Cells do
     end
   end
 
-  defp entry(validated, name, fetched, level, env, values) do
+  defp entry(validated, name, fetched, level, env, state) do
     case Map.fetch(fetched, name) do
       {:ok, %{deliveries: %{} = deliveries, drawn: drawn}} when not is_struct(deliveries) ->
         if drawn in Drawn.all(),
-          do: built(validated, name, deliveries, drawn, level, env, values),
+          do: built(validated, name, deliveries, drawn, level, env, state),
           else: {:error, [{[:fetched, name, :drawn], {:type, :drawn}}]}
 
       {:ok, _other} ->
@@ -271,10 +272,12 @@ defmodule Macaw.Surface.Cells do
     cell |> Bound.settings(values) |> panes(cell, name, env)
   end
 
-  defp built(validated, name, deliveries, drawn, level, env, values) do
+  defp built(validated, name, deliveries, drawn, level, env, state) do
+    values = state.values
     cell = Map.fetch!(validated.cells, name)
     rendering = Map.fetch!(validated.rendering, name)
     settings = settings(validated, name, env, values)
+    {settings, drawn} = choices(validated, cell, settings, env, state, drawn)
 
     handed = handed(validated, name, values)
     context = context(validated, name, env, level, selection(cell, handed))
@@ -331,6 +334,13 @@ defmodule Macaw.Surface.Cells do
   end
 
   defp panes(settings, _cell, _name, _env), do: settings
+
+  # A control cell's choices and form in its settings (spec/05 §6.7), and the drawn state
+  # it renders in; any other cell's are as they are.
+  defp choices(validated, %{choices: [_ | _]} = cell, settings, env, state, drawn),
+    do: Macaw.Surface.Choices.settings(validated, cell, settings, env, state, drawn)
+
+  defp choices(_validated, _cell, settings, _env, _state, drawn), do: {settings, drawn}
 
   # The selection a cell is handed in its own fields (spec/03 §1.7), `nil` for a cell it
   # isn't handed to or when nothing is selected.

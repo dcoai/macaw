@@ -681,7 +681,10 @@ defmodule Macaw.Surface do
   renders at its value, through a `:contained` component's `bound/3`. With `links:`, the
   host's `[params: params, to: fun]` (spec/03 §3.3), a `:socketless` render gives each cell
   a link builder: an event's `href` is `to` of the params with the state the event would
-  give written in, so the table's sort headers are links to the sorted view. It has no fault to
+  give written in, so the table's sort headers are links to the sorted view. With `legal:`,
+  the current legal values by name as `Macaw.State.apply/3` takes them, the view controls
+  (spec/05 §6.7) offer them; a control a `values_from` state's values aren't given for draws
+  `loading`. It has no fault to
   answer, so a value it can't build a cell's context from, or a state it can't render at,
   is a wrong call, and raises (spec/00 §4.3).
   """
@@ -766,8 +769,9 @@ defmodule Macaw.Surface do
 
   @doc """
   Fetches and renders in one call: `render(validated, fetch(validated, env), env)`, the env
-  judged once for both (spec/06 §3.6): its keys checked for one given twice, its state
-  resolved and the viewer's preferences built once.
+  judged once for both, and, when it gives no `legal:`, the view controls' legal values read
+  with its sources (spec/05 §6.7). Its keys are checked once for one given twice, its state
+  resolved and the viewer's preferences built once (spec/06 §3.6).
   """
   @spec render(Macaw.Surface.Validated.t(), keyword()) :: Phoenix.HTML.safe()
   def render(%Macaw.Surface.Validated{} = validated, env) when is_list(env),
@@ -793,7 +797,9 @@ defmodule Macaw.Surface do
     connected and `:socketless` before, as `Phoenix.LiveView.connected?/1` reads it;
   - `state:`, the surface's `%Macaw.State{}`, or every state source at its initial value
     when not given;
-  - `links:`, `nil` unless given, or the host's links for a render with no socket.
+  - `links:`, `nil` unless given, or the host's links for a render with no socket;
+  - `legal:`, the legal values the view controls offer (spec/05 §6.7), read here with
+    `legal/3` of the controls' `values_from` states unless given.
 
   It validates the surface on every call, so it is the convenience for a one-off. A hot
   path validates once, when the document is loaded or changes, keeps the validated surface,
@@ -808,7 +814,8 @@ defmodule Macaw.Surface do
   :non_neg_integer}}`, `{[:manager], {:type, :reader}}`, and a context's faults at `[:mode]`, `[:theme]` and
   `[:heading_level]`, a `links:` it can't use by key (`{[:links], {:type, :keyword}}`,
   `{[:links, key], :unknown_key}`, `{[:links, :params], {:type, :map}}`, `{[:links, :to],
-  :required}` and `{[:links, :to], :not_a_function}`), `{[:state], {:type, :state}}`, and
+  :required}` and `{[:links, :to], :not_a_function}`), a `legal:` `Macaw.State.apply/3`
+  refuses (`{[:legal], {:type, :map}}`), `{[:state], {:type, :state}}`, and
   `{[key], :duplicate}` for any key given twice. An env that isn't a keyword list
   is `{[], {:type, :keyword}}`. Then validation's faults; then a
   state of another surface, `{[:state], {:surface_mismatch, name}}`, or, with no state,

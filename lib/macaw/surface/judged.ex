@@ -89,8 +89,11 @@ defmodule Macaw.Surface.Judged do
           rendering ++
           for({[key], _reason} = f <- fetching, key in [:now, :width, :row_height], do: f) ++
           values_faults(Keyword.get(env, :values, %{})) ++
+          legal_faults(Keyword.fetch(env, :legal)) ++
           panes_faults(validated, Keyword.get(env, :panes, %{}))
       )
+
+    env = legal(env)
 
     resolved =
       if (:readers in wanted and readers == []) or (:cells in wanted and cells == []) or
@@ -149,6 +152,28 @@ defmodule Macaw.Surface.Judged do
   defp judgment([], :ok), do: :ok
   defp judgment([], {:error, faults}), do: {:error, faults}
   defp judgment(faults, _resolved), do: {:error, faults}
+
+  # The legal values a render offers its controls (spec/05 §6.7), as `apply/3` takes them:
+  # a map of a state's name to a set or a list.
+  defp legal_faults(:error), do: []
+
+  defp legal_faults({:ok, legal}) do
+    case Macaw.State.Apply.options(legal: legal) do
+      {:ok, _scopes, _legal} -> []
+      {:error, faults} -> faults
+    end
+  end
+
+  # The env's legal values each a set, as `apply/3` spells a list into one, so a render
+  # offers each value once; an env whose `legal:` is refused is left as it was.
+  defp legal(env) do
+    with {:ok, legal} <- Keyword.fetch(env, :legal),
+         {:ok, _scopes, sets} <- Macaw.State.Apply.options(legal: legal) do
+      Keyword.put(env, :legal, sets)
+    else
+      _absent_or_refused -> env
+    end
+  end
 
   defp values_faults(%{} = values) when not is_struct(values), do: []
   defp values_faults(_values), do: [{[:values], {:type, :map}}]

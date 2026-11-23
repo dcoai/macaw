@@ -236,7 +236,8 @@ Components ship in packages, which bring their own dependencies (Macaw never imp
 - **the status grid** (§6.2): one tile per thing, its state's words and its role's color, reading load `:glance`;
 - **the stat** (§6.3) and **the meter** (§6.4): one number from a slot's rows, alone or against its range, reading load `:glance`;
 - **the record** (§6.5): one row as a definition list, reading load `:scan`;
-- **the feed** (§6.6): time-ordered rows, newest first, reading load `:scan`.
+- **the feed** (§6.6): time-ordered rows, newest first, reading load `:scan`;
+- **the view controls** (§6.7): the sort, a filter on one field and the theme switch, of kind `:control`, each offered the data's values and working with no socket.
 
 **The built-ins read columns, never rows** (#381): data stays columnar from the source to the markup. A delivery comes to a built-in packed into its table, once, at fetch ([06 §3.5](06-pages.md#pages-surface-fetch)), and each built-in that reads rows (the table, the status grid, the stat, the meter, the record and the feed) reads the columns it needs from it with macaw_data's packed reads (`Macaw.Data.Table.fold_column/4`, each value read from its chunk's buffers with no list of the column built), never packing it again and never building a map per row: the record reads its one row alone (`Table.rows_at/2`), and the status grid orders the rows' indexes, not the rows (`Macaw.Data.Source.Order.sort_with/4`). A delivery handed over unpacked, as a component kit hands one, is packed once by the render that reads it. What each draws is unchanged.
 
@@ -492,6 +493,89 @@ the feed's stylesheet has a rule for every class it emits and each built-in role
 
 ```test:builtins-end-to-end
 a surface of every built-in component over in-memory sources validates and renders in every mode, with no inline style, and each is a member of Macaw.Builtin
+```
+
+### 6.7 The view controls {#components-controls}
+
+**Three built-in controls change how the data is viewed** (#452, macaw#446 need 1): the sort, a filter on one field, and the theme switch. Each is a cell of the document, not host markup; each writes its state through the cell's own `set` actions (§1.3 of [03](03-state.md#state-actions)); each offers only what the data holds; and each works live and with no socket, on a page's first render or with JavaScript off.
+
+```elixir
+Macaw.Surface.build!("demo",
+  state: %{
+    "range" => %{type: :category, values_from: "birds.range"},
+    "birds.sort" => %{type: :text, values: ["name", "range", "wingspan"], initial: "name"},
+    "birds.order" => %{type: :category, values: ["asc", "desc"], initial: "asc"}
+  },
+  cells: [
+    {"macaw.sort", name: "sort", kind: :control,
+     actions: [%{on: "sort", set: "birds.sort", value: {:event, [:value, "sort"]}},
+               %{on: "sort", set: "birds.order", value: {:event, [:value, "order"]}}]},
+    {"macaw.filter", name: "range", kind: :control, settings: %{"label" => "Range"},
+     actions: [%{on: "filter", set: "range", value: {:event, :value}}]},
+    {"macaw.theme_switch", name: "theme", kind: :control,
+     actions: [%{on: "theme", set: "theme", value: {:event, :value}}]},
+    {"macaw.table", name: "birds", source: "birds", params: %{"range" => {:state, "range"}}}
+  ]
+)
+```
+
+- **The components,** each in the package `Macaw.Builtin`, of kind `:control`, `:pure`, with no slots and no default actions, so a control never names a state itself:
+  - **`Macaw.Builtin.Sort`, `"macaw.sort"`:** a table's sort field and order. Parameters `label` (text, `"Sort"`), the choices' legend; `field` (text, `"Sort by"`) and `order` (text, `"Order"`), its two selects' labels. Its event `"sort"` carries `%{"sort" => field, "order" => order}`, as the table's own sort headers do (§6.1). A table's sort is per-cell state (`<cell>.sort`, `<cell>.order`, [03 §1.3](03-state.md#state-default-actions)), so its placement's actions set that cell's states, declared on the surface with their legal values as `Macaw.Surface.expand/2` writes them; either action may be left out, and the control then offers the one it sets. The order's options are written `Ascending` and `Descending`.
+  - **`Macaw.Builtin.Filter`, `"macaw.filter"`:** one value of one field. Parameters `label` (text, `"Filter"`), its select's label; `none` (text, `"All"`), the words of an option for no value, which clears the filter, `""` for no such option. Its event `"filter"` carries the value chosen, and its action sets a `values_from` state ([03 §1.7.1](03-state.md#state-values-from)) that a slot's request param or a derived source reads.
+  - **`Macaw.Builtin.ThemeSwitch`, `"macaw.theme_switch"`:** the viewer's theme. Parameters `label` (text, `"Theme"`) and `none` (text, `"Default"`), the option for no theme, the host's. Its event `"theme"` carries a theme's name, and its action sets the `theme` preference, which rendering applies by itself ([03 §1.7.3](03-state.md#state-preferences)). Its options are written as their names with `_` as a space.
+- **A control is a behavior of macaw's,** `Macaw.Control`, as `Macaw.Container` and `Macaw.RequestReads` are: `chooses/0` names the event it chooses with. **Each `set` action of the cell on that event is a choice:** the state it sets, and the place in the event's value it reads, `{:event, :value}` for a control of one choice or `{:event, [:value, key]}` for each of several.
+- **Validated with the surface** ([06 §3.4](06-pages.md#pages-surface-validate)), each fault at once, at `[:cells, cell, :actions, i | path]`:
+  - a control with no choice: `{:no_choices, event}` at `[:cells, cell, :actions]`;
+  - a choice's `value` that is neither path, a key read twice, or a control mixing the value itself with keys of it: `{:type, :choice}` at `[..., :value]`;
+  - a state whose legal values can't be offered, neither closed `values`, nor `values_from`, nor the `theme` preference: `{:no_choices, name}` at `[..., :set]`; a `multi` one, which a select holds one value of, `{:multi_state, name}` there; an unknown one as any action's (§1.3 of 03).
+  - The validated surface holds each control's choices (`choices`, `%{key, state}` in the actions' order) and `offered`, the `values_from` states the controls offer, in name order.
+- **Its options are the state's current legal values,** so a choice is always among what the data holds ([07 §2.2](07-documents.md#documents-request-check)): a state's closed `values` in their order; a `values_from` state's current values, read by `Macaw.Surface.legal/3`, in their order; and, for the `theme` preference, the registry's themes by name ([12 §1.1](12-registry.md#registry-host)). Each option is its value as the state holds it and its text as persistence writes it ([03 §3.2](03-state.md#state-persistence-restore)).
+  - **Rendering takes them as `legal:`,** a key of `render/3`'s, `cells/3`'s and `cell/4`'s env ([06 §3.6](06-pages.md#pages-surface-render)), the same map `apply/3` takes, each entry a set or a list; a `legal:` that isn't a map is `{[:legal], {:type, :map}}`, an entry neither a set nor a list `{[:legal, name], {:type, :list}}`. A live runtime reads them once for `apply/3` and hands the same values to the render (macaw_live #82).
+  - **`render/2` and `show/2` read them** when the host gives no `legal:`: `legal/3` of `offered`, with the fetch's sources, now, viewer, timeout and manager, in the same call that fetches; when reading them together fails, each state is read on its own, so one source that can't answer leaves the other controls offered.
+  - **A choice with no legal values given offers nothing:** a check that can't be made is never a pass, so the control draws `loading` rather than offer a value nobody checked.
+  - **The core hands them in the cell's settings,** as it hands a container its panes (§5.2): `"choices"`, a list in the actions' order of `%{"key", "state", "field", "current", "options"}`, the key read, the state, its URL parameter (`"<surface>[<state>]"`), its current value and its options, each `%{"value", "text"}`; and `"form"`, the GET form's facts below or `nil`. A component handed none (a kit's fixture) renders one empty choice under its label.
+- **Markup:** each choice is a native `<select class="mw-control-select">` named by its `<label class="mw-control-label" for>`; a control of several groups them in a `<fieldset>` whose `<legend>` is its `label`, and one of one choice labels its select with its `label`. The current value's option is `selected`; a `none` option for no value comes first. Three forms, by what the mode allows:
+  - **With no socket, a GET form over the URL** ([03 §3.3](03-state.md#state-persistence-links)): rendering `:socketless` with the host's `links:`, one `<form class="mw-control" method="get">` whose `action` is the page's address (`to` of no params, its query left off, since a GET submission replaces it), the visit's params with the current state written in, less the control's own states, as `<input type="hidden">`s in name order, each select named by its state's URL parameter, each option's value its text, and a `<button type="submit">` `Apply`. Submitting it loads the view chosen, which `Macaw.State.restore/4` reads back with the legal values, so the controls work on the first render and with JavaScript off.
+  - **Live, a form a choice:** in `:live`, and in `:socketless` without `links:` (inert until the socket connects, as every event wire is), each select in its own `<form class="mw-control-choice" phx-change="mw-event">`, named `mw`, each option's value the event's JSON payload as `Macaw.Component.Client.event/3` writes it. A change sends the one LiveView event every control sends, read by `Macaw.State.event/3` ([03 §1.6](03-state.md#state-wire)); a control of several choices carries the other choices' current values in each option's payload, so a change writes them all.
+  - **In `:neutral` and `:print`,** a `<p class="mw-control">` of each choice's label and its current option's words, with no form and no event wire.
+- **Stylesheet:** one static sheet the three share, `stylesheet/0` of each, served at `stylesheet_path/0`, its content address: every color a theme custom property with the default theme's value as its fallback; no `url(` and no `@import`.
+- **Each passes `macaw_component`'s kit,** accessibility included: a label for each select, native `<select>` and `<form>` elements, keyboard use with no tab index of their own.
+- **It costs its options' work:** a control's render costs a bounded count of reductions an option, each option's text or payload written once.
+
+```test:controls-declares
+the sort, filter and theme switch are members of Macaw.Builtin of kind control with their parameters, one event each and no default actions, controls by chooses/0; a control with no choice, a choice's path of neither form, a key read twice or keys mixed with the value, a state with no legal values to offer, a multi state and an unknown one are faults at their paths at once; a document of controls round-trips through its JSON form; the validated surface holds each control's choices and the values_from states offered
+```
+
+```test:controls-live
+the table sorts and filters from the document's sort and filter, each option's payload read by event/3 as LiveView sends a form's change and applied by apply/3 with legal:, a sort's choice carrying the other's current value, the none option clearing the filter; a value the data doesn't hold, sent by hand, is refused with the state kept, and a write with no legal values is unchecked; the theme switch's choice applies the theme
+```
+
+```test:controls-socketless
+rendered socketless with links, each control is a GET form to the page's path, the visit's params and the state chosen kept as hidden inputs, each select named by its state's URL parameter with options of persistence's text; submitting a form as a browser does and restoring it with restore/4 renders the table filtered and sorted and the theme applied; with no links the live forms render, and in neutral and print the choices as text with no form and no wire
+```
+
+```test:controls-refused
+a hand-made GET with a filter value the data doesn't hold, a sort field outside its values and a theme the registry lacks is refused value by value by restore/4, each state keeping its value and the rest restored; a values_from value with no legal values is unchecked and not restored; restore/3 judges by type and values alone; restore/4's bad opts are faults with nothing restored
+```
+
+```test:controls-options
+over generated rows, the filter's options in every mode equal the field's distinct values as legal/2 reads them, and the theme switch's the registry's themes
+```
+
+```test:controls-legal-env
+render/3 offers the legal: values given, as a set or a list, and a control given none draws loading; render/2 and show/2 read them with the fetch's sources when none is given, as render/3 given them renders; a source that can't answer leaves its control loading and the others offered; a legal: cells/3 can't use is a fault by key
+```
+
+```test:controls-kit
+each control passes the component kit; on a page every select is native and named by its label, live and socketless, with no tab index of its own
+```
+
+```test:controls-stylesheet
+the controls' one stylesheet has a rule for every class they emit in every mode, every color a theme property, no url( and no @import, and each control's path is its content's address
+```
+
+```test:controls-cost
+a filter's render costs a bounded count of reductions an option, live and as a GET form, between 10 options and 1,000
 ```
 
 ## 7. The contract and the core {#components-libraries}

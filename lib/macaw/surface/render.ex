@@ -23,8 +23,38 @@ defmodule Macaw.Surface.Render do
   # keys are checked, its state resolved and the viewer's preferences built once.
   @spec fetch_render(Validated.t(), keyword()) :: Phoenix.HTML.safe()
   def fetch_render(%Validated{} = validated, env) when is_list(env) do
-    judged = Judged.judge(validated, env, [:readers, :chrome, :cells])
+    judged = Judged.judge(validated, legal(validated, env), [:readers, :chrome, :cells])
     rendered(validated, Fetch.judged(validated, judged), judged)
+  end
+
+  # The legal values the surface's controls offer (spec/05 §6.7), read with the fetch's
+  # sources, now and viewer when the host gives no `legal:` (spec/07 §2.2), each state its
+  # own read when reading them together fails, so one source that can't answer leaves the
+  # others' controls offered. A state whose values can't be read has none, and its control
+  # draws `loading`.
+  defp legal(%Validated{offered: []}, env), do: env
+
+  defp legal(validated, env) do
+    if Keyword.keyword?(env) and not Keyword.has_key?(env, :legal) and
+         Keyword.has_key?(env, :sources) and Keyword.has_key?(env, :now) do
+      read = Keyword.take(env, [:sources, :now, :viewer, :timeout, :manager])
+
+      legal =
+        case Macaw.Surface.Legal.legal(validated, read, names: validated.offered) do
+          {:ok, legal} ->
+            legal
+
+          {:error, _faults} ->
+            for name <- validated.offered,
+                {:ok, one} <- [Macaw.Surface.Legal.legal(validated, read, names: [name])],
+                reduce: %{},
+                do: (acc -> Map.merge(acc, one))
+        end
+
+      env ++ [legal: legal]
+    else
+      env
+    end
   end
 
   defp judged(validated, env, wanted) do

@@ -24,14 +24,14 @@ defmodule Macaw.State.Persist do
   end
 
   @doc false
-  @spec restore(State.t(), module(), term()) :: {:ok, State.t(), [term()]}
-  def restore(%State{} = state, persistence, carrier) do
+  @spec restore(State.t(), module(), term(), map() | nil) :: {:ok, State.t(), [term()]}
+  def restore(%State{} = state, persistence, carrier, legal \\ nil) do
     case persistence.load(carrier, state.surface) do
       %{} = loaded when not is_struct(loaded) ->
         {values, dropped} =
           loaded
           |> Enum.sort()
-          |> Enum.reduce({state.values, []}, &restored(state, &1, &2, :persist))
+          |> Enum.reduce({state.values, []}, &restored(state, &1, &2, {:persist, legal}))
 
         {:ok, %{state | values: values}, Enum.reverse(dropped)}
 
@@ -65,7 +65,7 @@ defmodule Macaw.State.Persist do
       |> Enum.with_index()
       |> Enum.reduce({state.values, []}, fn
         {%{state: name, value: text}, _i}, acc ->
-          restored(state, {name, text}, acc, :snapshot)
+          restored(state, {name, text}, acc, {:snapshot, nil})
 
         {_other, i}, {values, dropped} ->
           {values, [{[:snapshot, :states, i], {:type, :entry}} | dropped]}
@@ -86,8 +86,10 @@ defmodule Macaw.State.Persist do
 
   # One stored value: read by its source's shape, judged as apply/2 judges it, and judged
   # by any request param it is bound into; any failure drops it, reported at its path.
-  # `kind` says what may hold it: persistence (`persist`), or a snapshot (`snapshot`).
-  defp restored(state, {name, text}, {values, dropped}, kind) do
+  # `kind` says what may hold it: persistence (`persist`), or a snapshot (`snapshot`); with
+  # `legal` (restore/4's), a value is checked against them as a change is (spec/07 §2.2):
+  # a `values_from` state's, and any other state's given an entry.
+  defp restored(state, {name, text}, {values, dropped}, {kind, legal}) do
     at = [:state, name]
 
     with {:held, true} <- {:held, not Apply.local?(state, name)},
@@ -95,6 +97,7 @@ defmodule Macaw.State.Persist do
          {:persisted, true} <- {:persisted, kept?(state, name, kind)},
          {:read, {:ok, value}} <- {:read, Text.read(shape(state, name), text, state.selection)},
          {:judge, {:ok, judged}} <- {:judge, Apply.judge(state, name, value)},
+         {:judge, :ok} <- {:judge, legal(state, name, judged, legal)},
          next = Map.put(values, name, judged),
          {:params, []} <- {:params, Bound.param_faults(state.params, next, [name])} do
       {next, dropped}
@@ -105,6 +108,26 @@ defmodule Macaw.State.Persist do
       {:read, :error} -> {values, [{at, {:type, type(state, name)}} | dropped]}
       {:judge, {:error, reason}} -> {values, [{at, reason} | dropped]}
       {:params, faults} -> {values, Enum.reverse(faults) ++ dropped}
+    end
+  end
+
+  defp legal(_state, _name, _value, nil), do: :ok
+
+  defp legal(state, name, value, legal) do
+    with :ok <- Apply.check(state, name, value, legal) do
+      case Map.fetch(legal, name) do
+        {:ok, allowed} ->
+          case Enum.find(
+                 List.wrap(value),
+                 &(not MapSet.member?(allowed, Macaw.Surface.Legal.spelled(&1)))
+               ) do
+            nil -> :ok
+            illegal -> {:error, {:not_allowed, illegal}}
+          end
+
+        _unchecked ->
+          :ok
+      end
     end
   end
 

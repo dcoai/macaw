@@ -50,6 +50,10 @@ defmodule Macaw.Surface.Validated do
   `themes` is the host's registry's themes by name (spec/12 §1.1), so a render resolves the
   viewer's `theme` preference (spec/03 §1.7.3) with no registry in hand.
 
+  A control cell's `choices` are the states it offers (spec/05 §6.7, `Macaw.Control`), each
+  `%{key, state}`, `nil` for any other cell; `offered` is the `values_from` states among
+  them, in name order, whose legal values a render reads when the host gives none.
+
   Rendering takes only a validated surface, so nothing renders that hasn't passed.
   """
 
@@ -87,7 +91,8 @@ defmodule Macaw.Surface.Validated do
     :events,
     :rendering,
     exports: %{},
-    themes: %{}
+    themes: %{},
+    offered: []
   ]
 
   @type rendering :: %{
@@ -116,7 +121,8 @@ defmodule Macaw.Surface.Validated do
           declarations: Component.Declarations.t(),
           slots: %{String.t() => slot()},
           bound: %{String.t() => String.t()},
-          actions: [Macaw.Surface.Cell.action()]
+          actions: [Macaw.Surface.Cell.action()],
+          choices: [%{key: String.t() | nil, state: String.t()}] | nil
         }
 
   @type t :: %__MODULE__{
@@ -130,7 +136,8 @@ defmodule Macaw.Surface.Validated do
           events: %{String.t() => map()},
           rendering: %{String.t() => rendering()},
           exports: %{String.t() => String.t()},
-          themes: %{String.t() => Macaw.Layers.Theme.t()}
+          themes: %{String.t() => Macaw.Layers.Theme.t()},
+          offered: [String.t()]
         }
 
   @doc false
@@ -218,7 +225,8 @@ defmodule Macaw.Surface.Validated do
           events: Macaw.State.Wire.cells(surface.name, cells),
           rendering: rendering(surface, cells, layout),
           exports: exports,
-          themes: registry.themes
+          themes: registry.themes,
+          offered: offered(cells, declared)
         })
 
       all ->
@@ -240,6 +248,19 @@ defmodule Macaw.Surface.Validated do
          prepared: nil
        }}
     end)
+  end
+
+  # The `values_from` states the surface's controls offer (spec/05 §6.7), in name order,
+  # each once: the names a render reads the legal values of when the host gives none.
+  defp offered(cells, declared) do
+    offered =
+      for {_name, %{choices: [_ | _] = choices}} <- cells,
+          %{state: state} <- choices,
+          match?({:ok, %{values_from: from}} when from != nil, Map.fetch(declared, state)),
+          uniq: true,
+          do: state
+
+    Enum.sort(offered)
   end
 
   # Each cell the selection is handed to (spec/03 §1.7, §1.7.7): a contained cell through
@@ -388,6 +409,7 @@ defmodule Macaw.Surface.Validated do
 
     actions = cell.actions || []
     action_faults = actions(path, actions, configured, state)
+    {choices, choice_faults} = choices(path, actions, configured, state)
     {defaults, default_faults} = defaults(name, cell, configured, state, parameters)
     pane_faults = panes(path, kind, cell.panes, configured)
 
@@ -399,6 +421,7 @@ defmodule Macaw.Surface.Validated do
            faults ++
            slot_faults ++
            action_faults ++
+           choice_faults ++
            default_faults do
       [] ->
         {:ok,
@@ -412,7 +435,9 @@ defmodule Macaw.Surface.Validated do
            # when it is asked (#418): the preset and the cell's own settings.
            stack: stack(preset, own),
            bound: Map.merge(bound, defaults.bound),
-           actions: actions ++ defaults.actions
+           actions: actions ++ defaults.actions,
+           # A control's choices (spec/05 §6.7), `nil` for any other cell.
+           choices: choices
          }), defaults.state}
 
       all ->
@@ -640,6 +665,69 @@ defmodule Macaw.Surface.Validated do
 
     sets ++ resets ++ ons
   end
+
+  # A control's choices (spec/05 §6.7, `Macaw.Control`): each `set` action on the event it
+  # chooses with, in declared order, `%{key, state}`, the key of the event's value it
+  # reads (`nil` for the value itself) and the state it sets. Each must read the value or
+  # one key of it, every choice of a control alike and each key once, and set a state
+  # whose legal values can be offered: a declared one holding one value, with closed
+  # `values` or `values_from`, or the `theme` preference, offered the registry's themes.
+  # A control with no choice is `{:no_choices, event}` at its actions. `nil` for a cell
+  # that isn't a control, and for one whose component can't be had, whose actions are
+  # unchecked already.
+  defp choices(path, actions, {module, _settings, _declarations}, state) do
+    if Macaw.Control.control?(module) do
+      event = module.chooses()
+      at = path ++ [:actions]
+
+      found =
+        for {%{on: ^event, set: name, value: value}, i} <- Enum.with_index(actions),
+            do: {i, name, choice_key(value)}
+
+      keys = for {_i, _name, {:ok, key}} <- found, do: key
+
+      faults =
+        for {i, name, key} <- found,
+            fault <-
+              choice_faults(at ++ [i], name, key, keys, known(state, name, at ++ [i, :set])),
+            do: fault
+
+      faults = if found == [], do: [{at, {:no_choices, event}}], else: faults
+
+      {for({_i, name, {:ok, key}} <- found, do: %{key: key, state: name}), faults}
+    else
+      {nil, []}
+    end
+  end
+
+  defp choices(_path, _actions, _unchecked, _state), do: {nil, []}
+
+  defp choice_key({:event, :value}), do: {:ok, nil}
+  defp choice_key({:event, [:value, key]}) when is_binary(key), do: {:ok, key}
+  defp choice_key(_path), do: :error
+
+  defp choice_faults(at, name, key, keys, known) do
+    value =
+      case key do
+        :error ->
+          [{at ++ [:value], {:type, :choice}}]
+
+        {:ok, key} ->
+          mixed = key != nil and nil in keys
+          twice = Enum.count(keys, &(&1 == key)) > 1 or (key == nil and length(keys) > 1)
+          if mixed or twice, do: [{at ++ [:value], {:type, :choice}}], else: []
+      end
+
+    value ++ offered_faults(known, name, at ++ [:set])
+  end
+
+  # Whether a state's legal values can be offered: its unknown-state fault is the set's own.
+  defp offered_faults({:unknown, _fault}, _name, _at), do: []
+  defp offered_faults({:declared, %{multi: true}}, name, at), do: [{at, {:multi_state, name}}]
+  defp offered_faults({:declared, %{values: [_ | _]}}, _name, _at), do: []
+  defp offered_faults({:declared, %{values_from: from}}, _name, _at) when from != nil, do: []
+  defp offered_faults(:preference, "theme", _at), do: []
+  defp offered_faults(_known, name, at), do: [{at, {:no_choices, name}}]
 
   # A cell's source shorthand (spec/06 §3.2) binds its component's one slot: checked as
   # that slot's binding would be, its faults at the cell's own keys (`[:cells, name,

@@ -614,6 +614,54 @@ defmodule Macaw.State do
     do: Persist.restore(state, persistence, carrier)
 
   @doc """
+  The state restored as `restore/3` restores it, each value also checked against the
+  current legal values as a change is (spec/03 §3.2, spec/07 §2.2): `{:ok, state,
+  dropped}`. A URL is anyone's to edit, so a value a control would never offer (a filter
+  value the data doesn't hold, a theme the registry lacks) is dropped as a value outside
+  its values is, and the state keeps its value.
+
+  `opts`: `legal:`, the current legal values by name, as `apply/3` takes them, `%{}` by
+  default. A `values_from` state's value must be among its entry, `{:not_allowed, value}`
+  at `[:state, name]` when it isn't, and `{:unchecked, :values_from}` there with no entry,
+  so a value that wasn't checked is never restored; a state of any other kind given an
+  entry (the `theme` preference, given the registry's themes) is checked against it too.
+  `nil` is always legal. Opts that aren't a keyword list are `{:error, [{[], {:type,
+  :keyword}}]}`, an unknown opt `{[key], :unknown_key}`, and a `legal:` `apply/3` refuses
+  its faults, with nothing restored.
+
+      iex> rows = [%{"t" => ~U[2026-11-18 12:00:00Z], "v" => 1, "host" => "a"}]
+      iex> sources = %{"services" => {%Macaw.Test.Rows{rows: rows}, nil}}
+      iex> surface = Macaw.Surface.build!("status", state: %{"host" => %{type: :category, values_from: "services.host"}}, cells: [{"macaw.table", source: "services"}])
+      iex> {:ok, validated} = Macaw.Surface.validate(surface, Macaw.Registry.new!([Macaw.Builtin]), sources)
+      iex> {:ok, state} = Macaw.State.new(validated)
+      iex> legal = %{"host" => MapSet.new(["a"])}
+      iex> {:ok, _state, []} = Macaw.State.restore(state, Macaw.State.Persistence.Url, %{"status" => %{"host" => "a"}}, legal: legal)
+      iex> {:ok, kept, dropped} = Macaw.State.restore(state, Macaw.State.Persistence.Url, %{"status" => %{"host" => "z"}}, legal: legal)
+      iex> {Macaw.State.get(kept, "host"), dropped}
+      {{:ok, nil}, [{[:state, "host"], {:not_allowed, "z"}}]}
+  """
+  @spec restore(t(), module(), term(), keyword()) ::
+          {:ok, t(), [Fault.t()]} | {:error, [Fault.t(), ...]}
+  def restore(%__MODULE__{} = state, persistence, carrier, opts) when is_atom(persistence) do
+    with {:ok, legal} <- restore_options(opts),
+         do: Persist.restore(state, persistence, carrier, legal)
+  end
+
+  defp restore_options(opts) do
+    if is_list(opts) and Keyword.keyword?(opts) do
+      unknown = for {key, _value} <- opts, key != :legal, do: {[key], :unknown_key}
+
+      case {unknown, Macaw.State.Apply.options(Keyword.take(opts, [:legal]))} do
+        {[], {:ok, _scopes, legal}} -> {:ok, legal}
+        {unknown, {:ok, _scopes, _legal}} -> {:error, Fault.sort(unknown)}
+        {unknown, {:error, faults}} -> {:error, Fault.sort(unknown ++ faults)}
+      end
+    else
+      {:error, [{[], {:type, :keyword}}]}
+    end
+  end
+
+  @doc """
   The state's snapshot (spec/03 §4): `%Macaw.State.Snapshot{}`, what persistence holds
   of the state, less each source declared `snapshot: false`: the current value of every
   persisted source that isn't its initial one, each a state and its text as `persist/3`

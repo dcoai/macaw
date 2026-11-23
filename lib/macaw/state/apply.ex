@@ -139,9 +139,15 @@ defmodule Macaw.State.Apply do
   # of a `multi` one's, among its source's current values as the host read them, a
   # membership test of each written value, whatever the number of legal ones (#413); with
   # none given the change can't be checked, and is refused. `nil` is always legal.
-  defp legal(_state, _name, nil, _legal), do: :ok
+  defp legal(state, name, value, legal), do: check(state, name, value, legal)
 
-  defp legal(state, name, value, legal) do
+  @doc false
+  # A value checked against a state's legal values as a change is (spec/07 §2.2), for
+  # `apply/3` and `restore/4`: `:ok`, or `{:error, reason}`.
+  @spec check(State.t(), String.t(), term(), map()) :: :ok | {:error, term()}
+  def check(_state, _name, nil, _legal), do: :ok
+
+  def check(state, name, value, legal) do
     case Map.fetch(state.declared, name) do
       {:ok, %Source{values_from: from}} when from != nil ->
         case Map.fetch(legal, name) do
