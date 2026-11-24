@@ -149,9 +149,12 @@ stress-self-test:
   script:
     - elixir ci/stress.exs --self-test
 
+# It starts at once, apart from the check stage (#473): on 2026-11-23 a new advisory failed
+# `audit`, and GitLab skipped the whole test stage behind it, so stress never ran.
 stress:
   extends: .elixir
   stage: test
+  needs: []
   rules:
     - if: $CI_PIPELINE_SOURCE == "schedule" && $STRESS == "true"
   script:
