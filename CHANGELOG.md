@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **macaw_data `~> 0.19.0` from Hex** (#472, #471). macaw takes macaw_data 0.19.0 from Hex, the source manager release (dco-tek/macaw/macaw_data#436), where it was pinned by git with `override: true`, and macaw_component at the commit that asks the same (dco-tek/macaw/macaw_component#98), so nothing overrides.
 - **The weekly stress job runs on an image without `ps`, and every branch pipeline runs its self-test** (#470, #469, dco-tek/macaw/macaw_data#420). `ci/stress.exs`, re-vendored from the family reference, tells a run's pid from `/proc/PID`, else `ps`, else reports that it can't, never crashing; the `stress-self-test` job runs `elixir ci/stress.exs --self-test` on the stress job's image in every branch pipeline.
 ### Upgrading from 0.5.0
 

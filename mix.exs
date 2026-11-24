@@ -74,22 +74,11 @@ defmodule Macaw.MixProject do
     [
       # The document kernel, fragments and themes (spec/00 §4).
       {:macaw_layers, "~> 0.5.0"},
-      # The data model, sources, deliveries and finishing (spec/00 §4).
-      # git until macaw_data releases the packed-column reads the built-ins render from
-      # (`Table.packed/2`, `fold_column/4`, `Order.sort_with/4`, its spec/01 §1.1.6,
-      # macaw_data#317, #343, for #381), the fault for rows with no names (macaw_data#357,
-      # for #406) and the engine's pulse answering what ran and changed (`Engine.pulse/2`, its
-      # spec/02 §8.2, macaw_data#365, for #415); Hex ~> then. Pinned to its main by commit; CI
-      # fetches it with the job's token, which macaw_data's job token allowlist must name this
-      # project for.
-      {
-        :macaw_data,
-        # macaw_component asks for Hex macaw_data ~> 0.18.0, which a git dependency cannot
-        # satisfy; main is 0.18.0 and the packed reads, so this one serves both.
-        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_data.git",
-        ref: "f409d4d0e5f6c9cf8f3e268062254fc03b1d2ed3",
-        override: true
-      },
+      # The data model, sources, deliveries and finishing (spec/00 §4): 0.19.0 brings the
+      # packed-column reads the built-ins render from (macaw_data#317, #343, for #381), the
+      # fault for rows with no names (macaw_data#357, for #406), the engine's pulse answering
+      # what ran and changed (macaw_data#365, for #415) and the source manager (#108).
+      {:macaw_data, "~> 0.19.0"},
       # The component contract (spec/00 §4). git until macaw_component releases the
       # many-row event form (`Client.events/2`, `Client.row_event/2`, its spec/02 §8.3,
       # macaw_component#80) the built-in table renders its rows with (#382), and the context's
@@ -101,12 +90,12 @@ defmodule Macaw.MixProject do
       # spec/02 §8.3, macaw_component#91, #92) the table encodes a row's identity with once
       # (#410), and the `held` assign (its spec/02 §1.2, macaw_component#93, #94) the table
       # takes the rows its runtime holds through (#465); Hex ~> then.
-      # Pinned by commit to its main at macaw_component#94's merge; CI fetches it with the
-      # job's token, which macaw_component's job token allowlist must name this project
-      # for. No dependency of this project asks for macaw_component, so it needs no override.
+      # Pinned by commit to its main at macaw_component#98's merge (macaw_data ~> 0.19.0);
+      # CI fetches it with the job's token, which macaw_component's job token allowlist must
+      # name this project for. No dependency of this project asks for macaw_component, so it needs no override.
       {:macaw_component,
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_component.git",
-       ref: "d4c26480ff3778ea2fa6999da127fbc524329624"},
+       ref: "f4956989205781b48bc2b311eba73c97d8dcbba0"},
       {:phoenix_html, "~> 4.1"},
       # The component kit reads renders with it; the built-in table is checked by the kit.
       {:lazy_html, "~> 0.1", only: :test},
