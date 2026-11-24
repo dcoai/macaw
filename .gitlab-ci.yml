@@ -141,6 +141,14 @@ test:
 # A flake shows itself (ci/stress.exs, the family's copy, spec/00 §4.4, #280): the weekly
 # schedule (its variable STRESS=true) runs the suite 18 times, six at once, each with its
 # own seed, and a failed run names the seed that reproduces it. Only on that schedule.
+# The stress script's self-test on every branch pipeline, on the stress job's image, so a
+# script that can't run there fails the MR, not the weekly schedule (dco-tek/macaw/macaw_data#420).
+stress-self-test:
+  extends: .elixir
+  stage: test
+  script:
+    - elixir ci/stress.exs --self-test
+
 stress:
   extends: .elixir
   stage: test

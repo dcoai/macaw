@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **The weekly stress job runs on an image without `ps`, and every branch pipeline runs its self-test** (#470, #469, dco-tek/macaw/macaw_data#420). `ci/stress.exs`, re-vendored from the family reference, tells a run's pid from `/proc/PID`, else `ps`, else reports that it can't, never crashing; the `stress-self-test` job runs `elixir ci/stress.exs --self-test` on the stress job's image in every branch pipeline.
 ### Upgrading from 0.5.0
 
 1. **macaw reads no configuration: `config :macaw, packages:, layouts:, ceiling:` is ignored** (#319, #325, spec/00 §4.4 rule 3). Build the registry once at boot and pass it, with the ceiling, to `Macaw.Surface.show/2`:
