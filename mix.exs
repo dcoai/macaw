@@ -75,14 +75,17 @@ defmodule Macaw.MixProject do
       # The document kernel, fragments and themes (spec/00 §4).
       {:macaw_layers, "~> 0.5.0"},
       # The data model, sources, deliveries and finishing (spec/00 §4). Pinned by commit to
-      # its main at macaw_data#447's merge, which holds no color, so `:color` is macaw's own
-      # type and a column of colors is `:term` (#479, #481), until the release carrying it
-      # (0.20.0); Hex ~> then (#483). The override: macaw_component is pinned to the same
-      # commit, and no other dependency asks for macaw_data. CI fetches it with the job's
-      # token, which macaw_data's job token allowlist names this project for.
+      # its main at macaw_data#459's merge: it holds no color (#447), so `:color` is macaw's
+      # own type and a column of colors is `:term` (#479, #481), what the definition
+      # readers need is public (#453), so they live here (`Macaw.Definition`, #480, #484),
+      # and a measure's format resolves its unit once (#459, the cost PreparedTest holds),
+      # until the release carrying them (0.20.1); Hex ~> then (#483). The override: macaw_component
+      # is pinned to its main at #447's merge, and no other dependency asks for macaw_data.
+      # CI fetches it with the job's token, which macaw_data's job token allowlist names
+      # this project for.
       {:macaw_data,
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_data.git",
-       ref: "7cc7d6aa3b959b40b44e0a071f3bb743c8ee2a85",
+       ref: "8a4fb232344d80fb89bdc9258c42fdd37b9c56a2",
        override: true},
       # The component contract (spec/00 §4). git until macaw_component releases the
       # many-row event form (`Client.events/2`, `Client.row_event/2`, its spec/02 §8.3,

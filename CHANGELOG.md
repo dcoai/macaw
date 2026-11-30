@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **New: macaw reads and writes definition documents, `Macaw.Definition`** (#484, #480, dco-tek/macaw/macaw#478 decision 2, spec/15). The map and JSON forms of a schema, a derived source and a static source move here from macaw_data, which takes and gives plain values only:
+  - `Macaw.Definition.Schema`, `Macaw.Definition.Derived` and `Macaw.Definition.Static` each have `to_map`, `to_json`, `from_map` and `from_json`, with `!` twins raising `ArgumentError`.
+  - They replace `to_map/1`, `to_json/1`, `from_map` and `from_json` on `Macaw.Data.Schema`, `Macaw.Data.Derived` and `Macaw.Data.Source.Static`, which macaw_data#454 removes.
+  - Every form keeps its keys, tags and version line, so a document written before reads back the same; a test holds documents macaw_data wrote, byte for byte.
+  - They build from macaw_data's public API only (macaw_data#453). macaw_data is pinned by git to its main at macaw_data#459's merge, which also resolves a measure's unit once, until 0.20.1.
 - **New: a surface declares the colors of a field's values, `colors:`** (#482, #479, spec/06 §3.1). Data holds no color, so the color a design wants for a team, a platform or a state is the design's, declared once: `colors: %{"platform" => %{"ios" => c}}`.
   - It is judged when the surface is built, a non-color being `{[:colors, field, value], {:type, :color}}`, and written by both forms only when not empty.
   - Every cell's render context carries it (`Macaw.Component.Context`'s `colors`, macaw_component#101), so the Frame, its Legend and the built-ins color a value alike: the surface's color, else its `status` role, else its position.

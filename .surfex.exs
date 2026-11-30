@@ -42,6 +42,22 @@
     "Macaw.Data.Derived.Output" =>
       "macaw_data's derived source as a source, what a page pulse keeps for sources/2",
     "Macaw.Data.Parameter" => "macaw_data's parameter, the shape a page param takes",
+    # The values the definition readers read and write (spec/15, #484), and the kernel's
+    # adapter they read through.
+    "Macaw.Data.Schema" => "macaw_data's schema, the term a schema document holds",
+    "Macaw.Data.Schema.format_error/1" => "macaw_data's words for a schema's faults",
+    "Macaw.Data.Derived" => "macaw_data's derived source, the term its document holds",
+    "Macaw.Data.Derived.new/1" => "macaw_data's derived-source constructor, which judges a read",
+    "Macaw.Data.Derived.format_error/1" => "macaw_data's words for a derived source's faults",
+    "Macaw.Data.Source.Static" => "macaw_data's static source, the term its document holds",
+    "Macaw.Data.Table" => "macaw_data's table, a static source's rows",
+    "Macaw.Layers.Form" => "macaw_layers' JSON adapter, the derived source's form",
+    "Macaw.Layers.Form.gates/3" => "macaw_layers' gates, every reader's bytes, depth and version",
+    "Macaw.Layers.Form.read/3" => "macaw_layers' reader, which holds a judged value to a policy",
+    "Macaw.Layers.Limits" => "macaw_layers' document limits",
+    "Macaw.Layers.Tags" => "macaw_layers' tag table",
+    "Macaw.Layers.Tags.escape/1" => "macaw_layers' escape of a `$` name",
+    "Macaw.Layers.Version" => "macaw_layers' version line",
     "Macaw.Data.Quantity.systems/0" =>
       "macaw_data's unit systems, the values the units preference takes",
     "Macaw.Data.Parameter.check/1" => "macaw_data's parameter declaration check",

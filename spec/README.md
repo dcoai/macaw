@@ -27,5 +27,6 @@ Macaw is a family of building blocks for live, data-driven applications. Togethe
 | [12 — Registry](12-registry.md) | explicit registration, the conformance kits (one per contract) | `macaw` (host side, template and layer checks); the package side and component kit: `macaw_component`; source kit: `macaw_data` |
 | [13 — Writes](13-writes.md) | the four seams; what belongs to `macaw_edit` | `macaw`, `macaw_edit` |
 | [14 — Open questions](14-open.md) | by experiment, deferred, and in the adopting projects | all |
+| [15 — Definition documents](15-definitions.md) | the schema, derived and static source documents' map and JSON forms, moved from macaw_data | a host reading or writing definitions |
 
 **Sources:** requirements from the adopting projects are in [`design/requirements/`](../design/requirements/) (`visualize.md`, `metresis.md`, `dcotek_web.md`), cited in each file as `<project>.md C<n>`. `dcotek_web` is the former name of **Collpa**, the content server (renamed 2026-10-26); its requirements file and citations keep the old name, and its issues are cited as `macaw#<n>`. The first draft of the model, written under the working name "composex", is kept as [`design/study-draft-1.md`](../design/study-draft-1.md).
