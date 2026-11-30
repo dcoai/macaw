@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- **macaw_data at its v0.20.1 release; macaw_component at its #104 merge** (#483). 0.20.1 holds no color, makes the readers' parts public and resolves a measure's unit once. It is pinned by its tag's commit until it is on Hex, then `~> 0.20.1`. macaw_component takes Hex macaw_data as macaw does.
 - **New: macaw reads and writes definition documents, `Macaw.Definition`** (#484, #480, dco-tek/macaw/macaw#478 decision 2, spec/15). The map and JSON forms of a schema, a derived source and a static source move here from macaw_data, which takes and gives plain values only:
   - `Macaw.Definition.Schema`, `Macaw.Definition.Derived` and `Macaw.Definition.Static` each have `to_map`, `to_json`, `from_map` and `from_json`, with `!` twins raising `ArgumentError`.
   - They replace `to_map/1`, `to_json/1`, `from_map` and `from_json` on `Macaw.Data.Schema`, `Macaw.Data.Derived` and `Macaw.Data.Source.Static`, which macaw_data#454 removes.

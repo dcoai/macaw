@@ -75,17 +75,16 @@ defmodule Macaw.MixProject do
       # The document kernel, fragments and themes (spec/00 §4).
       {:macaw_layers, "~> 0.5.0"},
       # The data model, sources, deliveries and finishing (spec/00 §4). Pinned by commit to
-      # its main at macaw_data#459's merge: it holds no color (#447), so `:color` is macaw's
-      # own type and a column of colors is `:term` (#479, #481), what the definition
-      # readers need is public (#453), so they live here (`Macaw.Definition`, #480, #484),
-      # and a measure's format resolves its unit once (#459, the cost PreparedTest holds),
-      # until the release carrying them (0.20.1); Hex ~> then (#483). The override: macaw_component
-      # is pinned to its main at #447's merge, and no other dependency asks for macaw_data.
-      # CI fetches it with the job's token, which macaw_data's job token allowlist names
-      # this project for.
+      # its v0.20.1 tag until that release is on Hex; Hex ~> then (#483). 0.20.1 holds no
+      # color (#447), so `:color` is macaw's own type and a column of colors is `:term`
+      # (#479, #481); what the definition readers need is public (#453), so they live here
+      # (`Macaw.Definition`, #480, #484); and a measure's format resolves its unit once
+      # (#459, the cost PreparedTest holds). The override: macaw_component asks for Hex
+      # ~> 0.20.0. CI fetches it with the job's token, which macaw_data's job token
+      # allowlist names this project for.
       {:macaw_data,
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_data.git",
-       ref: "8a4fb232344d80fb89bdc9258c42fdd37b9c56a2",
+       ref: "14ba44b31329764d9c4d3ef584cb3d7674140d74",
        override: true},
       # The component contract (spec/00 §4). git until macaw_component releases the
       # many-row event form (`Client.events/2`, `Client.row_event/2`, its spec/02 §8.3,
@@ -98,15 +97,15 @@ defmodule Macaw.MixProject do
       # spec/02 §8.3, macaw_component#91, #92) the table encodes a row's identity with once
       # (#410), and the `held` assign (its spec/02 §1.2, macaw_component#93, #94) the table
       # takes the rows its runtime holds through (#465); Hex ~> then.
-      # Pinned by commit to its main at macaw_component#102's merge: its slot types are
-      # macaw_data's, `:term` for colors (#100, for #481), and the render context carries a
-      # surface's colors (`Context.colors`, #101, #102, for #482), over macaw_data's main at
-      # #447's merge; CI fetches it with the job's token, which macaw_component's job token
-      # allowlist must name this project for. No dependency of this project asks for
-      # macaw_component, so it needs no override.
+      # Pinned by commit to its main at macaw_component#104's merge: its slot types are
+      # macaw_data's, `:term` for colors (#100, for #481), the render context carries a
+      # surface's colors (`Context.colors`, #101, #102, for #482), and it takes Hex
+      # macaw_data ~> 0.20.0 as this project does (#104, #483); CI fetches it with the job's
+      # token, which macaw_component's job token allowlist must name this project for. No
+      # dependency of this project asks for macaw_component, so it needs no override.
       {:macaw_component,
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_component.git",
-       ref: "0156a21e18f5d3955a85435d706d00cc38b2880f"},
+       ref: "c5b5695e5877d7503670eac3337a000994ad80eb"},
       {:phoenix_html, "~> 4.1"},
       # The component kit reads renders with it; the built-in table is checked by the kit.
       {:lazy_html, "~> 0.1", only: :test},
