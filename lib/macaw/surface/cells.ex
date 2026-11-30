@@ -233,7 +233,9 @@ defmodule Macaw.Surface.Cells do
         now: Keyword.fetch!(env, :now),
         bindings: rendering.bindings,
         schemas: rendering.schemas,
-        link: env[:link]
+        link: env[:link],
+        # The design's colors for a field's values, judged with the surface (#482).
+        colors: validated.surface.colors
       ] ++ selection
     )
   end

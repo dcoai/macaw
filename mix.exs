@@ -95,13 +95,15 @@ defmodule Macaw.MixProject do
       # spec/02 §8.3, macaw_component#91, #92) the table encodes a row's identity with once
       # (#410), and the `held` assign (its spec/02 §1.2, macaw_component#93, #94) the table
       # takes the rows its runtime holds through (#465); Hex ~> then.
-      # Pinned by commit to its main at macaw_component#100's merge, whose slot types are
-      # macaw_data's, `:term` for colors (#481), over macaw_data's main at #447's merge;
-      # CI fetches it with the job's token, which macaw_component's job token allowlist must
-      # name this project for. No dependency of this project asks for macaw_component, so it needs no override.
+      # Pinned by commit to its main at macaw_component#102's merge: its slot types are
+      # macaw_data's, `:term` for colors (#100, for #481), and the render context carries a
+      # surface's colors (`Context.colors`, #101, #102, for #482), over macaw_data's main at
+      # #447's merge; CI fetches it with the job's token, which macaw_component's job token
+      # allowlist must name this project for. No dependency of this project asks for
+      # macaw_component, so it needs no override.
       {:macaw_component,
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_component.git",
-       ref: "4a2cecb57077603c9a80208219e7925085f05bdf"},
+       ref: "0156a21e18f5d3955a85435d706d00cc38b2880f"},
       {:phoenix_html, "~> 4.1"},
       # The component kit reads renders with it; the built-in table is checked by the kit.
       {:lazy_html, "~> 0.1", only: :test},

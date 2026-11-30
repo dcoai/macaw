@@ -359,6 +359,7 @@ print hides every region but main and opens disclosures, above the page's own la
 | `cells` | the cells by name (§3.2), a map, at least one; given as a list, each cell's name is its `name` or derived, and the list's order is kept (§3.2) | required |
 | `state` | its state sources by name, a map, each `%Macaw.State.Source{}` ([03 §1.1](03-state.md#state-declare)); written only when not empty, so a surface without state is the value it always was | `%{}` |
 | `links` | which identity fields are one identity, a map of a field to its canonical name ([03 §7](03-state.md#state-links)); written only when not empty | `%{}` |
+| `colors` | the design's colors for particular fields' values, `%{field => %{value => color}}`, each color a color value ([03 §1.1](03-state.md#state-declare)), never a string (below); written only when not empty | `%{}` |
 
 - **Building one:** `Macaw.Surface.new/1` from a keyword list or a map with atom keys answers `{:ok, surface}` or `{:error, faults}`, every fault at once by path from the surface, as the kernel orders them ([macaw_layers 01 §3](https://github.com/dcoai/macaw_layers/blob/main/spec/01-kernel.md#kernel-faults)). A key it doesn't have is `:unknown_key`; a missing one `:required`. Names in it are strings; an atom is read as its spelling, and no atom is made.
 - **The value** is `%{version: v, surface: node}` (`to_map/1`), the node the surface's keys with each cell as its map, every name a string and every setting and param the term it is. `from_map/1` judges a value as terms: the version first, so nothing of a newer document is judged, then the envelope (`surface` and no other key), then `new/1`, whose faults it puts under `:surface`: **every fault a reader gives is by path from the document it was given** (`[:surface, :cells, "a", :kind]`), where `new/1`'s are from the surface (`[:cells, "a", :kind]`). No form is written or read on the way, so a value JSON can't hold reads back as the term it is, and no limit applies.
@@ -393,6 +394,15 @@ a document holding URLs in a setting and a param reads the same through from_map
 
 ```test:surface-fragment
 stacking a layer on a surface adds and replaces cells by name and overrides the title
+```
+
+**A surface declares the colors of a field's values** (#479, #482). Data holds no color ([macaw_data 01 §1.7](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-colors)), so the color a design wants for a team, a platform or a state is the design's, declared once on the surface in `colors`, `%{"platform" => %{"android" => c, "ios" => c}}`:
+- **It is judged when the surface is built,** every fault at once: a field or a value that is no name is `{:type, :name}` at its path, a field's values that are no map `{[:colors, field], {:type, :map}}`, and a color that is no color value, a string among them, `{[:colors, field, value], {:type, :color}}`. A field and a value are held by their spelling, an atom as its string, as a table reads a category back.
+- **Every cell's render context carries it,** as `colors` ([macaw_component 02 §2](https://github.com/dcoai/macaw_component/blob/main/spec/02-rendering.md#components-context)), so the Frame, its Legend and the built-ins color a value alike, by one precedence: the surface's color, else the value's `status` role, else its position in the series ([macaw_frame 02 §7.3](https://github.com/dcoai/macaw_frame/blob/main/spec/02-document.md)). It is a declaration: a value it leaves out falls back visibly.
+- **Its forms** write it only when not empty, its fields and values as name maps and each color by the colors' own tags; as a fragment type it is a `:union` by field, so a layer adds or replaces a field's colors. It is additive, so the version stays 1.
+
+```test:surface-colors
+a surface's colors build by field and value, atoms read by their spelling, and reach every cell's render context; a field or value that is no name, values that are no map and a non-color, a string among them, are faults at their paths at once; the map and JSON forms round-trip them, a surface without colors writes none, and a layer adds a field's colors
 ```
 
 ### 3.2 Cells {#pages-cells}

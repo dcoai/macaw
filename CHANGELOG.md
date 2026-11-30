@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- **New: a surface declares the colors of a field's values, `colors:`** (#482, #479, spec/06 §3.1). Data holds no color, so the color a design wants for a team, a platform or a state is the design's, declared once: `colors: %{"platform" => %{"ios" => c}}`.
+  - It is judged when the surface is built, a non-color being `{[:colors, field, value], {:type, :color}}`, and written by both forms only when not empty.
+  - Every cell's render context carries it (`Macaw.Component.Context`'s `colors`, macaw_component#101), so the Frame, its Legend and the built-ins color a value alike: the surface's color, else its `status` role, else its position.
+  - macaw_component is pinned to its main at #102's merge.
 - **`:color` is macaw's own type; a column of colors is `:term`** (#481, #479, spec/03 §1.1, dco-tek/macaw/macaw_data#446). macaw_data holds no color now, so it no longer judges colors:
   - **Unchanged for you:** a `:color` state source, page param and template param work as before. `Macaw.ColorType` judges their values: a literal or a theme's color value, never a string. To macaw_data such a parameter is a `:term` one.
   - **Upgrading:** a component's color *setting* is a `:term` parameter, checked by the component itself. It is no longer `:color`, which macaw_data's `Parameter` refuses as `{:enum, types}`.

@@ -62,7 +62,8 @@ defmodule Macaw.Surface do
             state: %{},
             variables: %{},
             links: %{},
-            exports: %{}
+            exports: %{},
+            colors: %{}
 
   @type t :: %__MODULE__{
           name: String.t(),
@@ -71,10 +72,11 @@ defmodule Macaw.Surface do
           cells: %{String.t() => Cell.t()},
           state: %{String.t() => StateSource.t()},
           links: %{String.t() => String.t()},
-          exports: %{String.t() => String.t()}
+          exports: %{String.t() => String.t()},
+          colors: %{String.t() => %{String.t() => term()}}
         }
 
-  @keys [:name, :title, :layout, :cells, :state, :variables, :links, :exports]
+  @keys [:name, :title, :layout, :cells, :state, :variables, :links, :exports, :colors]
   @name ~r/\A[a-z][a-z0-9_]*\z/
 
   @doc """
@@ -154,8 +156,9 @@ defmodule Macaw.Surface do
     {links, k} = Macaw.Surface.Links.new(Map.get(attrs, :links, %{}))
     {exports, e} = Macaw.Surface.Exports.new(Map.get(attrs, :exports, %{}), [:exports], true)
     {_all, twice} = Macaw.Surface.Exports.all(exports, cells)
+    {colors, co} = Macaw.Surface.Colors.new(Map.get(attrs, :colors, %{}))
 
-    case Fault.sort(unknown ++ n ++ t ++ o ++ d ++ l ++ c ++ st ++ va ++ k ++ e ++ twice) do
+    case Fault.sort(unknown ++ n ++ t ++ o ++ d ++ l ++ c ++ st ++ va ++ k ++ e ++ twice ++ co) do
       [] ->
         {:ok,
          %__MODULE__{
@@ -166,7 +169,8 @@ defmodule Macaw.Surface do
            state: state,
            variables: variables,
            links: links,
-           exports: exports
+           exports: exports,
+           colors: colors
          }}
 
       faults ->
@@ -1049,6 +1053,10 @@ defmodule Macaw.Surface do
       # Written only when not empty, as `state` is (spec/03 §5.1).
       if surface.exports == %{}, do: node, else: Map.put(node, :exports, surface.exports)
     end)
+    |> then(fn node ->
+      # Written only when not empty, as `state` is (#482).
+      if surface.colors == %{}, do: node, else: Map.put(node, :colors, surface.colors)
+    end)
   end
 
   defp cell_node({name, %Cell{} = cell}) do
@@ -1207,6 +1215,8 @@ defmodule Macaw.Surface do
   def name_map?([:surface, :variables]), do: true
   def name_map?([:surface, :links]), do: true
   def name_map?([:surface, :exports]), do: true
+  def name_map?([:surface, :colors]), do: true
+  def name_map?([:surface, :colors, _field]), do: true
   def name_map?([:surface, :cells, _cell, :exports]), do: true
   def name_map?([:surface, :cells, _cell, :slots]), do: true
   def name_map?([:surface, :cells, _cell, :slots, _slot, :fields]), do: true
@@ -1294,7 +1304,7 @@ defmodule Macaw.Surface do
   def key(:surface_document, :surface), do: %{merge: :override, node: :surface}
   def key(:surface_document, :version), do: %{merge: :override}
 
-  def key(:surface, key) when key in [:cells, :state, :variables, :links, :exports],
+  def key(:surface, key) when key in [:cells, :state, :variables, :links, :exports, :colors],
     do: %{merge: :union}
 
   def key(:surface, key) when key in [:name, :title, :layout], do: %{merge: :override}

@@ -55,7 +55,8 @@ defmodule Macaw.Surface.Words do
     :exports,
     :from,
     :panes,
-    :label
+    :label,
+    :colors
   ]
 
   # A state source's type and scope are the document's own words (spec/03 §1.1).
