@@ -21,7 +21,7 @@ defmodule Macaw.State do
   A surface's declared state sources are `Macaw.State.Source`s.
   """
 
-  alias Macaw.Layers.{Fault, Names}
+  alias Macaw.Base.{Fault, Names}
   alias Macaw.Data.Event
   alias Macaw.State.{Apply, Bound, Persist, Preferences, Reset, Source, Wire}
   alias Macaw.Surface.Validated
@@ -901,7 +901,7 @@ defmodule Macaw.State do
   def event_path({:event, word}) when word in [:value, :identity], do: {:ok, {:event, word}}
 
   def event_path({:event, [word, key]}) when word in [:value, :identity, :row] do
-    case Macaw.Layers.Names.name(key) do
+    case Macaw.Base.Names.name(key) do
       name when is_binary(name) and name != "" -> {:ok, {:event, [word, name]}}
       _other -> :error
     end

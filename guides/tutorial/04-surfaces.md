@@ -593,11 +593,12 @@ params need no component, and they're checked anyway: `MyApp.Services` takes no
 `region` parameter. The `menu` cell's kind is refused, and its unbound slot is still
 reported.
 
-To show faults to a person, `Macaw.Layers.Fault.format/2` words each one with its path.
-The kernel words its own reasons; the others are shown as terms:
+To show faults to a person, `Macaw.Base.Fault.format/2` words each one with its path.
+It words the general reasons; the others are shown as terms (chapter 8 passes the words
+for them):
 
 ```elixir
-Enum.map(faults, &Macaw.Layers.Fault.format(&1, root: "surface"))
+Enum.map(faults, &Macaw.Base.Fault.format(&1, root: "surface"))
 #=> [
 #      "cells.chart.component: {:unknown_component, \"my_app.chart\"}",
 #      "cells.chart.slots: {:unchecked, :component}",
@@ -629,7 +630,7 @@ term it is, so an atom where the table's `caption` takes text is refused:
   )
 
 {:error, faults} = Surface.validate(sorted, registry, sources)
-Enum.map(faults, &Macaw.Layers.Fault.format/1)
+Enum.map(faults, &Macaw.Base.Fault.format/1)
 #=> [
 #      "cells.services.settings.caption: {:type, :text}",
 #      "cells.services.settings.order: must be one of \"asc\", \"desc\"",

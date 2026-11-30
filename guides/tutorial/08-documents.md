@@ -2,7 +2,8 @@
 
 A surface is data, so it can be saved, sent, read back, layered and moved between
 machines. This chapter covers the document side of Macaw, most of it from
-`macaw_layers`, the kernel every Macaw document goes through.
+`macaw_layers`, the kernel every Macaw document goes through, and `macaw_base`, what
+every Macaw package shares: faults, names and the digest.
 
 **What you'll learn:**
 
@@ -10,8 +11,8 @@ machines. This chapter covers the document side of Macaw, most of it from
   what JSON can't hold (`Macaw.Layers.Form`);
 - the gates a document is read through;
 - limits on untrusted documents;
-- faults in depth: paths, ordering and formatting (`Macaw.Layers.Fault`);
-- names, and why Macaw never makes an atom from a document (`Macaw.Layers.Names`);
+- faults in depth: paths, ordering and formatting (`Macaw.Base.Fault`);
+- names, and why Macaw never makes an atom from a document (`Macaw.Base.Names`);
 - layering surfaces: `stack`, `compose` and `explain` (`Macaw.Layers.Fragment`);
 - storing surfaces (`Macaw.Layers.Store`) and moving them as bundles
   (`Macaw.Layers.Bundle`);
@@ -238,13 +239,15 @@ and a value in memory has none to read.
 
 Every fault in Macaw is `{path, reason}`: the path from the document's root to the value,
 keys and list indexes, and a reason term. Constructors report **every** fault at once,
-sorted by path (`Macaw.Layers.Fault.sort/1`), so a person fixes a document in one pass.
+sorted by path (`Macaw.Base.Fault.sort/1`), so a person fixes a document in one pass.
 
-`Fault.format/2` words a fault as `path: words`. The kernel words its own reasons; pass
-`words:` to word your own, and `root:` to name the root:
+`Fault.format/2` words a fault as `path: words`. It words the general reasons every
+package shares; pass `words:` to word the others, a function or a list of them tried in
+order, each answering `nil` for a reason it doesn't word: your own, and the kernel's
+(`Macaw.Layers.Words.words/1`: its limits, URLs, tags and colors). `root:` names the root:
 
 ```elixir
-alias Macaw.Layers.Fault
+alias Macaw.Base.Fault
 
 Fault.format_path([:cells, "a", :slots, "rows", 0])
 #=> "cells.a.slots.rows[0]"
@@ -252,10 +255,18 @@ Fault.format_path([:cells, "a", :slots, "rows", 0])
 {Fault.format({[:name], {:type, :name}}), Fault.format({[], :required}, root: "surface")}
 #=> {"name: must be a name: a non-empty string", "surface: is required"}
 
-Fault.format({[:cells, "a", :component], {:unknown_component, "my_app.chart"}},
-  words: fn {:unknown_component, name} -> "no component is named #{name}" end
-)
-#=> "cells.a.component: no component is named my_app.chart"
+words = [
+  fn
+    {:unknown_component, name} -> "no component is named #{name}"
+    _reason -> nil
+  end,
+  &Macaw.Layers.Words.words/1
+]
+
+{Fault.format({[:cells, "a", :component], {:unknown_component, "my_app.chart"}}, words: words),
+ Fault.format({[], {:limit, :bytes, 10, 12}}, words: words)}
+#=> {"cells.a.component: no component is named my_app.chart",
+#=>  "document: is 12 bytes; the limit bytes is 10"}
 ```
 
 A formatter never fails: a reason it can't word is shown with `inspect/1`. Faults never
@@ -266,10 +277,10 @@ carry a row's values, so they're safe to log and show.
 A name in a document (a cell, a slot, a source, a setting) is a **string**. Elixir code
 may spell one as an atom, which is read as its spelling; a document's string is never
 turned into an atom, because atoms are never garbage collected and a document could
-exhaust them. `Macaw.Layers.Names` holds the rules:
+exhaust them. `Macaw.Base.Names` holds the rules:
 
 ```elixir
-alias Macaw.Layers.Names
+alias Macaw.Base.Names
 
 {Names.name(:status), Names.name("status"), Names.name(3), Names.name?(""), Names.same?(:ok, "ok")}
 #=> {"status", "status", 3, false, true}
@@ -411,7 +422,7 @@ maps source names to its own sources.
 
 ## Digests
 
-`Macaw.Layers.Document.digest/1` is a SHA-256 over a canonical encoding of the value
+`Macaw.Base.Encoding.digest/1` is a SHA-256 over a canonical encoding of the value
 itself, any data term, independent of map key order and of any encoding: a cheap way to
 tell whether a document changed, or to cache by content. It answers `{:ok, hex}`, and
 `{:error, faults}` for a term that is not data (a function, a PID, a reference);
@@ -419,14 +430,14 @@ tell whether a document changed, or to cache by content. It answers `{:ok, hex}`
 `1.0`, or `:ok` and `"ok"`, digest differently:
 
 ```elixir
-alias Macaw.Layers.Document
+alias Macaw.Base.Encoding
 
-{:ok, digest} = Document.digest(Surface.to_map(status))
+{:ok, digest} = Encoding.digest(Surface.to_map(status))
 String.length(digest)
 #=> 64
 
 {:ok, read_back} = Surface.from_json(json)
-{Document.digest!(Surface.to_map(read_back)) == digest, Document.digest!(1) == Document.digest!(1.0)}
+{Encoding.digest!(Surface.to_map(read_back)) == digest, Encoding.digest!(1) == Encoding.digest!(1.0)}
 #=> {true, false}
 ```
 
@@ -437,7 +448,7 @@ String.length(digest)
 - **An atom setting that won't read back.** Give `from_json/2` the atoms you allow in
   `vocabulary: %{atoms: [...]}`, or use strings.
 - **Encoding to JSON to compare or store terms.** The term is the document: compare
-  values, digest them with `Document.digest/1`, and store `to_map/1` where you can.
+  values, digest them with `Encoding.digest/1`, and store `to_map/1` where you can.
 - **Loosening limits.** You can't, by design; tighten them for user input.
 - **Expecting a stack to validate.** It merges maps; validate the result with
   `from_map/2`.

@@ -33,7 +33,7 @@ defmodule Macaw.Page.Validated do
   (#167); the page gives the plans.
   """
 
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
   alias Macaw.{Page, Registry, Surface, Template}
   alias Macaw.Page.Param
 

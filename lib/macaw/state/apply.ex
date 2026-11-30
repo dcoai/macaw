@@ -5,7 +5,7 @@ defmodule Macaw.State.Apply do
   # every write judged, all or nothing; no clock is read.
 
   alias Macaw.Data.Event
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
   alias Macaw.State
   alias Macaw.State.{Bound, Changes, Preferences, Reset, Selection, Source}
 
@@ -408,7 +408,7 @@ defmodule Macaw.State.Apply do
         match?(%DateTime{}, value)
 
   defp identity?(%{} = value) when not is_struct(value) and map_size(value) > 0,
-    do: Enum.all?(value, fn {field, v} -> Macaw.Layers.Names.name?(field) and scalar?(v) end)
+    do: Enum.all?(value, fn {field, v} -> Macaw.Base.Names.name?(field) and scalar?(v) end)
 
   defp identity?(_other), do: false
 

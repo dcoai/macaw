@@ -36,7 +36,7 @@ defmodule Macaw.Surface.Cell do
   its component's and its sources' (spec/06 §3.4).
   """
 
-  alias Macaw.Layers.Names
+  alias Macaw.Base.Names
 
   @enforce_keys [:component]
   defstruct component: nil,
@@ -119,7 +119,7 @@ defmodule Macaw.Surface.Cell do
   is a cell; whether its surface's layout needs one is the surface's question.
   """
   @spec new(keyword() | map(), module() | nil) ::
-          {:ok, t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def new(attrs, layout \\ Macaw.Layout.default())
 
   def new(attrs, layout) when is_list(attrs) do
@@ -563,5 +563,5 @@ defmodule Macaw.Surface.Cell do
   end
 
   defp answer([], value), do: {:ok, value}
-  defp answer(faults, _value), do: {:error, Macaw.Layers.Fault.sort(faults)}
+  defp answer(faults, _value), do: {:error, Macaw.Base.Fault.sort(faults)}
 end

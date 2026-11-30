@@ -29,7 +29,7 @@ defmodule Macaw.Template do
   """
 
   alias Macaw.Data.Parameter
-  alias Macaw.Layers.{Fault, Names}
+  alias Macaw.Base.{Fault, Names}
   alias Macaw.{Region, Registry}
   alias Macaw.Template.{Judge, Stacked}
 

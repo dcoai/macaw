@@ -28,7 +28,7 @@ defmodule Macaw.Region do
   `Macaw.State.follow/3` gives the state it holds then: its state follows its scope.
   """
 
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
   alias Macaw.Template.Judge
 
   @enforce_keys [:name]

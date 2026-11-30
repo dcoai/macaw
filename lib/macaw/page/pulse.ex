@@ -20,7 +20,7 @@ defmodule Macaw.Page.Pulse do
 
   alias Macaw.Data.{Delivery, Schema}
   alias Macaw.Data.Derived.Engine
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
   alias Macaw.Page.Graph
 
   @enforce_keys [:graph, :states, :types]

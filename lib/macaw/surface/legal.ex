@@ -27,11 +27,11 @@ defmodule Macaw.Surface.Legal do
   # is the named sources', never the surface's other states'. The env's faults and the
   # options' come at once.
   @spec legal(Macaw.Surface.Validated.t(), term(), term()) ::
-          {:ok, %{String.t() => MapSet.t()}} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, %{String.t() => MapSet.t()}} | {:error, [Macaw.Base.Fault.t(), ...]}
   def legal(%Macaw.Surface.Validated{state: state}, env, options) do
     case {env(env), names(state, options)} do
       {{:ok, env}, {:ok, names}} -> read_named(state, names, env)
-      {env, names} -> {:error, Macaw.Layers.Fault.sort(faults(env) ++ faults(names))}
+      {env, names} -> {:error, Macaw.Base.Fault.sort(faults(env) ++ faults(names))}
     end
   end
 
@@ -89,14 +89,14 @@ defmodule Macaw.Surface.Legal do
         end
       end)
 
-    if faults == [], do: {:ok, legal}, else: {:error, Macaw.Layers.Fault.sort(faults)}
+    if faults == [], do: {:ok, legal}, else: {:error, Macaw.Base.Fault.sort(faults)}
   end
 
   @doc false
   # The env a check reads: `sources:` and `now:` required, `viewer:` (`nil`, anonymous),
   # `timeout:` (5 seconds) and `manager:` (`nil`, none) optional. `{:ok, env}` with the
   # defaults filled in, or every fault at once, by key.
-  @spec env(term()) :: {:ok, keyword()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec env(term()) :: {:ok, keyword()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def env(env) when is_list(env) do
     if Keyword.keyword?(env) do
       unknown = for {key, _value} <- env, key not in @keys, do: {[key], :unknown_key}
@@ -109,7 +109,7 @@ defmodule Macaw.Surface.Legal do
           optional(env, :timeout, &(is_integer(&1) and &1 >= 0), {:type, :non_neg_integer}) ++
           Reader.faults(Keyword.fetch(env, :manager))
 
-      case Macaw.Layers.Fault.sort(faults) do
+      case Macaw.Base.Fault.sort(faults) do
         [] -> {:ok, Keyword.merge([viewer: nil, timeout: 5_000, manager: nil], env)}
         faults -> {:error, faults}
       end

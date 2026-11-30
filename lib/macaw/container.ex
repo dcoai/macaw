@@ -23,7 +23,7 @@ defmodule Macaw.Container do
   """
 
   alias Macaw.Component.Mode
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
   alias Macaw.{Page, State, Surface}
   alias Macaw.State.Bound
   alias Macaw.Surface.{Cells, Fetch, Judged}

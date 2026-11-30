@@ -22,7 +22,7 @@ defmodule Macaw.Surface.Readers do
 
   @doc false
   @spec readers(Validated.t(), keyword()) ::
-          {:ok, [Macaw.Surface.reader_entry()]} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, [Macaw.Surface.reader_entry()]} | {:error, [Macaw.Base.Fault.t(), ...]}
   def readers(%Validated{} = validated, env) when is_list(env) do
     if Keyword.keyword?(env),
       do: judged(validated, Judged.judge(validated, env, [:readers])),
@@ -37,7 +37,7 @@ defmodule Macaw.Surface.Readers do
   # as fetching judges them, and those a cell's context reads as rendering judges them,
   # then the state resolved, so a value that can't fetch is a fault, never a reader.
   @spec judged(Validated.t(), Judged.t()) ::
-          {:ok, [Macaw.Surface.reader_entry()]} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, [Macaw.Surface.reader_entry()]} | {:error, [Macaw.Base.Fault.t(), ...]}
   def judged(validated, %Judged{readers: :ok} = judged),
     do: {:ok, entries(validated, judged.env, judged.level, judged.state.values)}
 
@@ -151,7 +151,7 @@ defmodule Macaw.Surface.Readers do
   # an empty answer is no data whatever else it says, and a stale one says so even when
   # capped. A derived source down with a last good output is `stale`.
   @spec drawn(Macaw.Surface.reader_status(), Delivery.t() | nil) ::
-          {:ok, Drawn.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, Drawn.t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def drawn(status, delivery) do
     case {status(status, delivery), delivery} do
       {{:error, faults}, _delivery} -> {:error, faults}

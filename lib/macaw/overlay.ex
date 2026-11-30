@@ -20,7 +20,7 @@ defmodule Macaw.Overlay do
   """
 
   alias Macaw.Data.{Schema, Table}
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
   alias Macaw.Overlay.Policy
   alias Macaw.State.Text
 

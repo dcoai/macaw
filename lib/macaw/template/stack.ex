@@ -5,7 +5,8 @@ defmodule Macaw.Template.Stack do
   # collisions read from its provenance, and the result judged, every fault named by the
   # layer at fault.
 
-  alias Macaw.Layers.{Fault, Fragment, Names, Use}
+  alias Macaw.Base.{Fault, Names}
+  alias Macaw.Layers.{Fragment, Use}
   alias Macaw.{Region, Registry, Template}
   alias Macaw.Template.{Layer, Stacked}
 

@@ -45,7 +45,7 @@ defmodule Macaw.Grid do
 
     case unknown ++ c do
       [] -> {:ok, %{columns: columns}}
-      faults -> {:error, Macaw.Layers.Fault.sort(faults)}
+      faults -> {:error, Macaw.Base.Fault.sort(faults)}
     end
   end
 
@@ -76,7 +76,7 @@ defmodule Macaw.Grid do
 
   @doc "`faults/1` on the options' columns."
   @impl Macaw.Layout
-  @spec faults(%{String.t() => %{place: place()}}, map()) :: [Macaw.Layers.Fault.t()]
+  @spec faults(%{String.t() => %{place: place()}}, map()) :: [Macaw.Base.Fault.t()]
   def faults(cells, options), do: placement(cells, columns(options))
 
   @impl Macaw.Layout
@@ -127,7 +127,7 @@ defmodule Macaw.Grid do
   reading order. `cells` maps names to anything with a `place`. `faults/2` takes the
   grid's options, its columns among them.
   """
-  @spec faults(%{String.t() => %{place: place()}}) :: [Macaw.Layers.Fault.t()]
+  @spec faults(%{String.t() => %{place: place()}}) :: [Macaw.Base.Fault.t()]
   def faults(cells) when is_map(cells), do: placement(cells, @columns)
 
   defp placement(cells, columns) do
@@ -144,7 +144,7 @@ defmodule Macaw.Grid do
           overlap?(cells[earlier].place, cells[later].place),
           do: {[:cells, later, :place], {:overlap, earlier}}
 
-    Macaw.Layers.Fault.sort(bounds ++ overlaps)
+    Macaw.Base.Fault.sort(bounds ++ overlaps)
   end
 
   defp broken(%{x: x, y: y, w: w, h: h}, columns) do

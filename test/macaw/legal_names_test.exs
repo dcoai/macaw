@@ -145,7 +145,7 @@ defmodule Macaw.LegalNamesTest do
 
     assert Surface.legal(v, env, names: ["host", "nope", :atom]) ==
              {:error,
-              Macaw.Layers.Fault.sort([
+              Macaw.Base.Fault.sort([
                 {[:names], {:unknown_state, "nope"}},
                 {[:names], {:unknown_state, :atom}}
               ])}

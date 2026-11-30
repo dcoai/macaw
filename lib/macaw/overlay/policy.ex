@@ -36,7 +36,7 @@ defmodule Macaw.Overlay.Policy do
       {:error, [{[:held], {:enum, [:visit, :session]}}, {[:rules], :required}, {[:write], {:type, :boolean}}]}
   """
 
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
 
   @enforce_keys [:rules, :write]
   defstruct [:rules, :write, held: :visit, filters: %{}, max: 100]

@@ -9,7 +9,7 @@ defmodule Macaw.State.Changes do
   # for an overlay `held: :session`, by session persistence, and read into every fetch of
   # the source (`Macaw.Surface.Fetch`).
 
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
   alias Macaw.Overlay
   alias Macaw.Overlay.Policy
   alias Macaw.State

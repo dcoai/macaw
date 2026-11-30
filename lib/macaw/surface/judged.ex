@@ -51,7 +51,7 @@ defmodule Macaw.Surface.Judged do
     resolved: :unread
   ]
 
-  @type judgment :: :ok | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @type judgment :: :ok | {:error, [Macaw.Base.Fault.t(), ...]}
   @type t :: %__MODULE__{
           env: keyword(),
           level: pos_integer() | nil,
@@ -60,9 +60,9 @@ defmodule Macaw.Surface.Judged do
           readers: judgment() | nil,
           cells: judgment() | nil,
           theme: Macaw.Layers.Theme.t() | nil,
-          cell_faults: [Macaw.Layers.Fault.t()],
-          theme_faults: [Macaw.Layers.Fault.t()],
-          resolved: {:ok, State.t()} | {:error, [Macaw.Layers.Fault.t(), ...]} | :unread
+          cell_faults: [Macaw.Base.Fault.t()],
+          theme_faults: [Macaw.Base.Fault.t()],
+          resolved: {:ok, State.t()} | {:error, [Macaw.Base.Fault.t(), ...]} | :unread
         }
 
   @doc false

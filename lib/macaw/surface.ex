@@ -42,13 +42,14 @@ defmodule Macaw.Surface do
   """
 
   @behaviour Macaw.Layers.Document
-  @behaviour Macaw.Layers.Version
+  @behaviour Macaw.Base.Version
   @behaviour Macaw.Layers.Form
   @behaviour Macaw.Layers.Fragment
 
   import Kernel, except: [node: 1]
 
-  alias Macaw.Layers.{Document, Fault, Form, Names, Url, Version}
+  alias Macaw.Base.{Fault, Names, Version}
+  alias Macaw.Layers.{Document, Form, Url}
   alias Macaw.Layout
   alias Macaw.Layers.Color.Form, as: ColorForm
   alias Macaw.State.Source, as: StateSource
@@ -109,7 +110,9 @@ defmodule Macaw.Surface do
       {:error, faults} ->
         raise ArgumentError,
               "the surface can't be built:\n" <>
-                Enum.map_join(faults, "\n", &("  " <> Fault.format(&1)))
+                Enum.map_join(faults, "\n", fn fault ->
+                  "  " <> Fault.format(fault, words: &Macaw.Layers.Words.words/1)
+                end)
     end
   end
 

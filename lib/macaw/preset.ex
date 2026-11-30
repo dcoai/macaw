@@ -36,7 +36,8 @@ defmodule Macaw.Preset do
 
   @behaviour Macaw.Layers.Fragment
 
-  alias Macaw.Layers.{Fault, Fragment, Names}
+  alias Macaw.Base.{Fault, Names}
+  alias Macaw.Layers.Fragment
 
   @enforce_keys [:name, :component]
   defstruct name: nil, component: nil, settings: %{}, doc: nil

@@ -20,13 +20,14 @@ defmodule Macaw.Definition.Static do
   table, so **no atom is made from a document**.
   """
 
-  @behaviour Macaw.Layers.Version
+  @behaviour Macaw.Base.Version
 
+  alias Macaw.Base.{Fault, Version, Vocabulary}
   alias Macaw.Data.{Delivery, Parameter, Table}
   alias Macaw.Data.Source.{Description, Static}
   alias Macaw.Definition.Schema, as: SchemaForm
-  alias Macaw.Layers.{Fault, Version, Vocabulary}
   alias Macaw.Layers.Form, as: Adapter
+  alias Macaw.Layers.Words
 
   # A list a document gave, judged proper: an improper one fails the guard, never raises.
   defguardp is_proper_list(term) when is_list(term) and length(term) >= 0
@@ -304,8 +305,9 @@ defmodule Macaw.Definition.Static do
   end
 
   @doc """
-  A fault's words: a tag the form does not read is this module's, every other the static
-  source's (`Macaw.Data.Source.Static.format_error/1`).
+  A fault's words: a tag the form does not read is this module's, another reason the
+  kernel's gates give (a limit, a URL) macaw_layers' (`Macaw.Layers.Words`), every other
+  the static source's (`Macaw.Data.Source.Static.format_error/1`).
   """
   @spec format_error(term()) :: String.t()
   def format_error([_ | _] = faults), do: Enum.map_join(faults, "; ", &format_error/1)
@@ -315,7 +317,19 @@ defmodule Macaw.Definition.Static do
       Enum.map_join(path, ".", &to_string/1) <>
         ": is a tag #{inspect(tag)} the form does not read"
 
+  def format_error({path, reason} = fault) when is_list(path) do
+    case layers_words(reason) do
+      nil -> Static.format_error(fault)
+      words -> Fault.format_path(path, root: "static source") <> ": " <> words
+    end
+  end
+
   def format_error(fault), do: Static.format_error(fault)
+
+  # The kernel's words for a reason its gates give: `nil` for any other, and for a type,
+  # which the static source's words name first.
+  defp layers_words({:type, _type}), do: nil
+  defp layers_words(reason), do: Words.words(reason)
 
   # A map form or a JSON document through the gates to a static source: `{:ok, static}`, or
   # the faults of the first gate that refuses it, else every fault of reading it.

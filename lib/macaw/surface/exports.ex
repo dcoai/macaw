@@ -5,7 +5,7 @@ defmodule Macaw.Surface.Exports do
   # surface and its cells, judged against the surface's state by validation, and resolved
   # by the page against each mirror that reads one (spec/03 §5.2).
 
-  alias Macaw.Layers.{Fault, Names}
+  alias Macaw.Base.{Fault, Names}
 
   @name ~r/\A[a-z][a-z0-9_]*\z/
 

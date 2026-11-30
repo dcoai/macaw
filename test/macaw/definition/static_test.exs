@@ -265,6 +265,10 @@ defmodule Macaw.Definition.StaticTest do
     assert Form.format_error({[:delivery, :served, :note], {:unknown_tag, "$nope"}}) ==
              ~s(delivery.served.note: is a tag "$nope" the form does not read)
 
+    # A reason the kernel's gates give reads in the kernel's words (`Macaw.Layers.Words`).
+    assert Form.format_error({[], {:limit, :bytes, 10, 12}}) ==
+             "static source: is 12 bytes; the limit bytes is 10"
+
     worded = put_in(map, ["delivery", "served", "reduced_by"], "feed")
 
     assert Form.from_map(worded) ==

@@ -13,7 +13,7 @@ defmodule Macaw.State.Selection do
   @spec canonical(%{String.t() => String.t()}, term()) :: {:ok, term()} | :error
   def canonical(links, %{} = identity) when links != %{} and not is_struct(identity) do
     Enum.reduce_while(identity, {:ok, %{}}, fn {field, value}, {:ok, acc} ->
-      name = Links.canonical(links, Macaw.Layers.Names.name(field))
+      name = Links.canonical(links, Macaw.Base.Names.name(field))
 
       case Map.fetch(acc, name) do
         {:ok, ^value} -> {:cont, {:ok, acc}}

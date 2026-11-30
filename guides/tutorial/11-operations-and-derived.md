@@ -309,19 +309,21 @@ An input is `{name, window}`. The window says how much history the function need
 (`%{window: [from, to]}`, `%{latest: true}`).
 
 `Derived.new/1` takes the value only: a keyword list or a map of terms. A stored derived
-source's forms are the adapter, written and read by `Macaw.Layers.Form`, the JSON adapter
-surfaces use (chapter 8). `to_map/1` and `to_json/1` answer `{:ok, form}`, stamped
-version 2, or faults for a value with no form; `from_map/2` and `from_json/2` read
-through the gates and then judge the value with `new/1`. A map form goes to
-`from_map/2`, never to `new/1`:
+source's forms are macaw's, `Macaw.Definition.Derived`, the adapter, written and read by
+`Macaw.Layers.Form`, the JSON adapter surfaces use (chapter 8). `to_map/1` and
+`to_json/1` answer `{:ok, form}`, stamped version 2, or faults for a value with no form;
+`from_map/2` and `from_json/2` read through the gates and then judge the value with
+`Derived.new/1`. A map form goes to `from_map/2`, never to `new/1`:
 
 ```elixir
-{:ok, worst_json} = Derived.to_json(worst)
-Derived.from_json(worst_json) == {:ok, worst}
+alias Macaw.Definition.Derived, as: DerivedForm
+
+{:ok, worst_json} = DerivedForm.to_json(worst)
+DerivedForm.from_json(worst_json) == {:ok, worst}
 #=> true
 
-{:ok, form} = Derived.to_map(worst)
-{Derived.from_map(form) == {:ok, worst}, match?({:error, _}, Derived.new(form))}
+{:ok, form} = DerivedForm.to_map(worst)
+{DerivedForm.from_map(form) == {:ok, worst}, match?({:error, _}, Derived.new(form))}
 #=> {true, true}
 ```
 

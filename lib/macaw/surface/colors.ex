@@ -15,7 +15,7 @@ defmodule Macaw.Surface.Colors do
   # `{[:colors, field, value], {:type, :color}}` for a color that is none.
 
   alias Macaw.ColorType
-  alias Macaw.Layers.Names
+  alias Macaw.Base.Names
 
   @doc false
   @spec new(term()) :: {%{String.t() => %{String.t() => term()}}, [{list(), term()}]}

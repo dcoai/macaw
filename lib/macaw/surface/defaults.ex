@@ -36,7 +36,7 @@ defmodule Macaw.Surface.Defaults do
           map(),
           map() | nil
         ) ::
-          {:ok, t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def resolve(name, cell, module, declarations, declared, parameters \\ nil)
 
   def resolve(_name, %{actions: []}, _module, _declarations, _declared, _parameters),

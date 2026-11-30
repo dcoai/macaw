@@ -22,11 +22,12 @@ defmodule Macaw.Definition.Derived do
   """
 
   @behaviour Macaw.Layers.Form
-  @behaviour Macaw.Layers.Version
+  @behaviour Macaw.Base.Version
 
+  alias Macaw.Base.{Fault, Version, Vocabulary}
   alias Macaw.Data.Derived, as: Source
   alias Macaw.Definition.Schema, as: SchemaForm
-  alias Macaw.Layers.{Fault, Url, Version, Vocabulary}
+  alias Macaw.Layers.{Url, Words}
   alias Macaw.Layers.Form, as: Adapter
 
   @keys ~w(id from schema elixir function per input last window box region latest west south east north)a
@@ -89,10 +90,37 @@ defmodule Macaw.Definition.Derived do
     end
   end
 
+  @doc """
+  One fault of reading a derived source as a line a person reads: a reason the kernel's
+  reader gives (a limit, a URL, a tag) in macaw_layers' words (`Macaw.Layers.Words`), its
+  schema's as `Macaw.Definition.Schema.format_error/1` words them, under `schema`, and every
+  other as `Macaw.Data.Derived.format_error/1` words it. A URL is never quoted.
+
+      iex> Macaw.Definition.Derived.format_error({[:from, 0, :window, :window, 0], {:url, :scheme}})
+      "from.0.window.window.0: the URL's scheme is refused: this host does not allow it"
+  """
+  @spec format_error(Fault.t()) :: String.t()
+  def format_error({[:schema | path], reason}) when path != [],
+    do: "schema: " <> SchemaForm.format_error({path, reason})
+
+  def format_error({path, reason} = fault) do
+    case layers_words(reason) do
+      nil -> Source.format_error(fault)
+      words -> path_text(path) <> ": " <> words
+    end
+  end
+
+  # The kernel's words for a reason its reader gives: `nil` for any other, and for a type,
+  # which the derived source's words name first.
+  defp layers_words({:type, _type}), do: nil
+  defp layers_words(reason), do: Words.words(reason)
+
+  # A path as `Macaw.Data.Derived.format_error/1` writes it.
+  defp path_text([]), do: "derived source"
+  defp path_text(path), do: Enum.map_join(path, ".", &to_string/1)
+
   defp message(faults),
-    do:
-      "not a derived source:\n" <>
-        Enum.map_join(faults, "\n", &("  " <> Source.format_error(&1)))
+    do: "not a derived source:\n" <> Enum.map_join(faults, "\n", &("  " <> format_error(&1)))
 
   defp read(input, opts) do
     with {:ok, value} <- value(input, opts),

@@ -19,7 +19,15 @@
   ],
   # Other libraries' modules the spec cites: real, outside this tree.
   known_external: %{
+    "Macaw.Base" => "macaw_base, what every Macaw package shares, a library this one depends on",
     "Macaw.Layers" => "macaw_layers, a library this one depends on",
+    "Macaw.Base.Fault" => "macaw_base's fault, its order, formatter and general words",
+    "Macaw.Base.Names" => "macaw_base's names, read without making an atom",
+    "Macaw.Base.Vocabulary" => "macaw_base's closed vocabularies",
+    "Macaw.Base.Version" => "macaw_base's version lines, a document type's behavior",
+    "Macaw.Base.Encoding.digest/1" => "macaw_base's digest, an areas layout's class",
+    "Macaw.Layers.Words" => "macaw_layers' words for its own fault reasons (#486)",
+    "Macaw.Layers.Words.words/1" => "macaw_layers' words, passed to a formatter as `words:`",
     "Macaw.Layers.Theme.default/0" => "macaw_layers' default theme",
     "Macaw.Layers.Fragment.stack/2" => "macaw_layers' cascade, which a template stack runs",
     "Macaw.Layers.Fragment.explain/2" => "macaw_layers' provenance of a stack",

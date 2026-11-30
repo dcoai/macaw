@@ -18,5 +18,5 @@ defmodule Macaw.Template.Kit.Set do
   """
 
   @doc "The faults of a stacked template by the set's rule, `[]` for none."
-  @callback check(Macaw.Template.Stacked.t()) :: [Macaw.Layers.Fault.t()]
+  @callback check(Macaw.Template.Stacked.t()) :: [Macaw.Base.Fault.t()]
 end

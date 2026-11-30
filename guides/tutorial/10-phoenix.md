@@ -150,7 +150,7 @@ defmodule MyAppWeb.StatusController do
   def show(conn, _params) do
     case MyApp.Dashboards.show(MyApp.Dashboards.status(), conn.assigns[:current_user]) do
       {:ok, surface} -> render(conn, :show, surface: surface)
-      {:error, faults} -> conn |> put_status(500) |> text(Enum.map_join(faults, "\n", &Macaw.Layers.Fault.format/1))
+      {:error, faults} -> conn |> put_status(500) |> text(Enum.map_join(faults, "\n", &Macaw.Base.Fault.format/1))
     end
   end
 end
@@ -207,7 +207,7 @@ defmodule MyAppWeb.StatusLive do
     <main class="mw-theme-auto">
       {@surface}
       <ul :if={@faults != []}>
-        <li :for={fault <- @faults}>{Macaw.Layers.Fault.format(fault)}</li>
+        <li :for={fault <- @faults}>{Macaw.Base.Fault.format(fault)}</li>
       </ul>
     </main>
     """

@@ -24,7 +24,7 @@ defmodule Macaw.State.Preferences do
       {:error, {:type, :zone}}
   """
 
-  alias Macaw.Layers.Names
+  alias Macaw.Base.Names
 
   @names ~w(shortcuts theme units zone)
   @defaults %{"theme" => nil, "zone" => "Etc/UTC", "units" => :as_posted, "shortcuts" => %{}}

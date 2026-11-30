@@ -4,7 +4,7 @@ defmodule Macaw.Layout.Ordered do
   # `:flow`. Their one option, `order`, is every cell's name once, in reading order; a cell
   # has no place, and its declared size is the surface's width and four rows.
 
-  alias Macaw.Layers.{Fault, Names}
+  alias Macaw.Base.{Fault, Names}
 
   @rows 4
 

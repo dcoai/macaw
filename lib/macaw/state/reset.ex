@@ -16,7 +16,7 @@ defmodule Macaw.State.Reset do
   # reset take back, and a named reset looks each name up, so no reset walks every state
   # the surface holds.
 
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
   alias Macaw.State
   alias Macaw.State.{Apply, Source}
 

@@ -4,7 +4,7 @@ defmodule Macaw.Template.Judge do
   # judges a region's key, a layout and a name, so a layer's change to a region is judged
   # exactly as the region it lands in is.
 
-  alias Macaw.Layers.Names
+  alias Macaw.Base.Names
   alias Macaw.Layout.Areas
 
   @roles [:banner, :navigation, :main, :complementary, :contentinfo, :search, :form, :region]

@@ -19,7 +19,7 @@ defmodule Macaw.Template.Layer do
       {"site", %{"sidebar" => %{hidden: true}}}
   """
 
-  alias Macaw.Layers.{Fault, Names}
+  alias Macaw.Base.{Fault, Names}
   alias Macaw.Template.Judge
 
   @enforce_keys [:name, :on]

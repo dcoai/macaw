@@ -34,7 +34,7 @@ defmodule Macaw.State.Source do
   """
 
   alias Macaw.ColorType
-  alias Macaw.Layers.Names
+  alias Macaw.Base.Names
 
   @enforce_keys [:type]
   defstruct type: nil,
@@ -86,7 +86,7 @@ defmodule Macaw.State.Source do
       iex> Macaw.State.Source.new(%{type: :number, initial: "high", scope: :global})
       {:error, [{[:initial], {:type, :number}}, {[:scope], {:enum, [:local, :surface, :page, :region, :session, :viewer, :shared]}}]}
   """
-  @spec new(map() | keyword()) :: {:ok, t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec new(map() | keyword()) :: {:ok, t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def new(attrs) when is_list(attrs) do
     if Keyword.keyword?(attrs), do: new(Map.new(attrs)), else: {:error, [{[], {:type, :map}}]}
   end
@@ -107,7 +107,7 @@ defmodule Macaw.State.Source do
     {from, m} = from(Map.get(attrs, :from), attrs)
     {persist, snapshot} = if from, do: {false, false}, else: {persist, snapshot}
 
-    case Macaw.Layers.Fault.sort(unknown ++ t ++ v ++ vf ++ mu ++ mx ++ i ++ s ++ p ++ n ++ m) do
+    case Macaw.Base.Fault.sort(unknown ++ t ++ v ++ vf ++ mu ++ mx ++ i ++ s ++ p ++ n ++ m) do
       [] ->
         {:ok,
          %__MODULE__{

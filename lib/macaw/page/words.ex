@@ -4,7 +4,7 @@ defmodule Macaw.Page.Words do
   # atoms, and the atoms a `$atom` may spell. Region, surface and param names are strings
   # in name maps (`Macaw.Page.name_map?/1`), never keys.
 
-  alias Macaw.Layers.Vocabulary
+  alias Macaw.Base.Vocabulary
 
   @keys [
     :page,

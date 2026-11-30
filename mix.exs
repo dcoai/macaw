@@ -72,20 +72,30 @@ defmodule Macaw.MixProject do
 
   defp deps do
     [
-      # The document kernel, fragments and themes (spec/00 §4).
-      {:macaw_layers, "~> 0.5.0"},
-      # The data model, sources, deliveries and finishing (spec/00 §4). Pinned by commit to
-      # its v0.20.1 tag until that release is on Hex; Hex ~> then (#483). 0.20.1 holds no
-      # color (#447), so `:color` is macaw's own type and a column of colors is `:term`
-      # (#479, #481); what the definition readers need is public (#453), so they live here
-      # (`Macaw.Definition`, #480, #484); and a measure's format resolves its unit once
-      # (#459, the cost PreparedTest holds). The override: macaw_component asks for Hex
-      # ~> 0.20.0. CI fetches it with the job's token, which macaw_data's job token
-      # allowlist names this project for.
+      # The package split (dco-tek/macaw/macaw#478 step 3, #485): what every Macaw package
+      # shares is macaw_base's, and macaw_layers, macaw_data and macaw_component take it from
+      # there. All four by git, pinned by commit, until the family's coordinated release
+      # (#478 step 9); Hex ~> then. CI fetches them with the job's token, which each one's
+      # job token allowlist names this project for. They all ask for the same sources, so
+      # none needs an override.
+      # Names, faults and their formatter, the canonical encoding and digest, the version
+      # line and the optional-callback check (spec/00 §4), at macaw_base#1's merge.
+      {:macaw_base,
+       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_base.git",
+       ref: "3da126d35435f7a44625d5063780258964c8bec1"},
+      # The document kernel, fragments and themes (spec/00 §4), on macaw_base: it words its
+      # own fault reasons (`Macaw.Layers.Words`, macaw_layers#69).
+      {:macaw_layers,
+       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_layers.git",
+       ref: "4fe244fd89e825001786fc1ef31d84672c77156b"},
+      # The data model, sources, deliveries and finishing (spec/00 §4), on macaw_base and
+      # without macaw_layers (macaw_data#467). It holds no color (#447), so `:color` is
+      # macaw's own type and a column of colors is `:term` (#479, #481); what the definition
+      # readers need is public (#453), so they live here (`Macaw.Definition`, #480, #484);
+      # and a measure's format resolves its unit once (#459, the cost PreparedTest holds).
       {:macaw_data,
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_data.git",
-       ref: "14ba44b31329764d9c4d3ef584cb3d7674140d74",
-       override: true},
+       ref: "2d3b250a9a4e946c0142641310f0ea6871bc5395"},
       # The component contract (spec/00 §4). git until macaw_component releases the
       # many-row event form (`Client.events/2`, `Client.row_event/2`, its spec/02 §8.3,
       # macaw_component#80) the built-in table renders its rows with (#382), and the context's
@@ -97,15 +107,14 @@ defmodule Macaw.MixProject do
       # spec/02 §8.3, macaw_component#91, #92) the table encodes a row's identity with once
       # (#410), and the `held` assign (its spec/02 §1.2, macaw_component#93, #94) the table
       # takes the rows its runtime holds through (#465); Hex ~> then.
-      # Pinned by commit to its main at macaw_component#104's merge: its slot types are
+      # Pinned by commit to its main at macaw_component#108's merge: its slot types are
       # macaw_data's, `:term` for colors (#100, for #481), the render context carries a
-      # surface's colors (`Context.colors`, #101, #102, for #482), and it takes Hex
-      # macaw_data ~> 0.20.0 as this project does (#104, #483); CI fetches it with the job's
-      # token, which macaw_component's job token allowlist must name this project for. No
+      # surface's colors (`Context.colors`, #101, #102, for #482), and it takes macaw_base,
+      # macaw_layers and macaw_data at the commits this project does (#108, #485). No
       # dependency of this project asks for macaw_component, so it needs no override.
       {:macaw_component,
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_component.git",
-       ref: "c5b5695e5877d7503670eac3337a000994ad80eb"},
+       ref: "5a42beaf9653dff2622ef8d680f91d2b4752181c"},
       {:phoenix_html, "~> 4.1"},
       # The component kit reads renders with it; the built-in table is checked by the kit.
       {:lazy_html, "~> 0.1", only: :test},

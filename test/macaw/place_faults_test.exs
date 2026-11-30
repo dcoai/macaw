@@ -32,7 +32,7 @@ defmodule Macaw.PlaceFaultsTest do
           {path, reason} <- faults,
           do: {[:cells, "c#{i}", :place | path], reason}
 
-    Macaw.Layers.Fault.sort(for(r <- option_faults, do: {at, r}) ++ places)
+    Macaw.Base.Fault.sort(for(r <- option_faults, do: {at, r}) ++ places)
   end
 
   @tag verifies: "layout-behavior"

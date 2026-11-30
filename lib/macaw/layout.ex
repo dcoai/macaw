@@ -14,7 +14,7 @@ defmodule Macaw.Layout do
   never inline style.
   """
 
-  alias Macaw.Layers.{Fault, Names}
+  alias Macaw.Base.{Fault, Names}
 
   @typedoc "A layout as a surface names it: its name, or its name and options."
   @type spec :: atom() | String.t() | {atom() | String.t(), keyword() | map()}

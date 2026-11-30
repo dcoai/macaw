@@ -7,7 +7,7 @@ defmodule Macaw.Page.Param do
 
   alias Macaw.ColorType
   alias Macaw.Data.Parameter
-  alias Macaw.Layers.{Fault, Names}
+  alias Macaw.Base.{Fault, Names}
   alias Macaw.State.Text
 
   @types [:time, :number, :category, :text, :color, :point]

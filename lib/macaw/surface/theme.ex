@@ -11,13 +11,13 @@ defmodule Macaw.Surface.Theme do
   alias Macaw.Component.Stylesheet
   alias Macaw.Layers.Theme
   alias Macaw.Layers.Theme.Sheet
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
   alias Macaw.Surface.{Env, Judged, Validated}
 
   @doc false
   # The viewer's chosen theme from a resolved state's values, and its fault: `{nil, []}`
   # unset, `{theme, []}` for a name the registry holds, `{nil, [fault]}` for one it doesn't.
-  @spec chosen(Validated.t(), map()) :: {Theme.t() | nil, [Macaw.Layers.Fault.t()]}
+  @spec chosen(Validated.t(), map()) :: {Theme.t() | nil, [Macaw.Base.Fault.t()]}
   def chosen(%Validated{themes: themes}, values) do
     case Map.get(values, "theme") do
       nil ->
@@ -41,7 +41,7 @@ defmodule Macaw.Surface.Theme do
   # A theme's stylesheet, its rule (`Sheet.rule/1`) at its content address: `{:ok, {path,
   # css}}`, or the rule's faults under `[:theme]` for a theme written by hand.
   @spec stylesheet(Theme.t()) ::
-          {:ok, {String.t(), String.t()}} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, {String.t(), String.t()}} | {:error, [Macaw.Base.Fault.t(), ...]}
   def stylesheet(%Theme{} = theme) do
     case Sheet.rule(theme) do
       {:ok, css} -> {:ok, {Stylesheet.path(css), css}}

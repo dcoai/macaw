@@ -5,7 +5,7 @@ defmodule Macaw.SurfaceBuildCostTest do
   use ExUnit.Case
   use ExUnitProperties
 
-  alias Macaw.Layers.{Fault, Names}
+  alias Macaw.Base.{Fault, Names}
   alias Macaw.Surface
   alias Macaw.Surface.Cell
 

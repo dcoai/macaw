@@ -25,7 +25,8 @@ defmodule Macaw.Registry do
   """
 
   alias Macaw.Component.Package
-  alias Macaw.Layers.{Color, Fault, Names, Theme}
+  alias Macaw.Base.{Fault, Names}
+  alias Macaw.Layers.{Color, Theme}
 
   @enforce_keys [:packages, :components, :layouts]
   defstruct [
@@ -193,7 +194,10 @@ defmodule Macaw.Registry do
 
   defp unbuilt(faults),
     do:
-      "the registry can't be built:\n" <> Enum.map_join(faults, "\n", &("  " <> Fault.format(&1)))
+      "the registry can't be built:\n" <>
+        Enum.map_join(faults, "\n", fn fault ->
+          "  " <> Fault.format(fault, words: &Macaw.Layers.Words.words/1)
+        end)
 
   @doc """
   The registry a configuration names (spec/12 §1.1): `packages:`, `Macaw.Builtin` first and

@@ -38,7 +38,7 @@ defmodule Macaw.Page.Graph do
 
   alias Macaw.Data.Derived
   alias Macaw.Data.Derived.Engine
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
 
   @enforce_keys [:order, :ranks, :edges, :readers, :inputs, :homes, :engine]
   defstruct [

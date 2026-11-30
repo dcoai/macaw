@@ -74,7 +74,7 @@ defmodule Macaw.Definition.SchemaTest do
 
     # Never of a representation: the JSON form is an adapter the version does not go through.
     refute {:ok, Schema.version(atoms)} ==
-             Macaw.Layers.Document.digest(%{"fields" => Form.to_map(atoms)})
+             Macaw.Base.Encoding.digest(%{"fields" => Form.to_map(atoms)})
   end
 
   @tag verifies: "definition-schema-read"

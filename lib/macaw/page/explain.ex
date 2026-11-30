@@ -6,7 +6,7 @@ defmodule Macaw.Page.Explain do
   # registry's packages, the viewer, a callback and a host value never reach the answer
   # (macaw_data spec/01 §7).
 
-  alias Macaw.Layers.{Fault, Names}
+  alias Macaw.Base.{Fault, Names}
   alias Macaw.Page
   alias Macaw.Surface
 

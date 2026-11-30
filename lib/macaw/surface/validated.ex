@@ -67,7 +67,7 @@ defmodule Macaw.Surface.Validated do
   alias Macaw.Data.Parameter
   alias Macaw.Data.Source
   alias Macaw.Data.Source.Description
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
   alias Macaw.{Layout, Registry, Surface}
   alias Macaw.Surface.{Defaults, Exports, Links, Prepared, Sources}
   alias Macaw.Component.Slot

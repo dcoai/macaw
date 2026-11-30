@@ -40,7 +40,7 @@ defmodule Macaw.Template.Stacked do
           disclosures: :default | :open,
           own: boolean(),
           print: boolean(),
-          warnings: [Macaw.Layers.Fault.t()],
+          warnings: [Macaw.Base.Fault.t()],
           fragments: [{String.t() | atom(), map()}],
           masks: [map()]
         }

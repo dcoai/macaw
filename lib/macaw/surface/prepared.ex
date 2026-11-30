@@ -35,7 +35,7 @@ defmodule Macaw.Surface.Prepared do
   @doc false
   # Each cell of `validated` prepared, into its rendering data: `{:ok, validated}`, or the
   # components' faults, at `[:cells, name | path]`, every one at once.
-  @spec build(Validated.t()) :: {:ok, Validated.t()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+  @spec build(Validated.t()) :: {:ok, Validated.t()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def build(%Validated{} = validated) do
     values = initial(validated)
     env = Judged.defaults() ++ [now: @epoch, preferences: Preferences.context(values)]
@@ -72,7 +72,7 @@ defmodule Macaw.Surface.Prepared do
   # are those it was prepared from, else prepared again for them, `{:ok, data}` or the
   # component's faults.
   @spec fetch(t(), module(), map(), Context.t()) ::
-          {:ok, term()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, term()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def fetch(
         {settings, {theme, level, font, preferences}, data},
         _module,

@@ -21,7 +21,7 @@ defmodule Macaw.Layout.Areas do
 
   @behaviour Macaw.Layout
 
-  alias Macaw.Layers.{Document, Fault, Names}
+  alias Macaw.Base.{Encoding, Fault, Names}
 
   @name ~r/\A[a-z][a-z0-9_]*\z/
   @rows 64
@@ -246,5 +246,5 @@ defmodule Macaw.Layout.Areas do
   # is this layout's validated value, strings and nil, always data, so the raise is asked
   # for by name.
   defp class(%{template: template}),
-    do: "mw-areas-" <> binary_part(Document.digest!(template), 0, 12)
+    do: "mw-areas-" <> binary_part(Encoding.digest!(template), 0, 12)
 end

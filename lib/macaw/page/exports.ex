@@ -5,7 +5,7 @@ defmodule Macaw.Page.Exports do
   # mirror's type and values. A surface that failed its own validation is judged by its own
   # faults, never here.
 
-  alias Macaw.Layers.Fault
+  alias Macaw.Base.Fault
 
   @doc false
   # The export a mirror reads, `{:ok, surface, state}` of the validated exporter, or

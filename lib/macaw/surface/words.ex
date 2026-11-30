@@ -5,7 +5,7 @@ defmodule Macaw.Surface.Words do
   # params) are strings in name maps (`Macaw.Surface.name_map?/1`), never keys, so a name
   # never collides with the document's own keys.
 
-  alias Macaw.Layers.Vocabulary
+  alias Macaw.Base.Vocabulary
 
   @keys [
     :surface,

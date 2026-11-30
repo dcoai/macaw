@@ -30,12 +30,13 @@ defmodule Macaw.Page do
   """
 
   @behaviour Macaw.Layers.Document
-  @behaviour Macaw.Layers.Version
+  @behaviour Macaw.Base.Version
   @behaviour Macaw.Layers.Form
 
   import Kernel, except: [node: 1]
 
-  alias Macaw.Layers.{Document, Fault, Form, Names, Version}
+  alias Macaw.Base.{Fault, Names, Version}
+  alias Macaw.Layers.{Document, Form}
   alias Macaw.Layers.Color.Form, as: ColorForm
   alias Macaw.Page.{Param, Words}
 

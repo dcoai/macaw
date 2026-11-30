@@ -9,7 +9,7 @@ defmodule Macaw.Surface.Variables do
   @doc false
   # The variables by name, `{variables, faults}`, each fault at `[:variables, name | path]`.
   # A name a state source or a standard source holds is refused, so one name is one state.
-  @spec build(term(), map()) :: {%{String.t() => map()}, [Macaw.Layers.Fault.t()]}
+  @spec build(term(), map()) :: {%{String.t() => map()}, [Macaw.Base.Fault.t()]}
   def build(given, state) do
     {variables, faults} = Macaw.Page.Param.build(given, [])
     faults = for {[:params | path], reason} <- faults, do: {[:variables | path], reason}

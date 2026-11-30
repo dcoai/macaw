@@ -128,7 +128,7 @@ defmodule Macaw.ListCellsTest do
 
       kinds = for {_attrs, kind} <- entries, kind in [:placed, :unplaced], uniq: true, do: kind
       mixed = if length(kinds) == 2, do: [{[:cells], :place_mixed}], else: []
-      expected = Macaw.Layers.Fault.sort(own ++ mixed)
+      expected = Macaw.Base.Fault.sort(own ++ mixed)
 
       case Surface.new(name: "ops", cells: Enum.map(entries, &elem(&1, 0))) do
         {:ok, _surface} -> assert expected == []

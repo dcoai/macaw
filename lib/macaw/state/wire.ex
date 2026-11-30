@@ -148,7 +148,7 @@ defmodule Macaw.State.Wire do
         _unread -> {identity, value, []}
       end
 
-    case Macaw.Layers.Fault.sort(unknown ++ instance ++ name ++ i ++ read) do
+    case Macaw.Base.Fault.sort(unknown ++ instance ++ name ++ i ++ read) do
       [] ->
         Event.new(
           name: payload["name"],

@@ -11,6 +11,8 @@ defmodule Macaw.Definition.DerivedTest do
   alias Macaw.Definition.Schema, as: SchemaForm
   alias Macaw.Test.Atoms
 
+  doctest Form
+
   defp health(overrides \\ []) do
     Keyword.merge(
       [
@@ -167,7 +169,9 @@ defmodule Macaw.Definition.DerivedTest do
       assert {:error, [{[:from, 0, :window, :region, "pop", 1], {:url, ^reason}}]} =
                Form.from_json(JSON.encode!(put_window.(%{"region" => %{"pop" => [0, url]}})))
 
-      words = Derived.format_error(fault)
+      # The kernel's reason in the kernel's words (`Macaw.Layers.Words`), which macaw_data,
+      # on macaw_base alone, no longer holds (#486).
+      words = Form.format_error(fault)
       assert words =~ "from.0.window.window.0: the URL's scheme is refused"
       refute words =~ text
     end
@@ -177,7 +181,8 @@ defmodule Macaw.Definition.DerivedTest do
     assert {:error, [{[:from, 0, "$input", 1, :window, 0], {:url, :userinfo}} = fault]} =
              Form.from_map(put_window.(%{"window" => [%{"$url" => "https://u:secret@h/"}, nil]}))
 
-    refute Derived.format_error(fault) =~ "secret"
+    assert Form.format_error(fault) =~ "from.0.$input.1.window.0: the URL"
+    refute Form.format_error(fault) =~ "secret"
 
     # A source with no URL reads as it did.
     assert {:ok, _} = Form.from_map(map)

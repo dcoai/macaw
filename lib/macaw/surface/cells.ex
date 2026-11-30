@@ -29,14 +29,14 @@ defmodule Macaw.Surface.Cells do
 
   @doc false
   @spec cells(Validated.t(), map(), keyword()) ::
-          {:ok, [Macaw.Surface.cell_spec()]} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, [Macaw.Surface.cell_spec()]} | {:error, [Macaw.Base.Fault.t(), ...]}
   def cells(validated, fetched, env) do
     with {:ok, given} <- given(validated, fetched, env), do: some(given, validated.order)
   end
 
   @doc false
   @spec cells(Validated.t(), [String.t()], map(), keyword()) ::
-          {:ok, [Macaw.Surface.cell_spec()]} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, [Macaw.Surface.cell_spec()]} | {:error, [Macaw.Base.Fault.t(), ...]}
   def cells(validated, names, fetched, env) when is_list(names) do
     with {:ok, given} <- given(validated, fetched, env),
          :ok <- known_all(validated, names) do
@@ -48,7 +48,7 @@ defmodule Macaw.Surface.Cells do
 
   @doc false
   @spec values(Validated.t(), map(), keyword()) ::
-          {:ok, %{String.t() => term()}} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, %{String.t() => term()}} | {:error, [Macaw.Base.Fault.t(), ...]}
   def values(validated, fetched, env) do
     with {:ok, cells} <- cells(validated, fetched, env) do
       {:ok,
@@ -80,7 +80,7 @@ defmodule Macaw.Surface.Cells do
 
   @doc false
   @spec cell(Validated.t(), String.t(), map(), keyword()) ::
-          {:ok, Macaw.Surface.cell_spec()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, Macaw.Surface.cell_spec()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def cell(validated, name, fetched, env) do
     with {:ok, given} <- given(validated, fetched, env),
          :ok <- known(validated, name),
@@ -115,7 +115,7 @@ defmodule Macaw.Surface.Cells do
   # The cells of `names` built from an env judged already (`render/2`'s, #412): `{:ok,
   # cells}`, or the cells' judgment's faults.
   @spec judged_cells(Validated.t(), [String.t()], map(), Judged.t()) ::
-          {:ok, [Macaw.Surface.cell_spec()]} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, [Macaw.Surface.cell_spec()]} | {:error, [Macaw.Base.Fault.t(), ...]}
   def judged_cells(validated, names, fetched, judged) do
     with {:ok, given} <- judged(validated, fetched, judged), do: some(given, names)
   end
@@ -399,7 +399,7 @@ defmodule Macaw.Surface.Cells do
 
   @doc false
   @spec chrome(Validated.t(), keyword()) ::
-          {:ok, Macaw.Surface.chrome()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, Macaw.Surface.chrome()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def chrome(%Validated{} = validated, env) when is_list(env) do
     if Keyword.keyword?(env),
       do: judged_chrome(validated, Judged.judge(validated, env, [:chrome])),
@@ -412,7 +412,7 @@ defmodule Macaw.Surface.Cells do
   @doc false
   # The chrome from an env judged already (`render/2`'s, #412).
   @spec judged_chrome(Validated.t(), Judged.t()) ::
-          {:ok, Macaw.Surface.chrome()} | {:error, [Macaw.Layers.Fault.t(), ...]}
+          {:ok, Macaw.Surface.chrome()} | {:error, [Macaw.Base.Fault.t(), ...]}
   def judged_chrome(validated, %Judged{chrome: :ok, env: env} = judged) do
     surface = validated.surface
     {layout, options} = validated.layout

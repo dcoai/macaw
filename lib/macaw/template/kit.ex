@@ -14,7 +14,7 @@ defmodule Macaw.Template.Kit do
   of their own.
   """
 
-  alias Macaw.Layers.{Fault, Names}
+  alias Macaw.Base.{Fault, Names}
   alias Macaw.{Registry, Template}
 
   @type failure :: %{stack: [String.t()], print: boolean(), faults: [Fault.t(), ...]}

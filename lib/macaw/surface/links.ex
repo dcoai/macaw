@@ -6,14 +6,14 @@ defmodule Macaw.Surface.Links do
   # validation, and read by the state when `selection` is written and handed to a cell.
 
   alias Macaw.Data.Source.Description
-  alias Macaw.Layers.Names
+  alias Macaw.Base.Names
 
   @doc false
   # The links as given: `{links, faults}`, a map of field to canonical name, every name a
   # string. A value that is no map is `{[:links], {:type, :map}}`; a key or a canonical
   # name that is no name `{[:links, key], {:type, :name}}`; a canonical name that is itself
   # a linked field, a chain, `{[:links, field], {:chain, canonical}}`.
-  @spec new(term()) :: {%{String.t() => String.t()}, [Macaw.Layers.Fault.t()]}
+  @spec new(term()) :: {%{String.t() => String.t()}, [Macaw.Base.Fault.t()]}
   def new(%{} = links) when not is_struct(links) do
     {named, faults} =
       Enum.reduce(links, {%{}, []}, fn {field, canonical}, {named, faults} ->
@@ -42,7 +42,7 @@ defmodule Macaw.Surface.Links do
   # at `[:links, field]`; and the fields of one canonical name, the canonical name itself
   # where it is an identity field, must be of one type, else `{:link_type, canonical}` at
   # each linked field of it.
-  @spec faults(%{String.t() => String.t()}, [Description.t()]) :: [Macaw.Layers.Fault.t()]
+  @spec faults(%{String.t() => String.t()}, [Description.t()]) :: [Macaw.Base.Fault.t()]
   def faults(links, _descriptions) when links == %{}, do: []
 
   def faults(links, descriptions) do

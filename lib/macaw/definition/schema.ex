@@ -26,11 +26,12 @@ defmodule Macaw.Definition.Schema do
       {:ok, schema}
   """
 
-  @behaviour Macaw.Layers.Version
+  @behaviour Macaw.Base.Version
 
+  alias Macaw.Base.{Fault, Version, Vocabulary}
   alias Macaw.Data.{Quantity, Schema}
-  alias Macaw.Layers.{Version, Vocabulary}
   alias Macaw.Layers.Form, as: Adapter
+  alias Macaw.Layers.Words
 
   # A list a document gave, judged proper: an improper one fails the guard, never raises.
   defguardp is_proper_list(term) when is_list(term) and length(term) >= 0
@@ -113,8 +114,29 @@ defmodule Macaw.Definition.Schema do
     end
   end
 
+  @doc """
+  One fault of reading a schema as a line a person reads: a reason the kernel's gates give
+  (a limit, a URL, a tag) in macaw_layers' words (`Macaw.Layers.Words`), every other as
+  `Macaw.Data.Schema.format_error/1` words it.
+
+      iex> Macaw.Definition.Schema.format_error({[], {:limit, :bytes, 10, 12}})
+      "schema: is 12 bytes; the limit bytes is 10"
+  """
+  @spec format_error(Schema.error()) :: String.t()
+  def format_error({path, reason} = fault) do
+    case layers_words(reason) do
+      nil -> Schema.format_error(fault)
+      words -> Fault.format_path(path, root: "schema") <> ": " <> words
+    end
+  end
+
+  # The kernel's words for a reason its gates give: `nil` for any other, and for a type,
+  # which the data model's words name first.
+  defp layers_words({:type, _type}), do: nil
+  defp layers_words(reason), do: Words.words(reason)
+
   defp message(faults),
-    do: "not a schema:\n" <> Enum.map_join(faults, "\n", &("  " <> Schema.format_error(&1)))
+    do: "not a schema:\n" <> Enum.map_join(faults, "\n", &("  " <> format_error(&1)))
 
   # The kernel's gates refuse a root that is no object by its type, once its bytes and its
   # nesting are within the limits. A list there is the legacy document, the bare pairs

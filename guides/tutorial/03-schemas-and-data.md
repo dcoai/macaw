@@ -197,16 +197,18 @@ Schema.compatibility(schema, history)
 (`"%"` and `"1"` are both dimensionless, so `cpu` converts and passes.)
 
 The JSON form is an adapter at the edge, for storing or sending a schema: the schema
-itself is the term. The document is an object, its form's version stamped beside the
-fields, so a later form can tell an old document from a new one. Reading it back makes
-no atoms and gives the same schema:
+itself is the term. The forms are macaw's, `Macaw.Definition.Schema`. The document is an
+object, its form's version stamped beside the fields, so a later form can tell an old
+document from a new one. Reading it back makes no atoms and gives the same schema:
 
 ```elixir
-json = Schema.to_json(schema)
+alias Macaw.Definition.Schema, as: SchemaForm
+
+json = SchemaForm.to_json(schema)
 {String.starts_with?(json, ~s({"$version":1,"fields":[)), json =~ ~s("name":"Failing")}
 #=> {true, true}
 
-{:ok, back} = Schema.from_json(json)
+{:ok, back} = SchemaForm.from_json(json)
 back == schema
 #=> true
 ```
