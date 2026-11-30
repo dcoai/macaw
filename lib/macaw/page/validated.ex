@@ -33,7 +33,6 @@ defmodule Macaw.Page.Validated do
   (#167); the page gives the plans.
   """
 
-  alias Macaw.Data.Parameter
   alias Macaw.Layers.Fault
   alias Macaw.{Page, Registry, Surface, Template}
   alias Macaw.Page.Param
@@ -407,7 +406,7 @@ defmodule Macaw.Page.Validated do
           not match?({:event, _path}, value),
           {:ok, param} <- [Map.fetch(declared, name)],
           {:error, faults} <- [
-            Parameter.validate(%{name => Param.parameter(param)}, %{name => value})
+            Macaw.ColorType.validate(%{name => Param.parameter(param)}, %{name => value})
           ],
           {_at, reason} <- faults,
           do: {[:params, name], reason}

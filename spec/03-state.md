@@ -19,7 +19,7 @@ Interaction is state, and state is a source. A selection, a time window, a varia
 
 | Key | Value | Default |
 |---|---|---|
-| `type` | a data-model type, as a parameter's: `:time`, `:number`, `:category`, `:text`, `:color` or `:point` ([macaw_data 01 §1.2](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-data)) | required |
+| `type` | a type, as a parameter's: `:time`, `:number`, `:category`, `:text` or `:point`, macaw_data's ([macaw_data 01 §1.2](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-data)), or `:color`, macaw's own (below) | required |
 | `values` | the closed list of legal values, each of the type; `nil` for any value of the type | `nil` |
 | `values_from` | legal values from data, `"source.field"`, checked at each change, never beside `values` (§1.7.1) | `nil` |
 | `multi`, `max` | whether it holds several values, a list of distinct values of the type, and the most it holds (§1.7.1) | `false`, `nil` |
@@ -67,6 +67,15 @@ a surface's state builds from its entries with values, initial and scope default
 
 ```test:state-forms
 a surface with state round-trips equal through its map and JSON forms, a host initial as $host; a surface with no state writes no state key, byte for byte as before; a layer adds and replaces state sources by name
+```
+
+**`:color` is macaw's own type** (#479, #481). macaw_data holds no color ([macaw_data 01 §1.7](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema-colors)), so the type is macaw's, for a state source, a page param ([06 §5](06-pages.md#pages-params)) and a template param alike, and judged by macaw itself, never by macaw_data:
+- a color is a **color value** a theme reads ([macaw_layers 04 §1.3](https://github.com/dcoai/macaw_layers/blob/main/spec/04-themes.md)): a literal, `%Macaw.Layers.Color{}`, or a theme's name or a transform of one (`{:color, "good"}`, `{:alpha, {:color, "bad"}, 0.74}`, `{:ramp, "status", 0.5}`), each name one a theme may hold. **Never a string:** CSS text is read into a literal at the edge, by the text and wire forms (§3, §6);
+- to macaw_data, a `:color` parameter is a `:term` one, which takes any value, and each value of it, its default, its `values` and a given value, is judged a color here, `{:type, :color}` at its path when it isn't. A state source's values and its writes are judged the same way;
+- where a color lands in a macaw_data table, it is a `:term` column, and a built-in draws such a cell as the color it is: a literal as its CSS text, a theme's color as its name.
+
+```test:state-color-type
+a :color state source, page param and template param take a literal and a theme color and refuse a string, a bad name and a number, {:type, :color} at their path, with no color code of macaw_data's; a :color parameter is a :term one to macaw_data; a built-in table draws a :term column of colors, literal and theme, and any other term without raising
 ```
 
 ### 1.2 The standard state sources {#state-standard}

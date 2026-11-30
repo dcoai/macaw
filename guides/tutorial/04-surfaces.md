@@ -1040,7 +1040,8 @@ State.values(state) |> Map.drop(State.preferences())
 
 `selection` and `window` are the standard state sources, there undeclared: a table's
 select button writes `selection`. A state is declared with a `type` (`:text`,
-`:category`, `:number`, `:time`, `:color` or `:point`), optional legal `values`, and an
+`:category`, `:number`, `:time`, `:point`, or `:color`, macaw's own type for a color
+term), optional legal `values`, and an
 `initial` value: a literal, or `{:host, key}` for one your code gives `State.new/2` as
 `host: %{key => value}`. Validation checks every binding and action: an unknown state,
 a parameter that isn't `bindable`, a state of another type, an action on an event the

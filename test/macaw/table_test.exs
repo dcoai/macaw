@@ -85,7 +85,7 @@ defmodule Macaw.TableTest do
     assert {:ok, d} = Component.declarations(Table, %{})
     assert Map.keys(d.slots) == ["rows"]
 
-    assert %{many: true, optional: true, type: [:time, :number, :category, :text, :color, :point]} =
+    assert %{many: true, optional: true, type: [:time, :number, :category, :text, :point, :term]} =
              d.slots["rows"].requires["columns"]
 
     assert {d.events, d.writes, d.observes, d.reading} ==

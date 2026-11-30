@@ -175,7 +175,7 @@ defmodule Macaw.Template do
             {{:ok, spelled}, {:ok, parameter}} ->
               parameter = Map.put_new(parameter, :type, :category)
 
-              case Parameter.check(parameter) do
+              case Macaw.ColorType.check(parameter) do
                 :ok ->
                   {Map.put(params, spelled, parameter), faults}
 

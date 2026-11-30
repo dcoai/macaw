@@ -12,6 +12,7 @@ defmodule Macaw.Builtin.Text do
 
   alias Macaw.Component.Context
   alias Macaw.Data.{Schema, Unit}
+  alias Macaw.Layers.Color
 
   # A role becomes a class only when it spells one; any other word is drawn neutral.
   @role ~r/\A[a-z][a-z0-9_-]*\z/
@@ -100,7 +101,9 @@ defmodule Macaw.Builtin.Text do
 
   @doc """
   A value as a built-in component writes it: a time as ISO 8601, whole seconds without a
-  fraction; a point as `lon, lat`; `nil` as nothing.
+  fraction; a point as `lon, lat`; `nil` as nothing. A `:term` column's value (#481):
+  a literal color as its CSS text, a theme's color as its name (`{:color, "good"}` is
+  `good`), and any other term as Elixir writes it, never a raise.
   """
   @spec value(term()) :: String.t()
   def value(nil), do: ""
@@ -111,9 +114,12 @@ defmodule Macaw.Builtin.Text do
   def value(%DateTime{} = t), do: DateTime.to_iso8601(t)
   def value(%NaiveDateTime{} = t), do: NaiveDateTime.to_iso8601(t)
   def value(%Date{} = d), do: Date.to_iso8601(d)
-  def value({lon, lat}), do: "#{lon}, #{lat}"
+  def value(%Color{} = color), do: Color.to_css(color)
+  def value({:color, name}) when is_binary(name) or is_atom(name), do: to_string(name)
+  def value({lon, lat}) when is_number(lon) and is_number(lat), do: "#{lon}, #{lat}"
   def value(value) when is_binary(value), do: value
-  def value(value), do: to_string(value)
+  def value(value) when is_number(value) or is_atom(value), do: to_string(value)
+  def value(value), do: inspect(value)
 
   @doc """
   The heading of `field` of `slot`: its label (`Macaw.Component.Context.label/3`, the

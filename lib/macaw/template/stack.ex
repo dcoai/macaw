@@ -5,7 +5,6 @@ defmodule Macaw.Template.Stack do
   # collisions read from its provenance, and the result judged, every fault named by the
   # layer at fault.
 
-  alias Macaw.Data.Parameter
   alias Macaw.Layers.{Fault, Fragment, Names, Use}
   alias Macaw.{Region, Registry, Template}
   alias Macaw.Template.{Layer, Stacked}
@@ -325,7 +324,7 @@ defmodule Macaw.Template.Stack do
     o = order_faults(order, Map.keys(regions_given))
 
     {params, p} =
-      case Parameter.validate(template.params, Map.get(result, :params, %{})) do
+      case Macaw.ColorType.validate(template.params, Map.get(result, :params, %{})) do
         {:ok, params} -> {params, []}
         {:error, faults} -> {%{}, for({[n], r} <- faults, do: {[:params, n], r, [[:params, n]]})}
       end

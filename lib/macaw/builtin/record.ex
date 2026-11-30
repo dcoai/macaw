@@ -52,7 +52,7 @@ defmodule Macaw.Builtin.Record do
          doc: "the rows to choose from",
          requires: %{
            "fields" => %{
-             type: [:time, :number, :category, :text, :color, :point],
+             type: [:time, :number, :category, :text, :point, :term],
              many: true,
              optional: true,
              doc: "the fields shown, in order; every column when unbound"

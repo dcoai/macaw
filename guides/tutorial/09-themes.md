@@ -387,8 +387,9 @@ Color.to_hex(seen)
 
 ### Data colors
 
-A schema may carry **data colors** (a team's color, a `:color` field), as color terms
-(chapter 3). They're content, and a component may show one only with a non-color cue (a
+Rows may carry **data colors** (a team's color), as color terms in a `:term` column: a
+schema holds no color itself (chapter 3), so the color is the row's content, never the
+schema's drawing. They're content, and a component may show one only with a non-color cue (a
 label, a glyph) and only when it contrasts with the background. `Theme.data_color/2`
 applies the guard, and refuses text as unreadable:
 

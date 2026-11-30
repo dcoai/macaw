@@ -300,6 +300,8 @@ defmodule Macaw.SurfaceTest do
              {:error, [{[:surface, :cells, "a", :kind], {:unknown_kind, "nope"}}]}
 
     # A setting of the wrong type, and one the component doesn't declare, at validation.
+    # A color setting is a `:term` one, the component's own to judge (#481): CSS text in
+    # it is no fault of the surface's.
     {:ok, bad} =
       Surface.new(
         name: "ops",
@@ -315,7 +317,6 @@ defmodule Macaw.SurfaceTest do
     assert {:error, faults} = Surface.validate(bad, registry, %{})
 
     assert faults == [
-             {[:cells, "a", :settings, "fill"], {:type, :color}},
              {[:cells, "a", :settings, "since"], {:type, :time}},
              {[:cells, "a", :settings, "size"], :unknown_param}
            ]

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **`:color` is macaw's own type; a column of colors is `:term`** (#481, #479, spec/03 §1.1, dco-tek/macaw/macaw_data#446). macaw_data holds no color now, so it no longer judges colors:
+  - **Unchanged for you:** a `:color` state source, page param and template param work as before. `Macaw.ColorType` judges their values: a literal or a theme's color value, never a string. To macaw_data such a parameter is a `:term` one.
+  - **Upgrading:** a component's color *setting* is a `:term` parameter, checked by the component itself. It is no longer `:color`, which macaw_data's `Parameter` refuses as `{:enum, types}`.
+  - **The built-in table and record** take `:term` columns where they took `:color`. A cell holding a literal color is drawn as its CSS text, a theme color as its name, and any other term as Elixir writes it, never raising.
+  - **macaw_data and macaw_component are pinned by git** to their mains at macaw_data#447's and macaw_component#100's merges (macaw_data with `override: true`) until they release (#483).
 - **macaw_data `~> 0.19.0` from Hex** (#472, #471). macaw takes macaw_data 0.19.0 from Hex, the source manager release (dco-tek/macaw/macaw_data#436), where it was pinned by git with `override: true`, and macaw_component at the commit that asks the same (dco-tek/macaw/macaw_component#98), so nothing overrides.
 - **The weekly stress job runs on an image without `ps`, and every branch pipeline runs its self-test** (#470, #469, dco-tek/macaw/macaw_data#420). `ci/stress.exs`, re-vendored from the family reference, tells a run's pid from `/proc/PID`, else `ps`, else reports that it can't, never crashing; the `stress-self-test` job runs `elixir ci/stress.exs --self-test` on the stress job's image in every branch pipeline.
 ### Upgrading from 0.5.0

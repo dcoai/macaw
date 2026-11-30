@@ -87,7 +87,7 @@ defmodule Macaw.Builtin.Table do
           doc: "the rows, whole",
           requires: %{
             "columns" => %{
-              type: [:time, :number, :category, :text, :color, :point],
+              type: [:time, :number, :category, :text, :point, :term],
               many: true,
               optional: true,
               doc: "the fields shown, in order; every column when unbound"

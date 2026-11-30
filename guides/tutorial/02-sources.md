@@ -208,7 +208,7 @@ A parameter is a typed option. Sources and components share one shape,
 
 ```elixir
 %{
-  type: :category,             # required: :time, :number, :category, :text, :color, :point, :term or {:document, type}
+  type: :category,             # required: :time, :number, :category, :text, :point, :term or {:document, type}
   default: "all",              # absent: the parameter is required
   values: ["all", "web-1"],    # a closed list of legal values
   bindable: false,             # may it be bound to state? (components; closed by default)
@@ -235,19 +235,23 @@ Parameter.validate(description.params, %{})
 Parameter.validate(description.params, %{"host" => "web-3", "zone" => "a"})
 #=> {:error, [{["host"], {:enum, ["all", "web-1", "web-2"]}}, {["zone"], :unknown_param}]}
 
-import Macaw.Layers.Color, only: [sigil_RGB: 2]
-
-{Parameter.conforms?(:color, ~RGB"#ff8800"), Parameter.conforms?(:color, "#ff8800"),
- Parameter.conforms?(:point, {13.4, 52.5}), Parameter.conforms?(:number, "12")}
-#=> {true, false, true, false}
+{Parameter.conforms?(:point, {13.4, 52.5}), Parameter.conforms?(:number, "12"),
+ Parameter.conforms?(:term, %{"any" => "value"})}
+#=> {true, false, true}
 ```
 
 **A value is the term it is.** A `:time` is a `DateTime`, a `:point` a
-`{longitude, latitude}` tuple, and a `:color` a color term: a `%Macaw.Layers.Color{}`
-literal, written `~RGB"#ff8800"` in code (or read from text with
+`{longitude, latitude}` tuple, and a `:term` any value, carried as given. JSON is only an
+adapter for these terms, at the edge (chapter 8).
+
+**Data holds no color.** Color is drawing, not meaning, so it isn't one of the data
+types: a column of colors is a `:term` column, and a component that takes a color as a
+setting declares it `:term` and checks it itself. A page param or a state source may be
+`:color`, macaw's own type (chapter 4): its value is a color term, a
+`%Macaw.Layers.Color{}` literal, written `~RGB"#ff8800"` in code (or read from text with
 `Macaw.Layers.Color.parse!/1` at your input's edge), or a theme color like
 `{:color, "good"}` (chapter 9). **A string is never a color**, even one that looks like
-it. JSON is only an adapter for these terms, at the edge (chapter 8).
+it.
 
 A parameter with no `default` is **required**: `validate/2` reports it as `:required` when
 it's missing. `legal_for: {slot, field, fact}`, which says the legal values follow from a

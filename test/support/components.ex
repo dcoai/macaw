@@ -196,14 +196,15 @@ end
 
 defmodule Macaw.Test.Styled do
   @moduledoc false
-  # A pure component whose settings are terms of every data type but text.
+  # A pure component whose settings are terms of every data type but text. Its colors are
+  # `:term` settings, as a component takes a color now data holds none (#481).
   use Macaw.Component, name: "test.styled", kinds: [:content]
 
   @impl true
   def parameters,
     do: %{
-      "fill" => %{type: :color, default: {:color, "info"}},
-      "accent" => %{type: :color, default: {:color, "info"}},
+      "fill" => %{type: :term, default: {:color, "info"}},
+      "accent" => %{type: :term, default: {:color, "info"}},
       "since" => %{type: :time, default: ~U[2026-01-01 00:00:00Z]},
       "where" => %{type: :point, default: {0, 0}},
       "agg" => %{type: :category, default: "mean"},

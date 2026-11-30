@@ -33,7 +33,7 @@ defmodule Macaw.State.Source do
   spelling, and no atom is made.
   """
 
-  alias Macaw.Data.Parameter
+  alias Macaw.ColorType
   alias Macaw.Layers.Names
 
   @enforce_keys [:type]
@@ -178,7 +178,7 @@ defmodule Macaw.State.Source do
     read = Enum.map(values, &literal(&1, type))
 
     cond do
-      not Enum.all?(read, &Parameter.conforms?(type, &1)) ->
+      not Enum.all?(read, &ColorType.conforms?(type, &1)) ->
         {nil, [{[:values], {:type, {:list, type}}}]}
 
       (twice = read -- Enum.uniq(read)) != [] ->
@@ -329,7 +329,7 @@ defmodule Macaw.State.Source do
     value = literal(given, type)
 
     cond do
-      not Parameter.conforms?(type, value) -> {:error, {:type, type}}
+      not ColorType.conforms?(type, value) -> {:error, {:type, type}}
       values != nil and value not in values -> {:error, {:not_allowed, value}}
       true -> {:ok, value}
     end

@@ -5,6 +5,7 @@ defmodule Macaw.Page.Param do
   # are read against them. Values from a URL are text, read by state's text forms
   # (`Macaw.State.Text`), so a page param and a persisted state read one URL alike.
 
+  alias Macaw.ColorType
   alias Macaw.Data.Parameter
   alias Macaw.Layers.{Fault, Names}
   alias Macaw.State.Text
@@ -55,7 +56,7 @@ defmodule Macaw.Page.Param do
 
     # The parameter's own faults, its type's judged here for the six alone.
     checked =
-      case Parameter.check(parameter) do
+      case ColorType.check(parameter) do
         :ok -> []
         {:error, faults} -> Enum.reject(faults, &match?({[:type], {:enum, _}}, &1))
       end
@@ -113,7 +114,7 @@ defmodule Macaw.Page.Param do
         end
       end)
 
-    case Parameter.validate(parameters, values) do
+    case ColorType.validate(parameters, values) do
       {:ok, read} when unread == [] -> {:ok, read}
       {:ok, _read} -> {:not_found, Fault.sort(unread)}
       {:error, faults} -> {:not_found, Fault.sort(unread ++ faults)}

@@ -164,8 +164,9 @@ Macaw.Component.format_fault({["reduce"], {:enum, ["sum", "max", "count"]}})
 #=> "reduce: {:enum, [\"sum\", \"max\", \"count\"]}"
 ```
 
-A setting is the term it is: `:errors` is an atom, not text, and a `:color` parameter
-takes a color term such as `~RGB"#3b6fa8"`, never a string (chapter 9). On a surface these
+A setting is the term it is: `:errors` is an atom, not text. Data holds no color, so a
+component that takes a color declares a `:term` parameter and checks the value itself:
+a color term such as `~RGB"#3b6fa8"`, never a string (chapter 9). On a surface these
 faults appear at `[:cells, cell, :settings, name]`.
 
 ## Declarations

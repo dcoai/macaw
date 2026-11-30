@@ -21,7 +21,6 @@ means. `Macaw.Data.Schema.new/1` is the only constructor:
 
 ```elixir
 alias Macaw.Data.Schema
-import Macaw.Layers.Color, only: [sigil_RGB: 2]
 
 {:ok, schema} =
   Schema.new(%{
@@ -32,7 +31,7 @@ import Macaw.Layers.Color, only: [sigil_RGB: 2]
       values: [
         %{value: "ok", name: "OK"},
         %{value: "warn", name: "Warning"},
-        %{value: "fail", name: "Failing", color: ~RGB"#c23238"}
+        %{value: "fail", name: "Failing"}
       ],
       order: ["ok", "warn", "fail"],
       status: %{"ok" => :good, "warn" => :warning, "fail" => :bad}
@@ -60,8 +59,8 @@ Every field has a `type`, one of six:
 | `:number` | integers and floats |
 | `:category` | one of a set of values: strings, atoms or numbers |
 | `:text` | free text |
-| `:color` | data colors as color terms, one per row (a team's color), never drawing colors |
 | `:point` | a geographic position, `{longitude, latitude}` |
+| `:term` | any value, carried as given and never judged: a color a host keeps for a row is one |
 
 The other attributes say as much as the source knows. `Schema.attributes/0` lists all
 fourteen:
@@ -95,35 +94,29 @@ Schema.fetch(schema, "nope")
 #=> :error
 ```
 
-### Values, names and colors
+### Values and names
 
-A category's `values` may be bare values or entries with a display `name` and a data
-`color`. Read them back with `values/2`, `value_names/2` and `value_colors/2`:
+A category's `values` may be bare values or entries with a display `name`. Read them back
+with `values/2` and `value_names/2`:
 
 ```elixir
-{Schema.values(schema, "state"), Schema.value_names(schema, "state"), Schema.value_colors(schema, "state")}
-#=> {["ok", "warn", "fail"],
-#    %{"fail" => "Failing", "ok" => "OK", "warn" => "Warning"},
-#    %{"fail" => ~RGB"#c23238"}}
+{Schema.values(schema, "state"), Schema.value_names(schema, "state")}
+#=> {["ok", "warn", "fail"], %{"fail" => "Failing", "ok" => "OK", "warn" => "Warning"}}
 
 Schema.entry_keys()
-#=> [:value, :name, :color]
+#=> [:value, :name]
 ```
 
-A data color is a **color term** (`color?/1`): a literal `%Macaw.Layers.Color{}`, which
-`~RGB"#c23238"` writes in code and `Macaw.Layers.Color.parse!/1` reads from text at your
-input's edge, or a theme color such as `{:color, "bad"}`. A string is never a color, so
-`color: "#c23238"` is refused as `{:type, :color}`. **A schema never holds a drawing
-color.** A `color` key on a field is refused, with a fault that points you to `status`,
-`order`, `polarity` or `quantity`, which carry the meaning a theme turns into color.
+**A schema holds no color.** It says what a value means and never how it is drawn: the
+rendering side chooses colors from the meaning. `status`, `order`, `polarity` and
+`quantity` carry the meaning a theme turns into color, and a page can name colors for a
+field's values itself. A `color` key, on a field or on a value entry, is refused with a
+fault that says so:
 
 ```elixir
-{Schema.color?(~RGB"#663399"), Schema.color?({:color, "bad"}), Schema.color?("rebeccapurple")}
-#=> {true, true, false}
+Schema.new(%{"state" => %{type: :category, values: [%{value: "fail", color: {:color, "bad"}}]}})
+#=> {:error, [{["state", :values, 0, :color], {:color_key, :color}}]}
 ```
-
-(In a `#=>` line, `~RGB"#c23238"` stands for the struct the sigil builds, which `iex`
-shows as `%Macaw.Layers.Color{r: 194.0, g: 50.0, b: 56.0, opacity: 1.0}`.)
 
 A schema holds every field name, and every state and role, as a string, whatever
 spelling you built it with; every function that takes a name takes either spelling.
@@ -205,13 +198,12 @@ Schema.compatibility(schema, history)
 
 The JSON form is an adapter at the edge, for storing or sending a schema: the schema
 itself is the term. The document is an object, its form's version stamped beside the
-fields, so a later form can tell an old document from a new one. A value entry's color
-is written in the colors' tagged form, and reading it back makes no atoms and gives the
-same schema:
+fields, so a later form can tell an old document from a new one. Reading it back makes
+no atoms and gives the same schema:
 
 ```elixir
 json = Schema.to_json(schema)
-{String.starts_with?(json, ~s({"$version":1,"fields":[)), json =~ ~s({"$rgb":"#c23238"})}
+{String.starts_with?(json, ~s({"$version":1,"fields":[)), json =~ ~s("name":"Failing")}
 #=> {true, true}
 
 {:ok, back} = Schema.from_json(json)
@@ -348,7 +340,7 @@ table |> Table.slice(1, 2) |> Table.rows!() |> length()
 #=> 2
 
 Table.types()
-#=> [:number, :time, :category, :text, :color, :point, :term]
+#=> [:number, :time, :category, :text, :point, :term]
 ```
 
 **A table is opaque, and equal by its contents.** `Table.t()` is an opaque type: read a
@@ -398,8 +390,8 @@ Table.rows!(edge)
 #=> [%{"t" => ~U[2026-10-29 12:00:00Z], "v" => 1},
 #    %{"t" => ~U[2026-10-29 00:00:00Z], "v" => 2.5}]
 
-Table.column_types([%{"a" => 1, "b" => "x", "c" => ~U[2026-10-29 12:00:00Z], "d" => :ok, "e" => ~RGB"#3b6fa8"}])
-#=> {:ok, %{"a" => :number, "b" => :text, "c" => :time, "d" => :category, "e" => :color}}
+Table.column_types([%{"a" => 1, "b" => "x", "c" => ~U[2026-10-29 12:00:00Z], "d" => :ok}])
+#=> {:ok, %{"a" => :number, "b" => :text, "c" => :time, "d" => :category}}
 ```
 
 `column_types/1` answers `{:ok, types}`, and `column_types!/1` the types. It only suggests
@@ -510,9 +502,8 @@ rows that don't pack.
 - **Filling gaps with zero.** A missing reading is `nil`. A zero draws a false dip.
 - **Tuple rows without `names:`.** Reading them by name is the fault
   `{[:names], :required}`; give the names.
-- **A color written as text.** `"#c23238"` is a string, and a string is never a color:
-  write `~RGB"#c23238"` in code, and read text with `Macaw.Layers.Color.parse!/1` where
-  it comes in.
+- **A color in a schema.** A schema says what a value means; `status` and the theme
+  choose its color. A `color` key anywhere in a schema is refused.
 - **Matching a packed category on an atom.** A table reads `:ok` back as `"ok"`;
   compare with the string.
 - **Comparing tables with `==`.** Two tables of the same rows may be chunked
@@ -521,8 +512,8 @@ rows that don't pack.
 ## Recap
 
 - A schema says what fields mean: types, units, identity, the window field and declared
-  values, checked when it's built, with every fault at once. Its names are strings, its
-  data colors color terms, and its version a digest of the term; JSON is its adapter.
+  values, checked when it's built, with every fault at once. Its names are strings, it
+  holds no color, and its version is a digest of the term; JSON is its adapter.
 - Units are UCUM codes; quantities say what they measure.
 - A table is columnar typed data in chunks, with gaps kept as `nil`, reading back what
   it was given (a category's atom as its string). It is opaque: read it through its

@@ -74,11 +74,16 @@ defmodule Macaw.MixProject do
     [
       # The document kernel, fragments and themes (spec/00 §4).
       {:macaw_layers, "~> 0.5.0"},
-      # The data model, sources, deliveries and finishing (spec/00 §4): 0.19.0 brings the
-      # packed-column reads the built-ins render from (macaw_data#317, #343, for #381), the
-      # fault for rows with no names (macaw_data#357, for #406), the engine's pulse answering
-      # what ran and changed (macaw_data#365, for #415) and the source manager (#108).
-      {:macaw_data, "~> 0.19.0"},
+      # The data model, sources, deliveries and finishing (spec/00 §4). Pinned by commit to
+      # its main at macaw_data#447's merge, which holds no color, so `:color` is macaw's own
+      # type and a column of colors is `:term` (#479, #481), until the release carrying it
+      # (0.20.0); Hex ~> then (#483). The override: macaw_component is pinned to the same
+      # commit, and no other dependency asks for macaw_data. CI fetches it with the job's
+      # token, which macaw_data's job token allowlist names this project for.
+      {:macaw_data,
+       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_data.git",
+       ref: "7cc7d6aa3b959b40b44e0a071f3bb743c8ee2a85",
+       override: true},
       # The component contract (spec/00 §4). git until macaw_component releases the
       # many-row event form (`Client.events/2`, `Client.row_event/2`, its spec/02 §8.3,
       # macaw_component#80) the built-in table renders its rows with (#382), and the context's
@@ -90,12 +95,13 @@ defmodule Macaw.MixProject do
       # spec/02 §8.3, macaw_component#91, #92) the table encodes a row's identity with once
       # (#410), and the `held` assign (its spec/02 §1.2, macaw_component#93, #94) the table
       # takes the rows its runtime holds through (#465); Hex ~> then.
-      # Pinned by commit to its main at macaw_component#98's merge (macaw_data ~> 0.19.0);
+      # Pinned by commit to its main at macaw_component#100's merge, whose slot types are
+      # macaw_data's, `:term` for colors (#481), over macaw_data's main at #447's merge;
       # CI fetches it with the job's token, which macaw_component's job token allowlist must
       # name this project for. No dependency of this project asks for macaw_component, so it needs no override.
       {:macaw_component,
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_component.git",
-       ref: "f4956989205781b48bc2b311eba73c97d8dcbba0"},
+       ref: "4a2cecb57077603c9a80208219e7925085f05bdf"},
       {:phoenix_html, "~> 4.1"},
       # The component kit reads renders with it; the built-in table is checked by the kit.
       {:lazy_html, "~> 0.1", only: :test},
