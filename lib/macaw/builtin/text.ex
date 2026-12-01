@@ -5,14 +5,15 @@ defmodule Macaw.Builtin.Text do
 
   A schema posts a unit as its UCUM code (`Cel`, `[mi_i]/h`, `{request}/s`), the machine's
   spelling, chosen so units convert exactly. A reader sees its display symbol, with its
-  annotations (`°C`, `mi/h`, `request/s`): `Macaw.Data.Unit.symbol/2` with
+  annotations (`°C`, `mi/h`, `request/s`): `Macaw.Units.Unit.symbol/2` with
   `annotations: true`, since without them `{request}/s` would read `/s` and say less
   than the code. A code with no symbol is shown as it is.
   """
 
   alias Macaw.Component.Context
-  alias Macaw.Data.{Schema, Unit}
+  alias Macaw.Data.Schema
   alias Macaw.Layers.Color
+  alias Macaw.Units.Unit
 
   # A role becomes a class only when it spells one; any other word is drawn neutral.
   @role ~r/\A[a-z][a-z0-9_-]*\z/
@@ -31,7 +32,7 @@ defmodule Macaw.Builtin.Text do
 
   @doc """
   The display symbol of a UCUM `code`, annotations kept, or the code itself when
-  `Macaw.Data.Unit.symbol/2` gives none.
+  `Macaw.Units.Unit.symbol/2` gives none.
   """
   @spec symbol(String.t()) :: String.t()
   def symbol(code) when is_binary(code) do

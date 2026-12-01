@@ -173,7 +173,7 @@ defmodule Macaw.StateStandardSourcesTest do
 
     assert {[:state, "theme"], {:type, :name}} in dropped
     assert {[:state, "zone"], {:type, :zone}} in dropped
-    assert {[:state, "units"], {:enum, Macaw.Data.Quantity.systems()}} in dropped
+    assert {[:state, "units"], {:enum, Macaw.Format.Quantity.systems()}} in dropped
     assert {[:state, "shortcuts"], {:type, :shortcuts}} in dropped
 
     # Declaring one is refused, as the other standard names are.
@@ -204,7 +204,7 @@ defmodule Macaw.StateStandardSourcesTest do
                zone: "Asia/Tokyo",
                units: :metric,
                shortcuts: %{},
-               locale: Macaw.Data.Format.Locale.english()
+               locale: Macaw.Format.Locale.english()
              }
     end
 

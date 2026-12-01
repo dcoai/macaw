@@ -70,7 +70,7 @@ defmodule Macaw.TileWorkTest do
 
       assert count.({Regex, :match?, 2}) <= 5, "#{inspect(module)} ran a regex per tile"
       assert count.({Macaw.Component.Context, :id, 2}) <= 1, "#{inspect(module)}: an id each"
-      assert count.({Macaw.Data.Unit, :symbol, 2}) <= 1, "#{inspect(module)}: a unit each"
+      assert count.({Macaw.Units.Unit, :symbol, 2}) <= 1, "#{inspect(module)}: a unit each"
       assert count.({Schema, :value_names, 2}) <= 1, "#{inspect(module)}: names each"
       assert count.({Phoenix.HTML, :safe_to_string, 1}) == 0, "#{inspect(module)} flattened"
     end

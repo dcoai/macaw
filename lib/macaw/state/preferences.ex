@@ -10,7 +10,7 @@ defmodule Macaw.State.Preferences do
       default; the host swaps the root's theme class and gives the theme it names as
       `theme:` (spec/11);
     * `zone`, a time zone name (`"Europe/Paris"`), `"Etc/UTC"` by default;
-    * `units`, a unit system, one of `Macaw.Data.Quantity.systems/0`, `:as_posted` by
+    * `units`, a unit system, one of `Macaw.Format.Quantity.systems/0`, `:as_posted` by
       default, given as the atom or its spelling;
     * `shortcuts`, the page shortcuts the viewer has remapped or turned off, a map of an
       action's name to its key, or `false` for off (the page-shortcut registry, spec/10),
@@ -71,7 +71,7 @@ defmodule Macaw.State.Preferences do
   end
 
   def judge("units", units) do
-    systems = Macaw.Data.Quantity.systems()
+    systems = Macaw.Format.Quantity.systems()
     spelled = Names.name(units)
 
     case Enum.find(systems, &(Atom.to_string(&1) == spelled)) do

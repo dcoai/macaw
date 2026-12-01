@@ -13,7 +13,8 @@ defmodule Macaw.Builtin.Reading do
   """
 
   alias Macaw.Component.Context
-  alias Macaw.Data.{Delivery, Format, Ops, Schema, Table}
+  alias Macaw.Data.{Delivery, Ops, Schema, Table}
+  alias Macaw.Format
 
   @reduces ~w(latest delta sum mean min max median count)
   @ordered ~w(latest delta)
@@ -99,7 +100,7 @@ defmodule Macaw.Builtin.Reading do
 
   @doc """
   The parameters that say how the reading is written, the stat's and the meter's alike:
-  `digits`, its decimals (`precision:` of `Macaw.Data.Format.for_measure/2`), `""` for the
+  `digits`, its decimals (`precision:` of `Macaw.Format.for_measure/2`), `""` for the
   measure's own; and `format`, a d3-format specifier that overrides the number, `""` for
   none.
   """
@@ -122,7 +123,7 @@ defmodule Macaw.Builtin.Reading do
 
   @doc """
   The faults of a design's `format`, at its name: none for `""`, else the faults
-  `Macaw.Data.Format.parse/2` answers for it. A specifier that is no format is the design's
+  `Macaw.Format.parse/2` answers for it. A specifier that is no format is the design's
   fault, found when its surface is validated, never by a render.
   """
   @spec format_faults(map()) :: [{[String.t() | atom(), ...], term()}]
@@ -141,7 +142,7 @@ defmodule Macaw.Builtin.Reading do
   viewer's unit system, at the design's `digits` and `format`. A `count` counts rows, so
   its measure is `:count` whatever the field's. The locale is English, macaw_data's
   default, until a component's context carries the viewer's (macaw_component#64).
-  `{:ok, format}`, or the faults `Macaw.Data.Format.for_measure/2` answers.
+  `{:ok, format}`, or the faults `Macaw.Format.for_measure/2` answers.
   """
   @spec writer(Context.t(), String.t(), map()) ::
           {:ok, Format.Measure.t()} | {:error, [Format.fault(), ...]}

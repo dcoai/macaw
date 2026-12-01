@@ -38,7 +38,7 @@ defmodule Macaw.Builtin.TextTest do
 
   @tag verifies: "table-headers"
   test "a code with no symbol is shown as it is" do
-    assert {:error, _} = Macaw.Data.Unit.symbol("not a [unit")
+    assert {:error, _} = Macaw.Units.Unit.symbol("not a [unit")
     assert Text.symbol("not a [unit") == "not a [unit"
     assert Text.symbol("ms") == "ms"
   end

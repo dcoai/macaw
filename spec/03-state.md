@@ -523,7 +523,7 @@ a surface's variables build as parameters and validate as state sources of their
 |---|---|---|
 | `theme` | the name of the theme the page renders in: a name | `nil`, the host's |
 | `zone` | a time zone name, `"Europe/Paris"` | `"Etc/UTC"` |
-| `units` | a unit system, one of `Macaw.Data.Quantity.systems/0`, given as the atom or its spelling | `:as_posted` |
+| `units` | a unit system, one of `Macaw.Format.Quantity.systems/0` ([macaw_format 02 §3](https://github.com/dcoai/macaw_format/blob/main/spec/02-presentation.md#quantities-systems)), given as the atom or its spelling | `:as_posted` |
 | `shortcuts` | the page shortcuts the viewer remapped or turned off: a map of an action's name to its key, or `false` for off ([10](10-web.md#web-a11y)) | `%{}` |
 
 - **Their scope** is `:viewer` when the host gives `Macaw.State.new/2` the viewer's instance (§2.1), and `:session` otherwise, so an anonymous visitor's preferences last the visit. `identity/2` and `values/2` answer them there, and `follow/3` keeps them with that scope.

@@ -72,9 +72,10 @@ defmodule Macaw.MixProject do
 
   defp deps do
     [
-      # The package split (dco-tek/macaw/macaw#478 step 3, #485): what every Macaw package
-      # shares is macaw_base's, and macaw_layers, macaw_data and macaw_component take it from
-      # there. All four by git, pinned by commit, until the family's coordinated release
+      # The package split (dco-tek/macaw/macaw#478 steps 3 to 5, #485, #487): what every Macaw
+      # package shares is macaw_base's, and macaw_layers, macaw_data, macaw_units,
+      # macaw_format and macaw_component take it from there. All six by git, pinned by
+      # commit, until the family's coordinated release
       # (#478 step 9); Hex ~> then. CI fetches them with the job's token, which each one's
       # job token allowlist names this project for. They all ask for the same sources, so
       # none needs an override.
@@ -89,13 +90,28 @@ defmodule Macaw.MixProject do
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_layers.git",
        ref: "4fe244fd89e825001786fc1ef31d84672c77156b"},
       # The data model, sources, deliveries and finishing (spec/00 §4), on macaw_base and
-      # without macaw_layers (macaw_data#467). It holds no color (#447), so `:color` is
-      # macaw's own type and a column of colors is `:term` (#479, #481); what the definition
-      # readers need is public (#453), so they live here (`Macaw.Definition`, #480, #484);
-      # and a measure's format resolves its unit once (#459, the cost PreparedTest holds).
+      # macaw_units, without macaw_layers or macaw_format (macaw_data#467, #469). It holds no
+      # color (#447), so `:color` is macaw's own type and a column of colors is `:term` (#479,
+      # #481); what the definition readers need is public (#453), so they live here
+      # (`Macaw.Definition`, #480, #484).
       {:macaw_data,
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_data.git",
-       ref: "2d3b250a9a4e946c0142641310f0ea6871bc5395"},
+       ref: "6cd29cbce985d450be41d2a20265a05425fc27af"},
+      # Units as meaning (spec/00 §4): UCUM codes, the currency extension and the fixed list
+      # of quantities a schema's `quantity` is one of (`Macaw.Units.Quantity.all/0`) and the
+      # text component's unit symbols (`Macaw.Units.Unit.symbol/2`), at macaw_units#2's merge
+      # (dco-tek/macaw/macaw#478 step 4, #487).
+      {:macaw_units,
+       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_units.git",
+       ref: "2ae8303da5545297c4af3cfee79cedf44f79a0a6"},
+      # Presentation (spec/00 §4): the stat's and meter's readings are written by a measure's
+      # format (`Macaw.Format.for_measure/2`, #323), and the `units` preference is one of its
+      # unit systems (`Macaw.Format.Quantity.systems/0`), at macaw_format#4's merge
+      # (dco-tek/macaw/macaw#478 step 5, #487). A measure's format resolves its unit once
+      # (macaw_data#459, the cost PreparedTest holds).
+      {:macaw_format,
+       git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_format.git",
+       ref: "83046860286b07a6d4d78ef47f13111a9f964383"},
       # The component contract (spec/00 §4). git until macaw_component releases the
       # many-row event form (`Client.events/2`, `Client.row_event/2`, its spec/02 §8.3,
       # macaw_component#80) the built-in table renders its rows with (#382), and the context's
@@ -107,14 +123,15 @@ defmodule Macaw.MixProject do
       # spec/02 §8.3, macaw_component#91, #92) the table encodes a row's identity with once
       # (#410), and the `held` assign (its spec/02 §1.2, macaw_component#93, #94) the table
       # takes the rows its runtime holds through (#465); Hex ~> then.
-      # Pinned by commit to its main at macaw_component#108's merge: its slot types are
+      # Pinned by commit to its main at macaw_component#110's merge: its slot types are
       # macaw_data's, `:term` for colors (#100, for #481), the render context carries a
       # surface's colors (`Context.colors`, #101, #102, for #482), and it takes macaw_base,
-      # macaw_layers and macaw_data at the commits this project does (#108, #485). No
-      # dependency of this project asks for macaw_component, so it needs no override.
+      # macaw_layers, macaw_data, macaw_units and macaw_format at the commits this project
+      # does (#108, #110, #485, #487). No dependency of this project asks for
+      # macaw_component, so it needs no override.
       {:macaw_component,
        git: "git@gitlab.conet.yarina.org:dco-tek/macaw/macaw_component.git",
-       ref: "5a42beaf9653dff2622ef8d680f91d2b4752181c"},
+       ref: "4e557772ab52478b78c49d96caca91f922c9ba08"},
       {:phoenix_html, "~> 4.1"},
       # The component kit reads renders with it; the built-in table is checked by the kit.
       {:lazy_html, "~> 0.1", only: :test},

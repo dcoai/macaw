@@ -66,13 +66,23 @@
     "Macaw.Layers.Tags" => "macaw_layers' tag table",
     "Macaw.Layers.Tags.escape/1" => "macaw_layers' escape of a `$` name",
     "Macaw.Layers.Version" => "macaw_layers' version line",
-    "Macaw.Data.Quantity.systems/0" =>
-      "macaw_data's unit systems, the values the units preference takes",
     "Macaw.Data.Parameter.check/1" => "macaw_data's parameter declaration check",
     "Macaw.Data.Parameter.validate/2" => "macaw_data's parameter validation",
-    "Macaw.Data.Format.parse/2" =>
-      "macaw_data's d3-format reader, which checks a design's format",
-    "Macaw.Data.Format.for_measure/2" => "macaw_data's default format of a measure",
+    # Units as meaning and presentation, moved out of macaw_data (#478 steps 4 and 5, #487).
+    "Macaw.Units" => "macaw_units, units as meaning, a library this one depends on",
+    "Macaw.Units.Unit" => "macaw_units' UCUM codes",
+    "Macaw.Units.Unit.symbol/2" => "macaw_units' display symbol, a heading's unit",
+    "Macaw.Units.Currency" => "macaw_units' currency extension",
+    "Macaw.Units.Quantity" => "macaw_units' fixed list of quantities and their facts",
+    "Macaw.Units.Quantity.all/0" => "macaw_units' quantities, a schema's `quantity` words",
+    "Macaw.Format" => "macaw_format, presentation, a library this one depends on",
+    "Macaw.Format.parse/2" => "macaw_format's d3-format reader, which checks a design's format",
+    "Macaw.Format.for_measure/2" => "macaw_format's default format of a measure",
+    "Macaw.Format.Alias" => "macaw_format's aliases, the symbols a person types",
+    "Macaw.Format.Locale" => "macaw_format's locale",
+    "Macaw.Format.Quantity" => "macaw_format's families, unit systems and labels",
+    "Macaw.Format.Quantity.systems/0" =>
+      "macaw_format's unit systems, the values the units preference takes",
     "Macaw.Data.Source.describer/1" => "macaw_data's describe function",
     "Macaw.Data.Delivery.table/2" =>
       "macaw_data's delivery packed into its table, which fetch/2 does once (#381)",

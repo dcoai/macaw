@@ -9,7 +9,9 @@ It also covers the units and quantities a schema's numbers are measured in.
 
 - `Macaw.Data.Schema`: field types and attributes, identity, the window field, declared
   values, faults, versions, compatibility and the JSON form;
-- `Macaw.Data.Unit` and `Macaw.Data.Quantity`: units by their UCUM codes;
+- `Macaw.Units.Unit` and `Macaw.Units.Quantity` (macaw_units): units by their UCUM
+  codes, and `Macaw.Format.Alias` and `Macaw.Format.Quantity` (macaw_format): the
+  symbols people type and how a quantity is shown;
 - `Macaw.Data.Schema.Cache`: schemas by version;
 - `Macaw.Data.Table`: building, reading and slicing columnar data;
 - `Macaw.Data.Delivery`: rows as the source gave them, `served` facts and `origin`.
@@ -223,12 +225,13 @@ pairs, unstamped, for a document that embeds a schema (a derived source's, chapt
 
 Units are named by their [UCUM](https://ucum.org/ucum) codes, the case-sensitive codes
 OpenTelemetry uses: `s`, `ms`, `By`, `kBy`, `%`, `Cel`, `kW.h`, `{request}/s`. One code
-per unit means two sources can't label the same thing two ways. `Macaw.Data.Unit` reads
-and converts them. Each lookup answers `{:ok, value}` or `{:error, reason}`, and its `!`
+per unit means two sources can't label the same thing two ways. Units are their own
+package, macaw_units, which macaw_data's schemas check by: `Macaw.Units.Unit` reads and
+converts them. Each lookup answers `{:ok, value}` or `{:error, reason}`, and its `!`
 twin (`Unit.convert!/3`, `Unit.symbol!/2`, …) the bare value:
 
 ```elixir
-alias Macaw.Data.{Quantity, Unit}
+alias Macaw.Units.{Quantity, Unit}
 
 {Unit.valid?("kW.h"), Unit.parse("sec")}
 #=> {true, {:error, {:unknown_atom, "sec"}}}
@@ -240,36 +243,43 @@ alias Macaw.Data.{Quantity, Unit}
 #=> {{:ok, "kB/s"}, 1.5}
 ```
 
-People type symbols, not codes. `parse_alias/1` reads a symbol, and refuses an
+People type symbols, not codes. How a unit is shown and typed is presentation, the
+package macaw_format's: `Macaw.Format.Alias.parse/1` reads a symbol, and refuses an
 ambiguous one by naming what it could mean:
 
 ```elixir
-Unit.parse_alias("°C")
+alias Macaw.Format
+
+Format.Alias.parse("°C")
 #=> {:ok, "Cel"}
 
-Unit.parse_alias("KB")
+Format.Alias.parse("KB")
 #=> {:error, {:ambiguous, "KB", [{"kBy", "1,000 bytes"}, {"KiBy", "1,024 bytes"}]}}
 ```
 
 `Unit.conversion/2` gives the exact scale and offset between two codes, and
 `Unit.dimension/1` a code's dimension. A **quantity** says what a unit measures, from a
 fixed list (`Quantity.all/0`). A schema checks that a field's unit measures its quantity,
-as the fault above showed. A quantity's facts answer the same way, with `!` twins:
+as the fault above showed. A quantity's facts answer the same way, with `!` twins, and
+its label, how a heading names it, is macaw_format's `Format.Quantity`:
 
 ```elixir
 {Quantity.of_unit("ms"), Quantity.base_unit(:information), Quantity.base_unit(:mood)}
 #=> {{:ok, :duration}, {:ok, "By"}, {:error, {:unknown_quantity, :mood}}}
 
-{Quantity.of_unit!("kW.h"), Quantity.label!(%{unit: "ms"}), Quantity.bounds!(:ratio, "%")}
+{Quantity.of_unit!("kW.h"), Format.Quantity.label!(%{unit: "ms"}), Quantity.bounds!(:ratio, "%")}
 #=> {:energy, "ms", {0.0, 100.0}}
 ```
 
 Two edges come up often. `:telemetry` measurements name their time units as atoms, which
-`Unit.from_telemetry/1` turns into codes (`:native` has no fixed unit, so convert it
-first). Money is a currency code, which never converts, since an exchange rate is data:
+the telemetry source's `Macaw.Data.Source.Telemetry.unit/1` turns into codes (`:native`
+has no fixed unit, so convert it first). Money is a currency code, which never converts,
+since an exchange rate is data:
 
 ```elixir
-{Unit.from_telemetry(:millisecond), Unit.from_telemetry({:native, :microsecond}), Unit.from_telemetry(:native)}
+alias Macaw.Data.Source.Telemetry
+
+{Telemetry.unit(:millisecond), Telemetry.unit({:native, :microsecond}), Telemetry.unit(:native)}
 #=> {{:ok, "ms"}, {:ok, "us"}, {:error, :native}}
 
 {Unit.currency("{iso4217:EUR}"), Quantity.of_unit!("{iso4217:EUR}")}
@@ -277,7 +287,7 @@ first). Money is a currency code, which never converts, since an exchange rate i
 ```
 
 `Quantity.additivity/2` says whether values of a quantity may be summed across series or
-over time, and `Quantity.family/2` lists the display family a unit belongs to (bytes,
+over time, and `Format.Quantity.family/2` lists the display family a unit belongs to (bytes,
 kibibytes, …), which components use to pick a readable unit.
 
 ## The schema cache
@@ -496,7 +506,7 @@ rows that don't pack.
 - **A counter or sequence number is not `:time`.** Time fields hold instants; a tick
   count is a `:number`.
 - **Units are codes, not symbols.** `"ms"`, `"By"`, `"Cel"`: read what a person typed
-  with `Unit.parse_alias/1` first.
+  with `Macaw.Format.Alias.parse/1` first.
 - **Undeclared identity.** Without `identity: true`, nothing can select a row, group a
   series or find "latest per host". Declare it whenever rows are about things.
 - **Two time fields.** A schema with two `:time` fields needs `window: true` on one,
@@ -522,6 +532,6 @@ rows that don't pack.
   functions and compare with `Table.equal?/2`.
 - A delivery carries rows as given, plus the `served` facts and `origin`.
 
-**Further reading:** [the schema](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema), [the table](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-table) and [deliveries](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-delivery) in `macaw_data`'s spec/01, and [units](https://github.com/dcoai/macaw_data/blob/main/spec/03-units.md#units-codes) in its spec/03.
+**Further reading:** [the schema](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-schema), [the table](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-table) and [deliveries](https://github.com/dcoai/macaw_data/blob/main/spec/01-sources.md#sources-delivery) in `macaw_data`'s spec/01, and [units](https://github.com/dcoai/macaw_units/blob/main/spec/01-units.md#units-codes) and [quantities](https://github.com/dcoai/macaw_units/blob/main/spec/01-units.md#quantities) in `macaw_units`' spec/01, and [aliases and a quantity's presentation](https://github.com/dcoai/macaw_format/blob/main/spec/02-presentation.md) in `macaw_format`'s spec/02.
 
 Next: [chapter 4, Surfaces in depth](04-surfaces.md).

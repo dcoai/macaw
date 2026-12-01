@@ -561,7 +561,7 @@ defmodule Macaw.Surface.Validated do
 
   # A preference's shape where a parameter may bind it (spec/03 §1.7.3): a theme's and a
   # zone's names are text, units a category of the unit systems; shortcuts bind nothing.
-  defp state_shape(:preference, "units"), do: {:category, Macaw.Data.Quantity.systems()}
+  defp state_shape(:preference, "units"), do: {:category, Macaw.Format.Quantity.systems()}
   defp state_shape(:preference, "shortcuts"), do: {:shortcuts, nil}
   defp state_shape(:preference, _theme_or_zone), do: {:text, nil}
 

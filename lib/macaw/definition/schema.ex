@@ -29,9 +29,10 @@ defmodule Macaw.Definition.Schema do
   @behaviour Macaw.Base.Version
 
   alias Macaw.Base.{Fault, Version, Vocabulary}
-  alias Macaw.Data.{Quantity, Schema}
+  alias Macaw.Data.Schema
   alias Macaw.Layers.Form, as: Adapter
   alias Macaw.Layers.Words
+  alias Macaw.Units.Quantity
 
   # A list a document gave, judged proper: an improper one fails the guard, never raises.
   defguardp is_proper_list(term) when is_list(term) and length(term) >= 0
