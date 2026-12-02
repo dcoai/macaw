@@ -15,7 +15,7 @@ Macaw exists for **composition effects**: components composed through it gain ef
 From Hex:
 
 ```elixir
-{:macaw, "~> 0.5.0"}
+{:macaw, "~> 0.6.0"}
 ```
 
 **v0.1.0: surfaces with a grid,** validated and rendered complete without a socket, and the built-in table ([spec/06 §3](https://github.com/dcoai/macaw/blob/main/spec/06-pages.md#pages-regions)). **v0.4.0 adds the built-in** status grid, stat, meter, record and feed ([spec/05 §6.2–6.6](https://github.com/dcoai/macaw/blob/main/spec/05-components.md#components-status-grid)). **v0.5.0 adds state on a surface:** typed values a visitor's clicks change, a table that sorts with no declarations, kept in the URL or the session, as links that work with no socket, and as snapshots ([spec/03 §1–§4](https://github.com/dcoai/macaw/blob/main/spec/03-state.md#state-sources)). Pages and templates, records, the web plans and the live runtime follow, each tracked by its own issue ([spec/00 §5](https://github.com/dcoai/macaw/blob/main/spec/00-overview.md#overview-order)).

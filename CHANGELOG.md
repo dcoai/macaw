@@ -1,7 +1,10 @@
 # Changelog
 
-## Unreleased
+## v0.6.0 (2026-12-02)
 
+**Breaking: the package split, pages and their graph, templates, containers, presets and variables, and a render that costs what it draws, on macaw_base, macaw_layers, macaw_data 0.21, macaw_units, macaw_format and macaw_component 0.13** (#478, #485–#490). What every Macaw package shares is macaw_base's, units macaw_units', presentation macaw_format's, and the definition readers macaw's own (`Macaw.Definition`); macaw#478's Renames table lists each moved name. Pages, regions, scopes, exports and ranked pulses (#365–#368), templates and their stack (#367), containers (#369), presets, variables and the request-time check (#370), declared view controls and a visitor's row changes (#446), colors declared by the surface (#482), and the hot path's cost work (#380–#383, #408–#419, #434, #435, #465).
+
+- **The family's packages from Hex** (#490, #478 step 9): macaw_base `~> 0.1.1`, macaw_layers `~> 0.6.0`, macaw_data `~> 0.21.1`, macaw_units `~> 0.1.0`, macaw_format `~> 0.1.0` and macaw_component `~> 0.13.0`, where they were pinned by git; CI fetches nothing with the job's token.
 - **Breaking: units are macaw_units' and presentation macaw_format's; macaw_data at 6cd29cb** (#489, #487, dco-tek/macaw/macaw#478 steps 4–5, spec/00 §4). macaw_data deleted its units and formats, which moved to two new packages, and macaw takes both by git, pinned by commit, until the family's release: macaw_data at 6cd29cb, macaw_units at 2ae8303, macaw_format at 8304686, and macaw_component at its #110 merge, which takes the same.
   - The stat's and meter's format is a `Macaw.Format.Measure`, where it was a Macaw.Data.Format.Measure: `Macaw.Builtin.Reading.prepare/2`, `writer/3`, `format/1` and `write/2` name it, and their faults are `Macaw.Format.fault()`. A design's `format` is parsed by `Macaw.Format.parse/2`; the bytes it writes and the faults it answers are the same.
   - The `units` preference is one of `Macaw.Format.Quantity.systems/0`, where it was Macaw.Data.Quantity.systems/0: the same systems, the same `{:enum, systems}` fault.
